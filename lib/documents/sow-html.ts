@@ -34,7 +34,7 @@ export const SOW_CONDITIONS = [
     'Works will be carried out by tradespeople engaged by IRC. All works are covered by a workmanship warranty from date of completion as stipulated by general consumer laws and the Building Services (Complaint Resolution and Administration) Act.',
     'The scope above reflects works approved by your insurer. Any additional works identified on site will be referred back to your insurer for approval before proceeding.',
     'Access to the property must be provided at agreed times. To avoid rescheduling delays, please ensure access can be obtained at those agreed times.',
-    'Your policy excess (if applicable) is payable directly to IRC upon completion of works. IRC will issue a tax invoice for this amount.',
+    'Your policy excess (if applicable) is payable directly to IRC and must be paid before trades can be allocated and before works can begin. IRC will issue a tax invoice for this amount.',
     'Matching of existing materials (tiles, paint, flooring) is not guaranteed. IRC will make every reasonable effort to match existing finishes.',
 
 ]
