@@ -2,8 +2,9 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { fakeSupabase, type Row } from '@/lib/mcp/__tests__/fake-supabase'
 import { computePhase, describePhase, legacyStage, recomputePhase, recomputeStalePhases, type PhaseContext } from '../phase'
 
-// Job phases: assessment → awaiting decision → in repair → invoicing →
-// closed, with the next step inside each, worked out from the job's records.
+// Job phases: awaiting attendance → report & quote → awaiting decision →
+// awaiting signature → in repair → invoicing → closed, with the next step
+// inside each, worked out from the job's records.
 // A job closes only once everything on it is paid.
 
 const job = (o: Partial<PhaseContext['job']> = {}): PhaseContext['job'] => ({
@@ -13,28 +14,53 @@ const ctx = (o: Partial<PhaseContext> = {}): PhaseContext => ({ job: job(), quot
 const inv = (invoice_type: string, status: string) => ({ direction: 'outbound', invoice_type, status })
 
 describe('working out the phase', () => {
-  it('walks an assessment from booking to submitting', () => {
-    expect(computePhase(ctx())).toEqual({ phase: 'assessment', step: 'book_inspection', closedReason: null })
-    expect(computePhase(ctx({ hasAppointment: true }))).toMatchObject({ phase: 'assessment', step: 'attend' })
-    expect(computePhase(ctx({ inspections: [{ status: 'submitted', form_submitted_at: '2026-10-31' }], reports: [{ report_type: 'BAR', status: 'draft' }] }))).toMatchObject({ step: 'write_report' })
-    expect(computePhase(ctx({ inspections: [{ status: 'submitted', form_submitted_at: 'x' }], quotes: [{ status: 'ready' }] }))).toMatchObject({ step: 'submit' })
+  it('waits on attendance until the field app is submitted, then writes the report and quote', () => {
+    expect(computePhase(ctx())).toEqual({ phase: 'awaiting_attendance', step: 'book_inspection', closedReason: null })
+    expect(computePhase(ctx({ hasAppointment: true }))).toMatchObject({ phase: 'awaiting_attendance', step: 'attend' })
+    // Lodging makes a draft quote and report straight away: still to attend
+    const lodged = { inspections: [{ status: 'unscheduled', form_submitted_at: null }], quotes: [{ status: 'draft' }], reports: [{ report_type: 'BAR', status: 'draft' }] }
+    expect(computePhase(ctx(lodged))).toMatchObject({ phase: 'awaiting_attendance', step: 'book_inspection' })
+    expect(computePhase(ctx({ ...lodged, inspections: [{ status: 'appointment_confirmed', form_submitted_at: null }] }))).toMatchObject({ phase: 'awaiting_attendance', step: 'attend' })
+    // The field app submitted moves it on
+    expect(computePhase(ctx({ ...lodged, inspections: [{ status: 'submitted', form_submitted_at: '2026-10-31' }] }))).toMatchObject({ phase: 'assessment', step: 'write_report' })
+    expect(computePhase(ctx({ inspections: [{ status: 'submitted', form_submitted_at: 'x' }], quotes: [{ status: 'ready' }] }))).toMatchObject({ phase: 'assessment', step: 'submit' })
+    // A quote-only job (no inspection) is writing its quote
+    expect(computePhase(ctx({ quotes: [{ status: 'draft' }] }))).toMatchObject({ phase: 'assessment', step: 'write_report' })
   })
 
   it('waits on the insurer once quoted, closes as no decision once lapsed, and reopens on a late approval', () => {
     expect(computePhase(ctx({ quotes: [{ status: 'sent' }] }))).toMatchObject({ phase: 'awaiting_decision', step: 'waiting_on_insurer' })
     expect(computePhase(ctx({ quotes: [{ status: 'sent' }], job: job({ lapsed_at: 'x' }) }))).toEqual({ phase: 'closed', step: null, closedReason: 'no_decision' })
-    expect(computePhase(ctx({ quotes: [{ status: 'approved' }], job: job({ lapsed_at: 'x' }) }))).toMatchObject({ phase: 'in_repair' })
-    expect(computePhase(ctx({ quotes: [{ status: 'approved' }], job: job({ closed_by_hand: 'no_decision' }) }))).toMatchObject({ phase: 'in_repair' })
+    expect(computePhase(ctx({ quotes: [{ status: 'approved' }], job: job({ lapsed_at: 'x' }) }))).toMatchObject({ phase: 'awaiting_signature' })
+    expect(computePhase(ctx({ quotes: [{ status: 'approved' }], job: job({ closed_by_hand: 'no_decision' }) }))).toMatchObject({ phase: 'awaiting_signature' })
   })
 
   it('takes a repair from signing to sign-off', () => {
     const approved = { quotes: [{ status: 'approved' }] }
-    expect(computePhase(ctx(approved))).toMatchObject({ phase: 'in_repair', step: 'get_signed' })
-    expect(computePhase(ctx({ ...approved, job: job({ homeowner_signoff_sent_at: 'x' }) }))).toMatchObject({ step: 'awaiting_signature' })
-    expect(computePhase(ctx({ ...approved, job: job({ homeowner_signoff_received_at: 'x' }), visits: [{ status: 'unscheduled' }] }))).toMatchObject({ step: 'book_trades' })
+    expect(computePhase(ctx(approved))).toMatchObject({ phase: 'awaiting_signature', step: 'get_signed' })
+    expect(computePhase(ctx({ ...approved, job: job({ homeowner_signoff_sent_at: 'x' }) }))).toMatchObject({ phase: 'awaiting_signature', step: 'awaiting_signature' })
+    expect(computePhase(ctx({ ...approved, job: job({ homeowner_signoff_received_at: 'x' }), visits: [{ status: 'unscheduled' }] }))).toMatchObject({ phase: 'in_repair', step: 'book_trades' })
     // Small jobs without signing: works started counts
-    expect(computePhase(ctx({ ...approved, visits: [{ status: 'scheduled' }, { status: 'unscheduled' }] }))).toMatchObject({ step: 'works_underway' })
-    expect(computePhase(ctx({ ...approved, visits: [{ status: 'complete' }] }))).toMatchObject({ step: 'record_signoff' })
+    expect(computePhase(ctx({ ...approved, visits: [{ status: 'scheduled' }, { status: 'unscheduled' }] }))).toMatchObject({ phase: 'in_repair', step: 'works_underway' })
+    expect(computePhase(ctx({ ...approved, visits: [{ status: 'complete' }] }))).toMatchObject({ phase: 'in_repair', step: 'record_signoff' })
+  })
+
+  it('waits on signed documents and the excess, not payment, once they go out for signing', () => {
+    const approved = { quotes: [{ status: 'approved' }], visits: [{ status: 'unscheduled' }] }
+    // A signing request out counts as sent, even if the job wasn't marked
+    const out = { ...approved, signing: [{ status: 'viewed', stage_confirmed_at: null }] }
+    expect(computePhase(ctx(out))).toMatchObject({ phase: 'awaiting_signature', step: 'awaiting_signature' })
+    // With the excess invoice still to be paid
+    expect(computePhase(ctx({ ...out, invoices: [inv('assessment', 'sent'), inv('excess', 'sent')] }))).toMatchObject({ phase: 'awaiting_signature', step: 'awaiting_signature_excess' })
+    expect(computePhase(ctx({ ...out, invoices: [inv('excess', 'paid')] }))).toMatchObject({ step: 'awaiting_signature' })
+    // An early make-safe raised as a custom invoice isn't the works being invoiced
+    expect(computePhase(ctx({ ...out, invoices: [inv('custom', 'sent'), inv('excess', 'sent'), inv('make_safe', 'voided')] }))).toMatchObject({ phase: 'awaiting_signature', step: 'awaiting_signature_excess' })
+    expect(computePhase(ctx({ ...approved, invoices: [inv('custom', 'paid'), inv('excess', 'paid')] }))).toMatchObject({ phase: 'awaiting_signature', step: 'get_signed' })
+    // Signed, waiting for the office to confirm it
+    expect(computePhase(ctx({ ...approved, signing: [{ status: 'signed', stage_confirmed_at: null }] }))).toMatchObject({ phase: 'awaiting_signature', step: 'confirm_signature' })
+    expect(computePhase(ctx({ ...approved, signing: [{ status: 'signed', stage_confirmed_at: 'x' }], job: job({ homeowner_signoff_received_at: 'x' }) }))).toMatchObject({ phase: 'in_repair', step: 'book_trades' })
+    // A custom invoice beside the works invoice is part of it
+    expect(computePhase(ctx({ ...approved, invoices: [inv('quoted_amounts', 'sent'), inv('custom', 'sent')] }))).toMatchObject({ phase: 'invoicing', step: 'awaiting_payment' })
   })
 
   it('invoices once the works are done, and closes when everything is paid', () => {
@@ -66,6 +92,8 @@ describe('working out the phase', () => {
 
   it('says it in words, and keeps the old stage key in step', () => {
     expect(describePhase({ phase: 'in_repair', phase_step: 'book_trades', closed_reason: null })).toBe('In repair · Book the trades')
+    expect(describePhase({ phase: 'awaiting_attendance', phase_step: 'attend', closed_reason: null })).toBe('Awaiting attendance · Booked — attend')
+    expect(describePhase({ phase: 'awaiting_signature', phase_step: 'awaiting_signature_excess', closed_reason: null })).toBe('Awaiting signature · Waiting on signed documents and the excess')
     expect(describePhase({ phase: 'closed', phase_step: null, closed_reason: 'no_decision', override_stage: null })).toBe('Closed · No decision')
     expect(describePhase({ phase: 'awaiting_decision', phase_step: 'waiting_on_insurer', closed_reason: null, override_stage: 'on_hold' })).toBe('On hold — Awaiting decision · Waiting on the insurer')
     expect(legacyStage({ phase: 'awaiting_decision', step: 'waiting_on_insurer', closedReason: null })).toBe('sent_awaiting_approval')
@@ -90,7 +118,7 @@ describe('saving the phase', () => {
     tables.quotes[0].status = 'approved'
     const at = new Date('2026-11-02T00:00:00Z')
     await recomputePhase(db, 'j1', at)
-    expect(tables.jobs[0]).toMatchObject({ phase: 'in_repair', phase_since: at.toISOString(), current_stage: 'approved_awaiting_signoff' })
+    expect(tables.jobs[0]).toMatchObject({ phase: 'awaiting_signature', phase_since: at.toISOString(), current_stage: 'approved_awaiting_signoff' })
   })
 
   it('puts each change in the job\'s ledger, but not the first time it\'s worked out or when nothing moved', async () => {
@@ -102,7 +130,7 @@ describe('saving the phase', () => {
     await recomputePhase(db, 'j1')
     expect(tables.activity_log).toEqual([expect.objectContaining({
       tenant_id: 't1', job_id: 'j1', user_id: null, via: 'system', action: 'job.phase',
-      summary: expect.stringMatching(/^Moved to In repair · .+ \(was Awaiting decision\)$/),
+      summary: expect.stringMatching(/^Moved to Awaiting signature · .+ \(was Awaiting decision\)$/),
     })])
   })
 })

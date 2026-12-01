@@ -4369,28 +4369,33 @@ IRC's own initiative: each morning it looks over the open jobs as a sharp office
 - **Clean-up** (`cleanUp`, after the review): calendar events that ended over 120 days ago, and sent-email reads finished over 60 days ago, are deleted.
 
 - **Learning from the office** (`lib/jobs/watch-learning.ts`, feature `job_watch`): a check of IRC's acted on (its card confirmed) or skipped is recorded; before planning, the review is shown its lessons (and the office memory) and the office's last 20 verdicts on its checks ("Acted on: …" / "Skipped: …", not ones IRC closed itself), and told not to plan the kinds the office skips. A check needs a specific date and a real cost if missed — never a general "check progress". At most one new check a review and two open per job (lowered from two and three: in November the office skipped 63 of IRC's checks and acted on 12).
-### 23.15 Job phases (`lib/jobs/phase.ts`, `lib/jobs/lapse.ts`, migration `20261123_job_phases.sql`)
+### 23.15 Job phases (`lib/jobs/phase.ts`, `lib/jobs/lapse.ts`, migrations `20261123_job_phases.sql`, `20261202_job_phase_split.sql`)
 
-Five phases the office thinks in replace the 17 stages, which went stale because they were only worked out on a few events.
+Seven phases the office thinks in replace the 17 stages, which went stale because they were only worked out on a few events.
 
-**The phases and their steps** (`computePhase`, worked out from the job's records):
+**The phases and their steps** (`computePhase`, worked out from the job's records), in the order a job goes through them (`PHASES`, which the job list sorts by):
 
-| Phase | Steps |
+| Phase (key) | Steps |
 |---|---|
-| **Assessment** | book the inspection → attend → write the report and quote → submit |
-| **Awaiting decision** | waiting on the insurer |
-| **In repair** | get the homeowner to sign → waiting on the signature → book the trades → works under way → record the sign-off |
-| **Invoicing** | trade invoices in → invoice the insurer, or the report fee → waiting on payment |
-| **Closed** | complete / declined / cancelled / no decision (`jobs.closed_reason`) |
+| **Awaiting attendance** (`awaiting_attendance`) | book the inspection → booked, attend |
+| **Report & quote** (`assessment`) | write the report and quote → submit |
+| **Awaiting decision** (`awaiting_decision`) | waiting on the insurer |
+| **Awaiting signature** (`awaiting_signature`) | send for signature → waiting on signed documents (and the excess, while an excess invoice is unpaid) → signed, confirm it on the job |
+| **In repair** (`in_repair`) | book the trades → works under way → record the sign-off |
+| **Invoicing** (`invoicing`) | trade invoices in → invoice the insurer, or the report fee → waiting on payment |
+| **Closed** (`closed`) | complete / declined / cancelled / no decision (`jobs.closed_reason`) |
 
 **Rules for moving between phases:**
 - **On hold** is a flag on top (`override_stage 'on_hold'`), not a phase.
-- **Report-only jobs** (a report sent and no quote) go Assessment → Invoicing → Closed.
+- **Attended** means the field app was submitted (`inspections.form_submitted_at`, or a submitted status). Lodging makes a draft quote and report at once, so those don't move a job out of Awaiting attendance while its inspection is still to be done; a ready quote or complete report does (older jobs), and so does a draft quote on a job with no inspection (quote-only).
+- **Out for signature:** the sign-off marked sent (`homeowner_signoff_sent_at`) or a signing request the homeowner still has (`sent` / `viewed`). A `signed` request the office hasn't confirmed yet (`stage_confirmed_at`) is "Signed — confirm it on the job".
+- **The works invoiced** means a `repair`, `quoted_amounts`, `variations` or `standard` invoice. A `custom` invoice counts only beside one of them: on its own it's usually a make safe raised before approval, and it used to send approved jobs straight to Invoicing. The excess never counts.
+- **Report-only jobs** (a report sent and no quote) go Report & quote → Invoicing → Closed.
 - **A declined claim** goes through Invoicing until its report fee is paid.
 - **A job closes only when every outbound invoice on it is paid,** the excess included.
 - **Booked:** "attend" rather than "book" when a calendar appointment is linked (§23.13) or the inspection is confirmed.
 
-**Kept up to date by triggers.** Triggers on `quotes`, `reports`, `inspections`, `invoices` and `work_order_visits`, and on the job's own sign-off, completion, override, lapse and closed-by-hand fields, set `jobs.phase_stale`, whichever way a record is saved. The every-minute cron (`recomputeStalePhases`, 100 a run) works the flagged jobs out again and saves:
+**Kept up to date by triggers.** Triggers on `quotes`, `reports`, `inspections`, `invoices`, `work_order_visits` and `signing_requests`, and on the job's own sign-off, completion, override, lapse and closed-by-hand fields, set `jobs.phase_stale`, whichever way a record is saved. The every-minute cron (`recomputeStalePhases`, 100 a run) works the flagged jobs out again and saves:
 - `phase`, `phase_step`, `closed_reason`;
 - `phase_since`. The first time a job is worked out into Awaiting decision, this is its sent quote's date, since sending isn't timed;
 - the matching old stage key in `current_stage` (`legacyStage`), so what still reads it agrees (the job page's action buttons, the signing flow, email-to-job matching).
@@ -4398,7 +4403,7 @@ Five phases the office thinks in replace the 17 stages, which went stale because
 `recomputeAndSaveStage` now goes through `recomputePhase`.
 
 **Where it shows:**
-- **Job list:** tabs Open / each phase / On Hold / All, and a phase · step pill.
+- **Job list:** tabs Open / each phase / On Hold / All; jobs grouped by phase in the order above (newest first within each), each row and its phase · step pill softly coloured by phase (`PHASE_COLOURS`).
 - **Job page banner:** phase, step, and this morning's review note.
 - **Dashboard, job search and `get_job_summary`:** phase · step (and since when) in each.
 
@@ -4407,7 +4412,7 @@ Five phases the office thinks in replace the 17 stages, which went stale because
 - **What happens when it passes:** a job awaiting a decision longer than that closes as **no decision** (`lapsed_at`), but only if every invoice on it is paid.
 - **No warning:** nothing comes up before the lapse — the job just closes (the 14-day "chase or let it lapse?" check was dropped in Nov 2026: the office doesn't chase quote decisions).
 - **Still to invoice:** past the lapse time with nothing invoiced, or an invoice not yet sent, one check to invoice it instead. Invoices sent but unpaid make no check (chasing payments is set aside, §23.11): the job stays open until they're paid. Checks have `rule_key` `lapse_blocked`, once per wait, for the job's owner, at most 3 new a day, longest waits first.
-- **Late approval:** an approval after a lapse (or after a hand-close as no decision) reopens the job into In repair.
+- **Late approval:** an approval after a lapse (or after a hand-close as no decision) reopens the job into Awaiting signature.
 
 **Closing old jobs by hand** (`lib/jobs/close.ts`, Jobs → Close Old Jobs, `/dashboard/jobs/cleanup`):
 - **The list** (`cleanupCandidates`, `GET /api/jobs/cleanup`): open jobs, not on hold, older than 90 days with nothing on them for 90 days (emails, action cards, calendar events, quotes, invoices). Each comes with the reason it most likely closed and why: works invoiced or a quote approved → complete; quote declined → declined; quote with the insurer → no decision; a fee invoiced → complete; never quoted or invoiced → cancelled. Nothing closes until the office ticks jobs, checks each reason and presses Close.

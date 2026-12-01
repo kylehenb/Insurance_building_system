@@ -1,14 +1,17 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-// Job phases (tech spec §5b "Job phases", migration 20261123_job_phases.sql):
-// the five phases the office thinks in, and the next step inside each,
-// worked out from the job's records — never set by hand except closing.
+// Job phases (tech spec §23.15 "Job phases", migrations 20261123_job_phases.sql,
+// 20261202_job_phase_split.sql): the phases the office thinks in, and the next
+// step inside each, worked out from the job's records — never set by hand
+// except closing.
 //
-//   assessment        book the inspection → attend → write the report and quote → submit
-//   awaiting_decision sent, waiting on the insurer
-//   in_repair         homeowner signs → book trades → works under way → sign-off
-//   invoicing         trade invoices in → invoice the insurer → waiting on payment
-//   closed            complete / declined / cancelled / no decision
+//   awaiting_attendance book the inspection → attend (until the field app is submitted)
+//   assessment          (Report & quote) write the report and quote → submit
+//   awaiting_decision   sent, waiting on the insurer
+//   awaiting_signature  send for signature → waiting on signed documents (and the excess) → confirm
+//   in_repair           book trades → works under way → sign-off
+//   invoicing           trade invoices in → invoice the insurer → waiting on payment
+//   closed              complete / declined / cancelled / no decision
 //
 // On hold is a flag on top (jobs.override_stage 'on_hold'), not a phase.
 // Report-only jobs (a make safe, a roof report, no quote) go assessment →
@@ -30,6 +33,14 @@ export type { ClosedReason, Phase, PhaseStep } from './phase-labels'
 const FEE_TYPES = new Set(['assessment', 'make_safe', 'roof', 'leak_detection'])
 /** The homeowner's excess: owed, but not the insurer's invoice for the works */
 const EXCESS = 'excess'
+/**
+ * Invoices for the repair works themselves — one of these means the works have
+ * been invoiced. A custom invoice counts only beside one of them: on its own
+ * it's usually a make safe or other fee raised before the claim was approved.
+ */
+const WORKS_TYPES = new Set(['repair', 'quoted_amounts', 'variations', 'standard'])
+/** A signing request the homeowner still has */
+const SIGNING_OUT = new Set(['sent', 'viewed'])
 
 export type PhaseContext = {
   job: {
@@ -46,6 +57,8 @@ export type PhaseContext = {
   inspections: { status: string | null; form_submitted_at: string | null }[]
   visits: { status: string | null }[]
   invoices: { direction: string | null; invoice_type: string | null; status: string | null }[]
+  /** Signing requests (contract / scope of works sent for e-signature) */
+  signing?: { status: string | null; stage_confirmed_at: string | null }[]
   /** A calendar appointment is linked to the job (it's booked) */
   hasAppointment: boolean
 }
@@ -62,7 +75,8 @@ export function computePhase(ctx: PhaseContext): PhaseResult {
   const ours = ctx.invoices.filter(i => i.direction !== 'inbound' && i.status !== 'voided')
   const unpaid = ours.filter(i => i.status !== 'paid')
   const allPaid = ours.length > 0 && unpaid.length === 0
-  const works = ours.filter(i => !FEE_TYPES.has(i.invoice_type ?? '') && i.invoice_type !== EXCESS)
+  const worksProper = ours.filter(i => WORKS_TYPES.has(i.invoice_type ?? ''))
+  const works = worksProper.length ? ours.filter(i => !FEE_TYPES.has(i.invoice_type ?? '') && i.invoice_type !== EXCESS) : []
   const tradeInvoices = ctx.invoices.filter(i => i.direction === 'inbound' && i.status !== 'voided')
 
   const statuses = new Set(ctx.quotes.map(q => q.status ?? ''))
@@ -81,7 +95,13 @@ export function computePhase(ctx: PhaseContext): PhaseResult {
     if (!worksDone) {
       const started = ctx.visits.some(v => v.status && v.status !== 'unscheduled')
       if (!started && !job.homeowner_signoff_received_at) {
-        return result('in_repair', job.homeowner_signoff_sent_at ? 'awaiting_signature' : 'get_signed')
+        const signing = ctx.signing ?? []
+        if (signing.some(s => s.status === 'signed' && !s.stage_confirmed_at)) return result('awaiting_signature', 'confirm_signature')
+        if (job.homeowner_signoff_sent_at || signing.some(s => SIGNING_OUT.has(s.status ?? ''))) {
+          const excessOwed = unpaid.some(i => i.invoice_type === EXCESS)
+          return result('awaiting_signature', excessOwed ? 'awaiting_signature_excess' : 'awaiting_signature')
+        }
+        return result('awaiting_signature', 'get_signed')
       }
       if (!started) return result('in_repair', 'book_trades')
       return result('in_repair', 'works_underway')
@@ -116,14 +136,17 @@ export function computePhase(ctx: PhaseContext): PhaseResult {
     return result('invoicing', unpaid.some(i => i.status === 'draft') ? 'invoice_fee' : 'awaiting_payment')
   }
 
+  // Attended once the field app is submitted. Lodging makes a draft quote and
+  // report straight away, so those don't count while an inspection is still to
+  // be done — a draft quote only means quoting on a job with no inspection.
   const inspection = ctx.inspections.find(i => i.status !== 'cancelled') ?? null
   const visited = !!inspection?.form_submitted_at || ['submitted', 'sent_and_locked', 'review_and_send_all_docs'].includes(inspection?.status ?? '')
-  if (visited || reports.some(r => r.status === 'complete') || quoting) {
-    const ready = statuses.has('ready') || reports.some(r => r.status === 'complete')
+  const ready = statuses.has('ready') || reports.some(r => r.status === 'complete')
+  if (visited || ready || (statuses.has('draft') && !inspection)) {
     return result('assessment', ready ? 'submit' : 'write_report')
   }
   const booked = ctx.hasAppointment || inspection?.status === 'appointment_confirmed'
-  return result('assessment', booked ? 'attend' : 'book_inspection')
+  return result('awaiting_attendance', booked ? 'attend' : 'book_inspection')
 }
 
 /**
@@ -137,7 +160,7 @@ export function legacyStage(r: PhaseResult, overrideStage: string | null = null)
   const byStep: Record<PhaseStep, string> = {
     book_inspection: 'awaiting_schedule', attend: 'inspection_scheduled', write_report: 'awaiting_compilation', submit: 'awaiting_compilation',
     waiting_on_insurer: 'sent_awaiting_approval',
-    get_signed: 'approved_awaiting_signoff', awaiting_signature: 'awaiting_signed_document', book_trades: 'signed_build_schedule',
+    get_signed: 'approved_awaiting_signoff', awaiting_signature: 'awaiting_signed_document', awaiting_signature_excess: 'awaiting_signed_document', confirm_signature: 'awaiting_signed_document', book_trades: 'signed_build_schedule',
     works_underway: 'repairs_in_progress', record_signoff: 'awaiting_completion_signoff',
     trade_invoices: 'awaiting_trade_invoices', invoice_insurer: 'ready_to_invoice', invoice_fee: 'ready_to_invoice', awaiting_payment: 'invoiced_awaiting_payment',
   }
@@ -149,7 +172,7 @@ export function legacyStage(r: PhaseResult, overrideStage: string | null = null)
 type CurrentPhase = { tenant_id: string | null; phase: string | null; phase_step: string | null; phase_since: string | null; closed_reason: string | null; created_at: string | null; current_stage: string | null }
 
 export async function loadPhaseContext(db: SupabaseClient, jobId: string): Promise<PhaseContext & { current: CurrentPhase } | null> {
-  const [{ data: job }, { data: quotes }, { data: reports }, { data: inspections }, { data: visits }, { data: invoices }, { count }] = await Promise.all([
+  const [{ data: job }, { data: quotes }, { data: reports }, { data: inspections }, { data: visits }, { data: invoices }, { count }, { data: signing }] = await Promise.all([
     db.from('jobs').select('override_stage, homeowner_signoff_sent_at, homeowner_signoff_received_at, completion_approved_at, lapsed_at, closed_by_hand, tenant_id, phase, phase_step, phase_since, closed_reason, created_at, current_stage').eq('id', jobId).maybeSingle(),
     db.from('quotes').select('status, created_at').eq('job_id', jobId).eq('is_active_version', true),
     db.from('reports').select('report_type, status, deleted_at').eq('job_id', jobId),
@@ -157,6 +180,7 @@ export async function loadPhaseContext(db: SupabaseClient, jobId: string): Promi
     db.from('work_order_visits').select('status').eq('job_id', jobId),
     db.from('invoices').select('direction, invoice_type, status').eq('job_id', jobId),
     db.from('calendar_events').select('id', { count: 'exact', head: true }).eq('job_id', jobId).neq('status', 'cancelled'),
+    db.from('signing_requests').select('status, stage_confirmed_at').eq('job_id', jobId),
   ])
   if (!job) return null
   const j = job as PhaseContext['job'] & CurrentPhase
@@ -167,6 +191,7 @@ export async function loadPhaseContext(db: SupabaseClient, jobId: string): Promi
     inspections: (inspections as PhaseContext['inspections'] | null) ?? [],
     visits: (visits as PhaseContext['visits'] | null) ?? [],
     invoices: (invoices as PhaseContext['invoices'] | null) ?? [],
+    signing: (signing as PhaseContext['signing'] | null) ?? [],
     hasAppointment: (count ?? 0) > 0,
     current: { tenant_id: j.tenant_id ?? null, phase: j.phase, phase_step: j.phase_step ?? null, phase_since: j.phase_since, closed_reason: j.closed_reason, created_at: j.created_at, current_stage: j.current_stage },
   }

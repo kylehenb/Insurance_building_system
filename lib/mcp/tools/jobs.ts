@@ -45,7 +45,7 @@ export const getJobSummary: McpTool = {
   name: 'get_job_summary',
   title: 'Job summary',
   description: [
-    'Everything about a job at a glance: who and where, its phase (Assessment, Awaiting decision, In repair, Invoicing or Closed) and next step, pending actions from the dashboard, appointments in the calendar, work orders, quotes/reports/invoices,',
+    'Everything about a job at a glance: who and where, its phase (Awaiting attendance, Report & quote, Awaiting decision, Awaiting signature, In repair, Invoicing or Closed) and next step, pending actions from the dashboard, appointments in the calendar, work orders, quotes/reports/invoices,',
     'signing, excess, the latest emails, the job notes and what happened lately (sends, changes, payments — get_job_history has it all). Use it for "what\'s happening on IRC…" and summarise it for the user — lead with the stage, the next step and anything waiting on them.',
   ].join(' '),
   inputSchema: {

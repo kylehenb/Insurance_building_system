@@ -26,9 +26,12 @@ function signedByText(request: SigningRequestRow): string {
 }
 
 /**
- * Optional, chosen by the office when sending: moves a job waiting on
- * sign-off to "Awaiting Signed Document", exactly as the old Send for
- * Signature button did. Only applies from approved_awaiting_signoff.
+ * Optional, chosen by the office when sending: records the sign-off as sent,
+ * so the job shows "Awaiting signature · Waiting on signed documents", as the
+ * old Send for Signature button did. Applies to any job whose sign-off isn't
+ * in yet — not only one at approved_awaiting_signoff, since a job's stage can
+ * read otherwise (an early make-safe invoice once moved it to invoicing). The
+ * phase (lib/jobs/phase.ts) also sees the signing request itself.
  */
 export async function markJobSignoffSent(service: Service, request: SigningRequestRow): Promise<boolean> {
   const now = new Date().toISOString()
@@ -41,7 +44,7 @@ export async function markJobSignoffSent(service: Service, request: SigningReque
     } as never)
     .eq('id', request.job_id)
     .eq('tenant_id', request.tenant_id)
-    .eq('current_stage', 'approved_awaiting_signoff')
+    .is('homeowner_signoff_received_at', null)
     .select('id')
   if (error) {
     console.error(`[signing] moving job ${request.job_id} to awaiting_signed_document failed:`, error)

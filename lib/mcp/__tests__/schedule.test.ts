@@ -159,11 +159,11 @@ describe('list_unbooked', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-11-26T02:00:00Z'))
     Object.assign(tables.jobs[0], { phase: 'in_repair', phase_step: 'book_trades', phase_since: '2026-11-01T00:00:00Z', insured_name: 'Jane Smith' })
-    Object.assign(tables.jobs[1], { phase: 'in_repair', phase_step: 'awaiting_signature', phase_since: '2026-11-10T00:00:00Z' })
+    Object.assign(tables.jobs[1], { phase: 'awaiting_signature', phase_step: 'awaiting_signature', phase_since: '2026-11-10T00:00:00Z' })
     tables.jobs.push(
-      { id: 'j90', tenant_id: 't1', job_number: 'IRC1090', property_address: '12 Smith Street, Bayswater, WA 6053', insured_name: 'Pat Lee', insurer: 'Suncorp', assigned_to: null, phase: 'assessment', phase_step: 'book_inspection', kpi_booking_due: '2026-11-25T07:00:00Z' },
-      { id: 'j91', tenant_id: 't1', job_number: 'IRC1091', property_address: '9 Hill Road, Maylands, WA 6051', insured_name: null, insurer: 'AAI', assigned_to: 'u2', phase: 'assessment', phase_step: 'book_inspection', kpi_booking_due: '2026-11-30T07:00:00Z' },
-      { id: 'j92', tenant_id: 't1', job_number: 'IRC1092', property_address: '1 On Hold St', insurer: 'AAI', assigned_to: null, phase: 'assessment', phase_step: 'book_inspection', override_stage: 'on_hold' },
+      { id: 'j90', tenant_id: 't1', job_number: 'IRC1090', property_address: '12 Smith Street, Bayswater, WA 6053', insured_name: 'Pat Lee', insurer: 'Suncorp', assigned_to: null, phase: 'awaiting_attendance', phase_step: 'book_inspection', kpi_booking_due: '2026-11-25T07:00:00Z' },
+      { id: 'j91', tenant_id: 't1', job_number: 'IRC1091', property_address: '9 Hill Road, Maylands, WA 6051', insured_name: null, insurer: 'AAI', assigned_to: 'u2', phase: 'awaiting_attendance', phase_step: 'book_inspection', kpi_booking_due: '2026-11-30T07:00:00Z' },
+      { id: 'j92', tenant_id: 't1', job_number: 'IRC1092', property_address: '1 On Hold St', insurer: 'AAI', assigned_to: null, phase: 'awaiting_attendance', phase_step: 'book_inspection', override_stage: 'on_hold' },
     )
     Object.assign(tables.work_orders[0], { gary_state: 'waiting_reply' }) // painter sent
     Object.assign(tables.work_orders[1], { gary_state: 'not_started' }) // electrician not sent

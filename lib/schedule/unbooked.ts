@@ -61,7 +61,7 @@ export async function loadUnbooked(db: SupabaseClient, tenantId: string, opts: {
   const now = opts.now ?? new Date()
   const [{ data: jobRows }, { data: userRows }] = await Promise.all([
     db.from('jobs').select('id, job_number, property_address, insured_name, insurer, assigned_to, phase, phase_step, phase_since, kpi_booking_due, override_stage')
-      .eq('tenant_id', tenantId).in('phase', ['assessment', 'in_repair']),
+      .eq('tenant_id', tenantId).in('phase', ['awaiting_attendance', 'awaiting_signature', 'in_repair']),
     db.from('users').select('id, name').eq('tenant_id', tenantId),
   ])
   const names = new Map(((userRows as { id: string; name: string | null }[] | null) ?? []).map(u => [u.id, u.name]))
@@ -71,14 +71,14 @@ export async function loadUnbooked(db: SupabaseClient, tenantId: string, opts: {
   const owner = (j: JobRow) => ({ owner_id: j.assigned_to, owner_name: j.assigned_to ? names.get(j.assigned_to) ?? null : null })
 
   const inspections: UnbookedInspection[] = jobs
-    .filter(j => j.phase === 'assessment' && j.phase_step === 'book_inspection')
+    .filter(j => j.phase === 'awaiting_attendance' && j.phase_step === 'book_inspection')
     .map(j => ({
       job_id: j.id, job_number: j.job_number, address: j.property_address, insured_name: j.insured_name,
       booking_due: j.kpi_booking_due, overdue: !!j.kpi_booking_due && new Date(j.kpi_booking_due) < now, ...owner(j),
     }))
     .sort((a, b) => (a.booking_due ?? '9999').localeCompare(b.booking_due ?? '9999') || a.job_number.localeCompare(b.job_number))
 
-  const repairJobs = jobs.filter(j => j.phase === 'in_repair')
+  const repairJobs = jobs.filter(j => j.phase === 'in_repair' || j.phase === 'awaiting_signature')
   const trade_jobs: UnbookedTradeJob[] = []
   if (repairJobs.length) {
     const ids = repairJobs.map(j => j.id)

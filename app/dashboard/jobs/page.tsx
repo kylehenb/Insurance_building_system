@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createBrowserClient } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { useAIActionRefresh } from "@/lib/hooks/useAIActionRefresh";
-import { describePhase, PHASES, type Phase } from "@/lib/jobs/phase-labels";
+import { describePhase, PHASE_COLOURS, PHASES, phaseOrder, type Phase } from "@/lib/jobs/phase-labels";
 import { FIELD_APP_INSURER } from "@/lib/jobs/field-app";
 import { useCurrentUser } from "@/components/layout/current-user";
 
@@ -35,16 +35,16 @@ const FILTER_TABS: { key: StageFilter; label: string }[] = [
   { key: 'all', label: 'All' },
 ]
 
-/** The job's phase and next step (lib/jobs/phase.ts): "In repair · Book the trades" */
+/** The job's phase and next step (lib/jobs/phase.ts): "In repair · Book the trades", coloured by phase */
 function StagePill({ job }: { job: Pick<JobRow, 'phase' | 'phase_step' | 'closed_reason' | 'override_stage'> }) {
   if (!job.phase) {
     return <span style={{ color: 'var(--faint)', fontSize: 11 }}>Working it out…</span>
   }
   const isOnHold = job.override_stage === 'on_hold'
-  const isClosed = job.phase === 'closed'
-  const isComplete = isClosed && job.closed_reason === 'complete'
-  const bgColor = isOnHold ? '#fdf5e8' : isComplete ? '#f0fdf4' : isClosed ? '#f3f1ec' : '#f5f0e8'
-  const textColor = isOnHold ? '#8a6020' : isComplete ? '#166534' : isClosed ? '#6b6457' : '#6a5a40'
+  const isComplete = job.phase === 'closed' && job.closed_reason === 'complete'
+  const colours = PHASE_COLOURS[job.phase] ?? PHASE_COLOURS.closed
+  const bgColor = isOnHold ? '#fdf5e8' : isComplete ? '#f0fdf4' : colours.bg
+  const textColor = isOnHold ? '#8a6020' : isComplete ? '#166534' : colours.text
   return (
     <span
       style={{
@@ -99,7 +99,11 @@ export default function JobsListPage() {
     else if (filter !== 'all') query = query.eq('phase', filter)
 
     const { data } = await query
-    setJobs((data as unknown as JobRow[]) ?? []);
+    // Grouped by phase in the order a job goes through them (still to attend
+    // first, closed last), newest first within each — the query's order
+    const rows = ((data as unknown as JobRow[]) ?? []).slice()
+    rows.sort((a, b) => phaseOrder(a.phase) - phaseOrder(b.phase))
+    setJobs(rows);
     setLoading(false);
   }
 
@@ -263,9 +267,13 @@ export default function JobsListPage() {
                       <tr
                         key={job.id}
                         onClick={() => router.push(`/dashboard/jobs/${job.id}`)}
-                        className="hover:bg-surface-3 transition-colors cursor-pointer"
+                        className="bg-[var(--row-bg)] hover:bg-surface-3 transition-colors cursor-pointer"
+                        style={{ '--row-bg': (job.phase && PHASE_COLOURS[job.phase]?.row) || '#ffffff' } as CSSProperties}
                       >
-                        <td className="whitespace-nowrap px-3 py-3">
+                        <td
+                          className="whitespace-nowrap px-3 py-3"
+                          style={job.phase ? { boxShadow: `inset 3px 0 0 ${PHASE_COLOURS[job.phase]?.text ?? 'transparent'}55` } : undefined}
+                        >
                           <span className="text-xs font-medium text-tan">
                             {job.job_number}
                           </span>

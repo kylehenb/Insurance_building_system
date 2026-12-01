@@ -129,14 +129,14 @@ describe('edit_quote_items', () => {
 describe('approve_quote', () => {
   it('approves a quote by its number as said, records the amount, makes the work orders and says where the job is', async () => {
     db.quotes[1].quote_ref = 'IRC1002-Q01'
-    db.jobs[1].phase = 'in_repair'
+    db.jobs[1].phase = 'awaiting_signature'
     db.jobs[1].phase_step = 'get_signed'
     const res = await approveQuoteTool.run({ quote: 'irc 1002 q1' }, ctx)
     expect(res.isError).toBeFalsy()
     expect(db.quotes[1]).toMatchObject({ status: 'approved', is_locked: true })
     expect(recompute).toHaveBeenCalledWith('j2')
     expect(db.work_orders.map(w => w.trade_name)).toEqual(['Plasterer'])
-    expect(res.text).toMatch(/^IRC1002-Q01 on IRC1002 approved\. Total \$\S+ inc GST\. Created 1 work order: Plasterer\. Approved amount \$\S+\. The job is now at In repair · Get the homeowner to sign\.$/)
+    expect(res.text).toMatch(/^IRC1002-Q01 on IRC1002 approved\. Total \$\S+ inc GST\. Created 1 work order: Plasterer\. Approved amount \$\S+\. The job is now at Awaiting signature · Send for signature\.$/)
   })
 
   it("approves the job's one quote waiting on the insurer", async () => {
