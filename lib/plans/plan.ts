@@ -1,8 +1,9 @@
 import type { CardCategory } from '@/lib/actions/cards'
 
 // The job plan (tech spec §26): what the planner keeps on a job, and the free
-// rules that turn its answer into cards — read, checked and bounded here so
-// the planner (planner.ts) and the cards it writes (apply.ts) share them.
+// rules that turn its answer into the job's one card — read, checked and
+// bounded here so the planner (planner.ts) and the card it writes (apply.ts)
+// share them.
 
 /** How firm a date is, from what was said */
 export const FIRMNESS = ['suggested', 'offered', 'agreed', 'booked_with_homeowner', 'done', 'cancelled'] as const
@@ -15,10 +16,6 @@ export type HomeownerKnows = typeof HOMEOWNER_KNOWS[number]
 /** How the job is going: smooth, some friction, or under pressure (complaints, chasers, slips) */
 export const HEALTH = ['calm', 'friction', 'pressure'] as const
 export type Health = typeof HEALTH[number]
-
-/** decide: the owner says yes to what goes out. desk: work only they do (a report, a quote). pay: a bill to pay */
-export const LANES = ['decide', 'desk', 'pay'] as const
-export type Lane = typeof LANES[number]
 
 /** A date in play on the job, as the emails have it */
 export type PlanDate = {
@@ -46,21 +43,25 @@ export type JobPlan = {
   model: string
 }
 
-/** One thing to do on the job, as the planner answered: it becomes a card */
-export type PlanItem = {
-  key: string
+/** The job's one card, as the planner answered: what happened, what it means, what to do */
+export type JobCard = {
   title: string
+  /** What happened and what it means for the job, with the reason for accepting or pushing back. Spoken-friendly */
   brief: string
-  lane: Lane
+  /** Work only the owner does (finish a report or quote): lines on the card, nothing to send */
+  desk: string[]
   breaks_at: string | null
   why_then: string | null
   who: string | null
 }
 
-/** What the planner says about a card that's already open on the job */
+/** The job's card's source_ref: one live card per job */
+export const JOB_CARD_KEY = 'job'
+
+/** What the planner says about another card that's open on the job: still needed, done, or now on the job's card */
 export const VERDICTS = ['keep', 'done', 'covered'] as const
 export type Verdict = typeof VERDICTS[number]
-export type ExistingVerdict = { card_id: string; verdict: Verdict; reason: string; covered_by: string | null }
+export type ExistingVerdict = { card_id: string; verdict: Verdict; reason: string }
 
 const DAY_MS = 86_400_000
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
@@ -76,34 +77,25 @@ export function perthTime(v: unknown): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
-/** A card's key: short, plain, stable across plans ("electrician-date") */
-export function itemKey(v: unknown, i: number): string {
-  const k = str(v).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
-  return k || `item-${i + 1}`
+/** The job's card, or null when there's nothing for the owner to do on the job now */
+export function readCard(v: unknown): JobCard | null {
+  const x = v && typeof v === 'object' ? v as Record<string, unknown> : null
+  const title = x ? clip(str(x.title), 160) : ''
+  if (!x || !title) return null
+  const breaks = perthTime(x.breaks_at)
+  return {
+    title,
+    brief: clip(str(x.brief), 900),
+    desk: (Array.isArray(x.desk) ? x.desk : []).map(d => clip(str(d), 200)).filter(Boolean).slice(0, 5),
+    breaks_at: breaks ? breaks.toISOString() : null,
+    why_then: clip(str(x.why_then), 300) || null,
+    who: clip(str(x.who), 120) || null,
+  }
 }
 
-export function readItems(v: unknown): PlanItem[] {
-  const seen = new Set<string>()
-  const out: PlanItem[] = []
-  for (const [i, raw] of (Array.isArray(v) ? v : []).entries()) {
-    const x = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
-    const title = clip(str(x.title), 160)
-    if (!title) continue
-    let key = itemKey(x.key, i)
-    while (seen.has(key)) key = `${key}-${i + 1}`
-    seen.add(key)
-    const breaks = perthTime(x.breaks_at)
-    out.push({
-      key,
-      title,
-      brief: clip(str(x.brief), 900),
-      lane: oneOf(LANES, x.lane, 'decide'),
-      breaks_at: breaks ? breaks.toISOString() : null,
-      why_then: clip(str(x.why_then), 300) || null,
-      who: clip(str(x.who), 120) || null,
-    })
-  }
-  return out
+/** The ids of the card's steps the planner kept as they are (only ones on the card, not done) */
+export function readKept(v: unknown, stepIds: Set<string>): Set<string> {
+  return new Set((Array.isArray(v) ? v : []).map(str).filter(id => stepIds.has(id)))
 }
 
 export function readDates(v: unknown): PlanDate[] {
@@ -130,7 +122,7 @@ export function readVerdicts(v: unknown, openIds: Set<string>): ExistingVerdict[
     const id = str(x.card_id)
     if (!openIds.has(id) || seen.has(id)) return []
     seen.add(id)
-    return [{ card_id: id, verdict: oneOf(VERDICTS, x.verdict, 'keep'), reason: clip(str(x.reason), 400), covered_by: str(x.covered_by) || null }]
+    return [{ card_id: id, verdict: oneOf(VERDICTS, x.verdict, 'keep'), reason: clip(str(x.reason), 400) }]
   })
 }
 
@@ -150,9 +142,9 @@ export function priorityFor(breaksAt: string | null, at: Date): number {
   return left <= DAY_MS ? 90 : left <= 4 * DAY_MS ? 50 : 20
 }
 
-/** The star a plan card wears */
-export function categoryFor(lane: Lane): CardCategory {
-  return lane === 'desk' ? 'attend_submit' : lane === 'pay' ? 'invoice' : 'other'
+/** The star the job's card wears: Attend and Submit when it's only the owner's own work, otherwise Everything else */
+export function categoryFor(hasSteps: boolean, hasDesk: boolean): CardCategory {
+  return !hasSteps && hasDesk ? 'attend_submit' : 'other'
 }
 
 /** The plan as kept on the job */

@@ -9,7 +9,13 @@ vi.mock('@/lib/mcp/tools/excess', () => ({
   jobFromArgs: async (args: Row) => (args.job_number === 'IRC1068' ? { id: 'j1', job_number: 'IRC1068' } : { text: 'No job found.', isError: true }),
 }))
 
-const { getBriefing, getJobPlan, planJobTool } = await import('../tools/plans')
+const planNow = vi.fn(async (_db: unknown, _t: string, jobId: string): Promise<unknown> => {
+  tables.job_plan_signals = []
+  return { result: { jobId, job: 'IRC1068', made: true, size: 'big' }, card: { id: 'c9', title: 'Tell the homeowner Thursday', description: 'Sparky moved to Thu.', steps: [{ id: 's1', summary: 'Email Wendy about Thu' }] } }
+})
+vi.mock('@/lib/plans/run', () => ({ planNow }))
+
+const { getBriefing, getJobPlan, planJobTool, nextOnJob } = await import('../tools/plans')
 const ctx = () => ({ supabase: fakeSupabase(tables) as never, tenantId: 't1', userId: 'u1' })
 
 const PLAN = { summary: 'Electrician moved to Thu', health: 'friction', health_why: null, ball_with: 'IRC', dates: [], next_look_at: '2099-12-08T00:00:00Z', next_look_why: 'Check the plasterer confirmed', made_at: '2099-12-04T00:00:00Z', model: 'm' }
@@ -26,6 +32,16 @@ beforeEach(() => {
 })
 
 describe('get_briefing', () => {
+  it('brings the first job up to date before reading it, when news has landed since', async () => {
+    tables.job_plan_signals = [{ job_id: 'j1', tenant_id: 't1' }]
+    planNow.mockClear()
+    await getBriefing.run({}, ctx() as never)
+    expect(planNow).toHaveBeenCalledTimes(1)
+    planNow.mockClear()
+    await getBriefing.run({}, ctx() as never)
+    expect(planNow).not.toHaveBeenCalled()
+  })
+
   it('goes job by job, soonest to break first, with each card\'s package', async () => {
     const out = await getBriefing.run({}, ctx() as never)
     expect(out.text).toMatch(/^2 cards on the list/)
@@ -57,16 +73,24 @@ describe('get_job_plan', () => {
 })
 
 describe('plan_job', () => {
-  it('makes the job due now', async () => {
+  it('looks at the job now and says what\'s next', async () => {
+    planNow.mockClear()
     const out = await planJobTool.run({ job_number: 'IRC1068' }, ctx() as never)
-    expect(out.isError).toBeFalsy()
-    expect(tables.jobs[0].plan_due_at).toEqual(expect.any(String))
+    expect(planNow).toHaveBeenCalledWith(expect.anything(), 't1', 'j1', { size: 'big' })
+    expect(out.text).toBe('Next on IRC1068: Tell the homeowner Thursday. Sparky moved to Thu. Suggested: Email Wendy about Thu. Do all that? (card c9)')
   })
 
-  it('refuses with plans off, and needs actions.review', async () => {
+  it('refuses with job cards off, and needs actions.review', async () => {
     tables.automation_config = []
+    planNow.mockClear()
     expect(await planJobTool.run({ job_number: 'IRC1068' }, ctx() as never)).toMatchObject({ isError: true })
-    expect(tables.jobs[0].plan_due_at).toBeNull()
+    expect(planNow).not.toHaveBeenCalled()
     expect(planJobTool.permission).toBe('actions.review')
+  })
+})
+
+describe('what\'s next on a job', () => {
+  it('says when nothing else needs the owner', () => {
+    expect(nextOnJob(null, 'IRC1068')).toBe('Nothing else needs you on IRC1068 right now.')
   })
 })

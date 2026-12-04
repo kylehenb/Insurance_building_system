@@ -226,8 +226,10 @@ export const confirmActionCard: McpTool = {
       const ran = done.steps.filter(s => ids.includes(s.id))
       const lines = ran.map(s => `- ${s.summary}: ${s.status === 'done' ? 'done' : s.status === 'waiting' ? 'sent for approval' : s.status === 'failed' ? `failed — ${s.result ?? 'no reason given'}` : 'not run'}`)
       const learned = done.status !== 'failed' ? spokenTakeaways(await teachFromCard(db(ctx), ctx.tenantId, ctx.userId, done.id, str(args.comment))) : ''
+      // With job plans on, the job's card is redone straight away from what was just done (§26.2)
+      const next = done.status !== 'failed' && done.job_id ? await whatsNext(ctx, done.job_id, `The office said yes to "${done.title}": ${ran.map(s => s.summary).join('; ')}`) : ''
       return {
-        text: [done.status === 'failed' ? `Stopped: ${done.error_log}` : `${done.outcome}.`, ...lines, ...(learned ? [learned] : [])].join('\n'),
+        text: [done.status === 'failed' ? `Stopped: ${done.error_log}` : `${done.outcome}.`, ...lines, ...(learned ? [learned] : []), ...(next ? [next] : [])].join('\n'),
         data: { card_id: done.id, status: done.status, outcome: done.outcome, steps: ran.map(s => ({ step_id: s.id, summary: s.summary, status: s.status, result: s.result ?? null })) },
         isError: done.status === 'failed',
       }
@@ -243,6 +245,15 @@ export const confirmActionCard: McpTool = {
       throw err
     }
   },
+}
+
+/** What's next on a job once something on it is done, when job plans are on (§26); '' otherwise */
+async function whatsNext(ctx: Parameters<McpTool['run']>[1], jobId: string, did: string): Promise<string> {
+  const { planNow } = await import('@/lib/plans/run')
+  const out = await planNow(db(ctx), ctx.tenantId, jobId, { did })
+  if (!out) return ''
+  const { nextOnJob } = await import('@/lib/mcp/tools/plans')
+  return nextOnJob(out.card, out.result.job || 'this job')
 }
 
 export const skipActionCard: McpTool = {

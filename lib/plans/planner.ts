@@ -12,27 +12,31 @@ import { spokenDue } from '@/lib/actions/followups'
 import { isFieldAppJob } from '@/lib/jobs/field-app'
 import { trackAi } from '@/lib/health/ai-usage'
 import { logError } from '@/lib/health/errors'
-import { applyPlan, type ApplyResult } from './apply'
-import { planText, readItems, readPlan, readVerdicts, type JobPlan } from './plan'
+import { applyPlan, isJobCard, type ApplyResult } from './apply'
+import { planText, readCard, readKept, readPlan, readVerdicts, type JobPlan } from './plan'
 import { planSettings } from './settings'
 
 // The job planner (tech spec §26): one look at the whole job — its file, its
-// emails and notes, the cards and waits already open on it, the plan it had
-// and what has happened since — and one plan back: where it stands, how it's
-// going, the dates in play and whether the homeowner knows them, and the next
-// things to do. Each thing to do is a card carrying every step that goes out
-// for it, the knock-on ones too (the trade's reply, the other trades, the
-// homeowner, the insurer), recorded for the office to confirm with one yes —
-// never run here. It replaces the cards that each email, wait and check used
-// to make on their own (apply.ts).
+// emails and notes, its card and the waits and checks open on it, the plan it
+// had and what has happened since — and one plan back: where it stands, how
+// it's going, the dates in play and whether the homeowner knows them, and the
+// job's one card: what happened, what it means, and every step that goes out
+// (the trade's reply, the other trades, the homeowner, the insurer), recorded
+// for the office to confirm with one yes — never run here. It replaces the
+// cards each email, wait and check used to make on their own (apply.ts).
+//
+// Two sizes (triage.ts says which): a small change — one trade, one reply —
+// on the cheap model; a change that moves the job on the stronger one.
 
-export const PLAN_MODEL = process.env.AI_PLAN_MODEL || 'claude-opus-5-5'
+/** For changes that move the job: other trades, the homeowner, the insurer */
+export const PLAN_MODEL = process.env.AI_PLAN_MODEL || 'claude-sonnet-5-5'
+/** For small changes: one trade, one reply */
+export const PLAN_SMALL_MODEL = process.env.AI_PLAN_SMALL_MODEL || 'claude-haiku-5-5'
 export const AI_FEATURE = 'job-plan'
 /** Model calls per plan before it has to finish */
 const MAX_CALLS = 8
-/** Steps across a plan's cards, and on one card */
-const MAX_STEPS = 16
-const MAX_STEPS_PER_ITEM = 6
+/** New steps on the job's card */
+const MAX_STEPS = 8
 const HISTORY_ENTRIES = 40
 
 const FINISH: Anthropic.Beta.BetaTool = {
@@ -61,33 +65,29 @@ const FINISH: Anthropic.Beta.BetaTool = {
           required: ['what', 'when', 'firmness', 'homeowner_knows'],
         },
       },
-      items: {
-        type: 'array',
-        description: 'The things to do now, usually 0-3, most pressing first. Each becomes one card the owner approves with one yes. Its steps are the action tools you called with this item\'s key in for_item.',
-        items: {
-          type: 'object',
-          properties: {
-            key: { type: 'string', description: 'Short and stable, e.g. "electrician-date". Reuse an open plan card\'s key to rewrite that card.' },
-            title: { type: 'string', description: 'What to do, a few words: "Move the reconnect to Tue 8th".' },
-            brief: { type: 'string', description: 'At most three short spoken sentences: what happened, what it means for the job, what you suggest — with the reason for pushing back or accepting.' },
-            lane: { type: 'string', enum: ['decide', 'desk', 'pay'], description: 'decide: messages or changes the owner approves. desk: work only they do (finish a report or quote) — no steps. pay: a bill to pay.' },
-            breaks_at: { type: 'string', description: 'Perth date or date-time when leaving it undone starts to cost: a trade arriving, an insurer KPI, a promised date, a bill\'s due date.' },
-            why_then: { type: 'string', description: 'What breaks then, in a line.' },
-            who: { type: 'string', description: 'Who it mainly concerns.' },
-          },
-          required: ['key', 'title', 'brief', 'lane'],
+      card: {
+        type: 'object',
+        description: 'The job\'s one card: what the owner needs to know and decide now, with the steps you recorded (and kept). Leave it out when there is nothing for the owner to do on the job right now.',
+        properties: {
+          title: { type: 'string', description: 'What to do, a few words: "Move the plasterer to Fri 11th".' },
+          brief: { type: 'string', description: 'At most three short spoken sentences: what happened, what it means for the job, what you suggest — with the reason for pushing back or accepting.' },
+          desk: { type: 'array', items: { type: 'string' }, description: 'Work only the owner does, nothing to send (finish a report or quote). Usually none.' },
+          breaks_at: { type: 'string', description: 'Perth date or date-time when leaving it undone starts to cost: a trade arriving, an insurer KPI, a promised date.' },
+          why_then: { type: 'string', description: 'What breaks then, in a line.' },
+          who: { type: 'string', description: 'Who it mainly concerns.' },
         },
+        required: ['title', 'brief'],
       },
+      keep_steps: { type: 'array', items: { type: 'string' }, description: 'Ids of the steps on the job\'s card now that are still right exactly as they are: they stay, drafts and all. Steps not kept are dropped.' },
       existing: {
         type: 'array',
-        description: 'A verdict on every open card, wait and check listed for the job.',
+        description: 'A verdict on every other open card, wait and check listed for the job (not the job\'s card).',
         items: {
           type: 'object',
           properties: {
             card_id: { type: 'string' },
-            verdict: { type: 'string', enum: ['keep', 'done', 'covered'], description: 'keep: still needed as it is. done: it has happened or no longer matters. covered: one of your items now does it (give covered_by).' },
+            verdict: { type: 'string', enum: ['keep', 'done', 'covered'], description: 'keep: still needed as it is. done: it has happened or no longer matters. covered: the job\'s card now does it.' },
             reason: { type: 'string', description: 'One plain sentence the office reads.' },
-            covered_by: { type: 'string', description: 'For covered: the key of the item that does it.' },
           },
           required: ['card_id', 'verdict', 'reason'],
         },
@@ -95,11 +95,11 @@ const FINISH: Anthropic.Beta.BetaTool = {
       next_look_at: { type: 'string', description: 'Perth date or date-time to look at the job again even if nothing happens: the morning after a visit to check it went ahead, when a wait is due, before a booking. Within two weeks.' },
       next_look_why: { type: 'string' },
     },
-    required: ['summary', 'health', 'items', 'existing', 'next_look_at'],
+    required: ['summary', 'health', 'existing', 'next_look_at'],
   },
 }
 
-export const PLAN_SYSTEM_PROMPT = `You run the jobs of Insurance Repair Co (IRC), a builder doing insurance repairs in Perth (storm and water damage, make safes, assessments, reports, quotes, repairs by trades). For one job at a time you keep its plan: what is going on, what each thing that happened means for the rest of the job, and exactly what the office should do about it. The owner works mostly by voice and approves each thing to do with one yes, so you prepare everything that has to go out.
+export const PLAN_SYSTEM_PROMPT = `You run the jobs of Insurance Repair Co (IRC), a builder doing insurance repairs in Perth (storm and water damage, make safes, assessments, reports, quotes, repairs by trades). For one job at a time you keep its plan: what is going on, what each thing that happened means for the rest of the job, and exactly what the office should do about it. Each job has one card for the owner: what happened, what it means for the job, and everything that has to go out, approved with one yes. The owner works mostly by voice, so you prepare it all.
 
 LOOK SIDEWAYS. One thing coming in usually means several going out. For whatever has happened since the last plan (listed), ask:
 - What does it change? Follow the order of the work: a trade's date moving moves whatever depends on it. Typical order: make safe, strip-out and drying, then plumbing and electrical disconnects and rough-ins, carpentry and plaster, cabinets, tiling, painting, floor coverings last, then reconnects and fit-offs, then clean and completion. Trades often say in their emails what has to come first ("will the skirting and painting be done before the carpet on the 17th?"): believe the job's emails over the typical order.
@@ -116,12 +116,13 @@ THE INSURER. Tell the insurer when the job slips more than {SLIP} days past what
 THE OWNER IS AWAY, WORKING REMOTELY AT ODD HOURS. He does not make phone calls. Everything goes in writing (email). If something truly needs a call, say who and the number in the brief and propose no step for it.
 
 WHAT TO RECORD.
-- Each thing to do is an item: one decision for the owner, with every step that goes out for it. Record a step by calling the action tool (send_email, send_work_order, book_trade_visit, set_follow_up…) with for_item set to the item's key. Steps are NOT run — they are recorded for the owner to confirm. Most items have 1-4 steps.
+- The job's card: one decision for the owner with every step that goes out. Record a step by calling the action tool (send_email, send_work_order, book_trade_visit, set_follow_up…). Steps are NOT run — they are recorded for the owner to confirm. Usually 1-4 steps.
+- If the job already has a card (shown with its steps), rewrite it for the job as it is now: keep_steps lists the steps still right exactly as they are (don't record them again); record only new or changed ones.
 - Before writing an email, read get_office_memory for who it's to and follow it. Emails are short and plain, in the office's voice, signed off as the office. Reply in the existing conversation when there is one.
-- Desk work only the owner does (finish a report or quote after a visit): lane desk, no steps.
-- Few items: usually none to three. Nothing to do is the right answer when the job is simply waiting on someone with a follow-up set. Never "check progress" or "see how it's going".
+- Work only the owner does (finish a report or quote after a visit) goes in the card's desk lines, with no step.
+- No card when there is nothing for the owner to do: the job is waiting on someone with a follow-up set, or what came in was a thank-you or a bare acknowledgement. Never "check progress" or "see how it's going".
 - breaks_at: when leaving it undone starts to cost. Be concrete: the floorer arrives Monday 7am, so the lockbox code must be sent by Sunday.
-- The open cards, waits and checks already on the job are listed: give each a verdict. Don't make a new item for what one of them already asks — keep it, or make your item and mark it covered. The office's own to-dos and reminders: keep (or done only if it clearly happened). An item with the same key as an open plan card rewrites that card.
+- The other cards, waits and checks open on the job are listed: give each a verdict. What the job's card now does is covered. The office's own to-dos and reminders: keep (or done only if it clearly happened).
 - next_look_at: when to look again if nothing happens.
 - Use the read tools for anything you need that isn't shown (an email in full, the schedule, a work order, a trade's contact). Don't guess emails or numbers.
 - LESSONS and PAST CASES, if shown, are how the office has treated cards like these: follow them.
@@ -132,33 +133,22 @@ Times are Perth time (AWST). Today is given in the first message.`
 const perthNow = (at: Date) => new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Perth', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(at)
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 
-/** Every action tool, with for_item added so the step can be put on the right card */
-function stepToolDef(t: McpTool): Anthropic.Beta.BetaTool {
-  const schema = t.inputSchema as { type?: string; properties?: Record<string, unknown>; required?: string[]; additionalProperties?: boolean }
-  return {
-    name: t.name,
-    description: t.description,
-    input_schema: {
-      ...schema,
-      type: 'object',
-      properties: { ...(schema.properties ?? {}), for_item: { type: 'string', description: 'The key of the item this step belongs to.' } },
-      required: [...(schema.required ?? []), 'for_item'],
-    } as Anthropic.Beta.BetaTool.InputSchema,
-  }
-}
+const toolDef = (t: McpTool): Anthropic.Beta.BetaTool => ({ name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema })
 
 type OpenCard = ActionCard & { breaks_at?: string | null }
 
 /** How an open card, wait or check reads to the planner */
 export function openLine(c: OpenCard): string {
-  const kind = c.source === 'plan' ? `plan card (key ${(c.source_ref ?? '').split(':').slice(1).join(':')})`
+  const kind = c.source === 'plan' ? 'the job\'s card'
     : c.source === 'followup'
     ? c.follow_up?.kind === 'waiting_on' ? 'waiting on'
     : c.follow_up?.kind === 'watch' ? 'check IRC planned'
     : c.follow_up?.kind === 'todo' ? 'the office\'s own to-do' : 'the office\'s own reminder'
     : c.source === 'appointment' ? 'appointment check-in' : c.starred_by ? 'email the office starred' : 'email card'
   const when = c.status === 'scheduled' && c.due_at ? `due ${spokenDue(c.due_at)}` : c.status === 'queued' || c.status === 'generating' ? 'just came in' : 'on the list now'
-  const steps = c.steps.length ? c.steps.map(s => `${s.summary}${s.status ? ` (${s.status})` : ''}`).join('; ') : 'no steps'
+  const steps = !c.steps.length ? 'no steps'
+    : c.source === 'plan' ? c.steps.map(s => `\n    · [${s.id}] ${s.summary}${s.status ? ` (${s.status})` : ''}`).join('')
+    : c.steps.map(s => `${s.summary}${s.status ? ` (${s.status})` : ''}`).join('; ')
   const note = c.follow_up?.note ? ` Note: "${clip(c.follow_up.note, 200)}".` : ''
   const said = c.description ? ` Says: ${clip(c.description.replace(/\s+/g, ' '), 300)}` : ''
   return `- ${c.id} — ${kind}, ${when}${isPersonsOwn(c) ? ' (the office\'s own)' : ''}: ${c.title}. Steps: ${steps}.${note}${said}`
@@ -174,7 +164,7 @@ export function signalLines(signals: Signal[]): string {
     : '- (nothing new: this is the planned look at the job, or its first plan)'
 }
 
-export type PlanResult = { jobId: string; job: string; made: boolean; applied?: ApplyResult; error?: string }
+export type PlanResult = { jobId: string; job: string; made: boolean; model?: string; applied?: ApplyResult; error?: string }
 
 type JobRow = { id: string; tenant_id: string; job_number: string; insurer: string | null; plan: JobPlan | null }
 
@@ -183,10 +173,20 @@ export async function planJob(
   db: SupabaseClient,
   tenantId: string,
   jobId: string,
-  opts: { client?: Pick<Anthropic, 'beta'>; at?: Date; signals?: Signal[]; tools?: McpTool[] } = {},
+  opts: {
+    client?: Pick<Anthropic, 'beta'>
+    at?: Date
+    signals?: Signal[]
+    tools?: McpTool[]
+    /** small: one trade, one reply (the cheap model); big: it moves the job */
+    size?: 'small' | 'big'
+    /** What the first look made of it */
+    hint?: string
+  } = {},
 ): Promise<PlanResult> {
   const at = opts.at ?? new Date()
-  const result: PlanResult = { jobId, job: '', made: false }
+  const model = opts.size === 'small' ? PLAN_SMALL_MODEL : PLAN_MODEL
+  const result: PlanResult = { jobId, job: '', made: false, model }
   try {
     const { data: jobRow } = await db.from('jobs').select('id, tenant_id, job_number, insurer, plan').eq('tenant_id', tenantId).eq('id', jobId).maybeSingle()
     const job = jobRow as JobRow | null
@@ -208,9 +208,7 @@ export async function planJob(
 
     const tools = cardTools(opts.tools ?? MCP_TOOLS, 'plan', false)
     const toolDefs: Anthropic.Beta.BetaTool[] = [
-      ...tools.map(t => t.annotations.readOnlyHint
-        ? { name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema }
-        : stepToolDef(t)),
+      ...tools.map(toolDef),
       FINISH,
     ]
     const messages: Anthropic.Beta.BetaMessageParam[] = [{
@@ -218,9 +216,9 @@ export async function planJob(
       content: [
         `Today: ${perthNow(at)}.`,
         `JOB ${job.job_number}`,
-        `WHAT HAS HAPPENED SINCE THE LAST PLAN\n${signalLines(opts.signals ?? [])}`,
+        `WHAT HAS HAPPENED SINCE THE LAST PLAN\n${signalLines(opts.signals ?? [])}${opts.hint ? `\nFirst look: ${opts.hint}` : ''}`,
         `THE PLAN AS IT WAS\n${planText(job.plan)}`,
-        `OPEN CARDS, WAITS AND CHECKS ON THIS JOB\n${open.map(openLine).join('\n') || '- (none)'}`,
+        `THE JOB'S CARD, AND THE OTHER CARDS, WAITS AND CHECKS OPEN ON IT\n${open.map(openLine).join('\n') || '- (none)'}`,
         `THE JOB FILE\n${file.text}`,
         `THE JOB'S HISTORY (emails, notes and what was done, newest first)\n${history.text}`,
         learning,
@@ -229,12 +227,11 @@ export async function planJob(
     const system = PLAN_SYSTEM_PROMPT.replace('{SLIP}', String(settings.insurerSlipDays))
 
     const client = opts.client ?? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
-    const steps = new Map<string, CardStep[]>()
-    let total = 0
+    const steps: CardStep[] = []
     let finish: Record<string, unknown> | null = null
     for (let call = 1; call <= MAX_CALLS && !finish; call++) {
-      const response = await trackAi({ feature: AI_FEATURE, provider: 'anthropic', model: PLAN_MODEL, tenantId, jobId }, () => client.beta.messages.create({
-        model: PLAN_MODEL,
+      const response = await trackAi({ feature: AI_FEATURE, provider: 'anthropic', model, tenantId, jobId }, () => client.beta.messages.create({
+        model,
         max_tokens: 16000,
         system,
         tools: toolDefs,
@@ -242,7 +239,7 @@ export async function planJob(
         output_config: { effort: 'medium' },
         cache_control: { type: 'ephemeral' },
         messages,
-        ...(PLAN_MODEL.startsWith('claude-haiku') ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }),
+        ...(model.startsWith('claude-haiku') ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }),
       } as Anthropic.Beta.MessageCreateParamsNonStreaming))
       messages.push({ role: 'assistant', content: response.content as Anthropic.Beta.BetaContentBlockParam[] })
       if (response.stop_reason === 'pause_turn') continue
@@ -279,21 +276,13 @@ export async function planJob(
               isError = true
             }
           } else {
-            const item = typeof args.for_item === 'string' ? args.for_item.trim() : ''
-            delete args.for_item
-            const onItem = steps.get(item) ?? []
-            if (!item) {
-              text = 'Not recorded: give for_item, the key of the item this step belongs to.'
-              isError = true
-            } else if (total >= MAX_STEPS || onItem.length >= MAX_STEPS_PER_ITEM) {
-              text = `Not recorded: at most ${MAX_STEPS_PER_ITEM} steps a card and ${MAX_STEPS} a plan.`
+            if (steps.length >= MAX_STEPS) {
+              text = `Not recorded: at most ${MAX_STEPS} new steps on the card.`
               isError = true
             } else {
               const { summary, kind } = describeStep(tool, args)
-              onItem.push({ id: randomUUID(), tool: tool.name, args, summary, kind })
-              steps.set(item, onItem)
-              total++
-              text = `Recorded on "${item}" as step ${onItem.length} ("${summary}") for the owner to confirm. It has NOT been done.`
+              steps.push({ id: randomUUID(), tool: tool.name, args, summary, kind })
+              text = `Recorded as step ${steps.length} ("${summary}") for the owner to confirm. It has NOT been done.`
             }
           }
         }
@@ -304,11 +293,13 @@ export async function planJob(
     }
     if (!finish) throw new Error('The AI didn\'t finish the plan')
 
-    const plan = readPlan(finish, at, PLAN_MODEL)
-    const items = readItems(finish.items)
-    const verdicts = readVerdicts(finish.existing, new Set(open.map(c => c.id)))
-    // Steps recorded for a key the plan then left out are dropped, not guessed onto another card
-    result.applied = await applyPlan(db, { tenantId, job, open, plan, items, steps, verdicts, at })
+    const plan = readPlan(finish, at, model)
+    const card = readCard(finish.card)
+    const jobCard = open.find(isJobCard)
+    const kept = readKept(finish.keep_steps, new Set((jobCard?.steps ?? []).filter(s => !s.ran_at).map(s => s.id)))
+    const verdicts = readVerdicts(finish.existing, new Set(open.filter(c => !isJobCard(c)).map(c => c.id)))
+    // Steps recorded with no card to put them on are dropped, not guessed onto another card
+    result.applied = await applyPlan(db, { tenantId, job, open, plan, card, steps: card ? steps : [], kept, verdicts, at })
     result.made = true
     return result
   } catch (err) {

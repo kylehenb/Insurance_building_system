@@ -44,10 +44,10 @@ export function JobPlansCard() {
       <CardHeader>
         <div className="flex items-start justify-between gap-4">
           <div>
-            <CardTitle>Job plans</CardTitle>
+            <CardTitle>Action cards: one per job</CardTitle>
             <CardDescription className="mt-1">
-              IRC keeps one plan per job and works out every knock-on step (trades, homeowner, insurer) as one package to approve.
-              Off: every email gets its own action card, as before.
+              Each job gets one action card that IRC keeps up to date: what happened, what it means for the job, and every step that goes out (the reply, the other trades, the homeowner, the insurer), approved with one yes.
+              Off: every email makes its own card, as before. Emails not on a job get their own card either way.
             </CardDescription>
           </div>
           <Switch
@@ -59,7 +59,7 @@ export function JobPlansCard() {
       </CardHeader>
       <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
         <div>
-          <Label htmlFor="plan-limit">AI requests a day (cap)</Label>
+          <Label htmlFor="plan-limit">Job looks a day (AI requests, cap)</Label>
           <Input id="plan-limit" type="number" min={0} value={limit} disabled={off} onChange={e => setLimit(e.target.value)} />
         </div>
         <div>

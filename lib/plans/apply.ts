@@ -2,43 +2,44 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { isPersonsOwn, type ActionCard, type CardStep } from '@/lib/actions/cards'
 import { cardSituation } from '@/lib/actions/learning'
 import { LOOKS_DONE, SAME_AS } from '@/lib/actions/recheck-rules'
-import { categoryFor, priorityFor, type ExistingVerdict, type JobPlan, type PlanItem } from './plan'
+import { categoryFor, JOB_CARD_KEY, priorityFor, type ExistingVerdict, type JobCard, type JobPlan } from './plan'
 
-// Putting a job's plan on its cards (tech spec §26). The plan owns the job's
-// list: each thing to do is one card (source 'plan', source_ref
-// "<job id>:<key>"), rewritten in place while its key stays the same, so a
-// job never has two cards for one thing. What the plan says is done or now
-// covered by one of its cards is closed, the same way the out-of-date check
-// closes cards (§23.17), so it can be put back with one click and that is
-// learned from. The office's own to-dos and reminders, and cards with steps
-// already run, are never closed: they get a note, once.
+// Putting a job's plan on its card (tech spec §26). Each job has at most one
+// live card (source 'plan', source_ref "<job id>:job"): what happened, what it
+// means for the job, and every step that goes out, approved with one yes. A new
+// plan rewrites it in place — the steps the planner kept stay as they were,
+// drafts and all; the rest are replaced. With nothing to do, it's closed. The
+// other cards open on the job that the plan says are done or now on the job's
+// card are closed the way the out-of-date check closes cards (§23.17), so they
+// can be put back with one click and that is learned from. The office's own
+// to-dos and reminders, and cards with steps already run, are never closed:
+// they get a note, once.
 
-export type ApplyResult = { made: number; rewritten: number; closed: number; noted: number; kept: number }
+export type ApplyResult = { card: 'made' | 'rewritten' | 'closed' | 'kept' | 'none'; closed: number; noted: number; kept: number }
 
 type OpenCard = ActionCard & { breaks_at?: string | null }
 
-/** A plan card's key: the part of source_ref after the job id */
-export const keyOf = (c: Pick<ActionCard, 'source' | 'source_ref'>): string | null =>
-  c.source === 'plan' && c.source_ref?.includes(':') ? c.source_ref.slice(c.source_ref.indexOf(':') + 1) : null
-
-export const planRef = (jobId: string, key: string) => `${jobId}:${key}`
+export const jobCardRef = (jobId: string) => `${jobId}:${JOB_CARD_KEY}`
+export const isJobCard = (c: Pick<ActionCard, 'source' | 'source_ref' | 'job_id'>) => c.source === 'plan' && !!c.job_id && c.source_ref === jobCardRef(c.job_id)
 
 /** The note a kept card gets, once */
-export const planNote = (v: ExistingVerdict, coveredTitle: string | null) =>
-  v.verdict === 'done' ? `IRC's plan thinks this may be done: ${v.reason}` : `IRC's plan covers this in "${coveredTitle ?? 'another card'}": ${v.reason}`
+export const planNote = (v: ExistingVerdict) =>
+  v.verdict === 'done' ? `IRC's plan thinks this may be done: ${v.reason}` : `IRC's plan has this on the job's card: ${v.reason}`
 
 const partDone = (c: ActionCard) => c.steps.some(s => s.ran_at)
 
-async function discardDrafts(db: SupabaseClient, card: ActionCard): Promise<void> {
+async function discardDrafts(db: SupabaseClient, card: ActionCard, keep: Set<string> = new Set()): Promise<void> {
+  const gone = { ...card, steps: card.steps.filter(s => !keep.has(s.id)) }
+  if (!gone.steps.some(s => s.draft)) return
   const { discardStepDrafts } = await import('@/lib/actions/steps')
-  await discardStepDrafts(card, db).catch(err => console.error('[job-plan] drafts not discarded:', err))
+  await discardStepDrafts(gone, db).catch(err => console.error('[job-plan] drafts not discarded:', err))
 }
 
-/** Does what the plan said about one open card */
-async function settle(db: SupabaseClient, card: OpenCard, v: ExistingVerdict, coveredTitle: string | null, at: Date): Promise<'closed' | 'noted' | 'kept'> {
+/** Does what the plan said about another open card */
+async function settle(db: SupabaseClient, card: OpenCard, v: ExistingVerdict, title: string | null, at: Date): Promise<'closed' | 'noted' | 'kept'> {
   if (card.status === 'generating' || card.status === 'running') return 'kept'
   if (isPersonsOwn(card) || partDone(card)) {
-    const note = planNote(v, coveredTitle)
+    const note = planNote(v)
     // Said once: a later plan saying the same again doesn't pile it up (§23.17's bug)
     if ((card.description ?? '').includes(note)) return 'kept'
     const rest = (card.description ?? '').split('\n\n').filter(p => !p.startsWith('IRC\'s plan ')).join('\n\n')
@@ -46,7 +47,7 @@ async function settle(db: SupabaseClient, card: OpenCard, v: ExistingVerdict, co
       .eq('id', card.id).in('status', ['pending', 'failed', 'scheduled'])
     return 'noted'
   }
-  const outcome = v.verdict === 'done' ? `${LOOKS_DONE}${v.reason || 'what it asked for has happened'}` : `${SAME_AS}"${coveredTitle ?? 'the job plan'}"`
+  const outcome = v.verdict === 'done' ? `${LOOKS_DONE}${v.reason || 'what it asked for has happened'}` : `${SAME_AS}"${title ?? 'the job\'s card'}"`
   const status = card.status === 'scheduled' ? 'skipped' : v.verdict === 'done' ? 'done' : 'no_action'
   const { data } = await db.from('action_queue')
     .update({ status, outcome, error_log: null, checked_at: at.toISOString(), updated_at: at.toISOString() })
@@ -60,75 +61,88 @@ async function settle(db: SupabaseClient, card: OpenCard, v: ExistingVerdict, co
   return 'closed'
 }
 
+/** The job's card as it'll read: the brief, then the owner's own work */
+export const cardText = (card: JobCard) =>
+  [card.brief, card.desk.length ? `Yours to do:\n${card.desk.map(d => `- ${d}`).join('\n')}` : ''].filter(Boolean).join('\n\n') || null
+
 export async function applyPlan(db: SupabaseClient, p: {
   tenantId: string
   job: { id: string; job_number: string }
   open: OpenCard[]
   plan: JobPlan
-  items: PlanItem[]
-  steps: Map<string, CardStep[]>
+  card: JobCard | null
+  /** New steps the planner recorded */
+  steps: CardStep[]
+  /** Steps on the job's card the planner kept as they are */
+  kept: Set<string>
   verdicts: ExistingVerdict[]
   at: Date
 }): Promise<ApplyResult> {
-  const { tenantId, job, open, plan, items, steps, verdicts, at } = p
-  const result: ApplyResult = { made: 0, rewritten: 0, closed: 0, noted: 0, kept: 0 }
-  const keys = new Set(items.map(i => i.key))
-  const titleOf = (key: string | null) => items.find(i => i.key === key)?.title ?? null
+  const { tenantId, job, open, plan, card, steps, kept, verdicts, at } = p
+  const result: ApplyResult = { card: 'none', closed: 0, noted: 0, kept: 0 }
+  const was = open.find(c => isJobCard(c) && ['pending', 'failed'].includes(c.status))
 
-  // The cards already open: settled first, so a rewritten card isn't closed
+  // The other cards open on the job
   for (const v of verdicts) {
-    const card = open.find(c => c.id === v.card_id)
-    if (!card) continue
-    const key = keyOf(card)
-    if (v.verdict === 'keep' || (key && keys.has(key))) { result.kept++; continue }
-    const out = await settle(db, card, v, titleOf(v.covered_by), at)
+    const other = open.find(c => c.id === v.card_id)
+    if (!other || other.id === was?.id) continue
+    if (v.verdict === 'keep' || (v.verdict === 'covered' && !card)) { result.kept++; continue }
+    const out = await settle(db, other, v, card?.title ?? null, at)
     result[out === 'closed' ? 'closed' : out === 'noted' ? 'noted' : 'kept']++
   }
 
-  // The things to do: each one card, rewritten while its key stays the same
-  for (const item of items) {
-    const cardSteps = steps.get(item.key) ?? []
-    const situation = await cardSituation(db, tenantId, { kind: 'plan', subject: item.title, jobId: job.id, who: item.who })
+  if (!card) {
+    // Nothing for the owner now: the job's card goes, unless it's theirs now (starred, or steps run)
+    if (was && !partDone(was) && !was.starred_by) {
+      await db.from('action_queue').update({ status: 'no_action', outcome: `${LOOKS_DONE}nothing to do on the job right now`, error_log: null, checked_at: at.toISOString(), updated_at: at.toISOString() })
+        .eq('id', was.id).in('status', ['pending', 'failed'])
+      await discardDrafts(db, was)
+      result.card = 'closed'
+    } else if (was) {
+      result.card = 'kept'
+    }
+  } else {
+    const situation = await cardSituation(db, tenantId, { kind: 'plan', subject: card.title, jobId: job.id, who: card.who })
     const text = {
-      title: item.title,
-      description: item.brief || null,
-      reasoning: item.why_then,
-      breaks_at: item.breaks_at,
-      priority: priorityFor(item.breaks_at, at),
-      category: categoryFor(item.lane),
+      title: card.title,
+      description: cardText(card),
+      reasoning: card.why_then,
+      breaks_at: card.breaks_at,
+      priority: priorityFor(card.breaks_at, at),
       situation,
       checked_at: at.toISOString(),
       updated_at: at.toISOString(),
     }
-    const ref = planRef(job.id, item.key)
-    const was = open.find(c => c.source === 'plan' && c.source_ref === ref && ['pending', 'failed'].includes(c.status))
     if (was) {
       // Steps already run (or starred by the person): its steps stay theirs, only what it says moves on
-      const keepSteps = partDone(was) || !!was.starred_by
-      if (!keepSteps) await discardDrafts(db, was)
+      const theirs = partDone(was) || !!was.starred_by
+      const cardSteps = theirs ? was.steps : [...was.steps.filter(s => kept.has(s.id)), ...steps]
+      if (!theirs) await discardDrafts(db, was, kept)
       await db.from('action_queue').update({
         ...text,
-        ...(keepSteps ? {} : { steps: cardSteps, ai_steps: cardSteps, status: 'pending', error_log: null }),
+        category: categoryFor(cardSteps.length > 0, card.desk.length > 0),
+        ...(theirs ? {} : { steps: cardSteps, ai_steps: cardSteps, status: 'pending', error_log: null }),
       }).eq('id', was.id)
-      result.rewritten++
-      continue
+      result.card = 'rewritten'
+    } else {
+      const row = {
+        ...text,
+        category: categoryFor(steps.length > 0, card.desk.length > 0),
+        tenant_id: tenantId,
+        job_id: job.id,
+        source: 'plan',
+        source_ref: jobCardRef(job.id),
+        rule_key: 'job_plan',
+        steps,
+        ai_steps: steps,
+        status: 'pending',
+        model: plan.model,
+      }
+      const { error } = await db.from('action_queue').insert(row)
+      // A live card for the job that wasn't in view (made a moment ago): a fresh ref rather than lose it
+      if (error) await db.from('action_queue').insert({ ...row, source_ref: `${row.source_ref}-${at.getTime().toString(36)}` })
+      result.card = 'made'
     }
-    const row = {
-      ...text,
-      tenant_id: tenantId,
-      job_id: job.id,
-      source: 'plan',
-      source_ref: ref,
-      rule_key: 'job_plan',
-      steps: cardSteps,
-      ai_steps: cardSteps,
-      status: 'pending',
-      model: plan.model,
-    }
-    const { error } = await db.from('action_queue').insert(row)
-    // A live card with this key that wasn't in view (made a moment ago): a fresh key
-    if (error) await db.from('action_queue').insert({ ...row, source_ref: `${ref}-${at.getTime().toString(36)}` })
-    result.made++
   }
 
   await db.from('jobs').update({

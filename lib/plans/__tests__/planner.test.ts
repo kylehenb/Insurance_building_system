@@ -20,8 +20,8 @@ vi.mock('@/lib/actions/steps', () => ({ discardStepDrafts: vi.fn(async () => {})
 const aiCalls: Row[] = []
 vi.mock('@/lib/health/ai-usage', () => ({ trackAi: async (meta: Row, call: () => Promise<unknown>) => { aiCalls.push(meta); return call() } }))
 
-const { planJob } = await import('../planner')
-const { handToPlan, queueFirstPlans } = await import('../run')
+const { planJob, PLAN_MODEL, PLAN_SMALL_MODEL } = await import('../planner')
+const { handToPlan, queueFirstPlans, lookAtJob, planNow } = await import('../run')
 
 const AT = new Date('2026-12-04T01:00:00Z')
 
@@ -34,34 +34,41 @@ const findJob = {
   name: 'find_job', title: 'Find job', description: 'Find a job',
   inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true }, run: vi.fn(async () => ({ text: 'IRC1068' })),
 }
+const TOOLS = [sendEmail, findJob] as never
 
-const FINISH = {
+const FINISH = (extra: Row = {}) => ({
   summary: 'Electrician moved Mon to Thu; plasterer has to follow.',
   health: 'friction',
   ball_with: 'IRC — tell the plasterer',
   dates: [{ what: 'Electrician rough-in', who: 'Sparky Bros', when: '2026-12-10', firmness: 'offered', homeowner_knows: 'unsure' }],
-  items: [{ key: 'move-plasterer', title: 'Move the plasterer to Fri 11 Dec', brief: 'Sparky can\'t do Monday.', lane: 'decide', breaks_at: '2026-12-05', who: 'Wall Co' }],
+  card: { title: 'Move the plasterer to Fri 11 Dec', brief: 'Sparky can\'t do Monday.', breaks_at: '2026-12-05', who: 'Wall Co' },
   existing: [
-    { card_id: 'old-email', verdict: 'covered', reason: 'Same email', covered_by: 'move-plasterer' },
+    { card_id: 'old-email', verdict: 'covered', reason: 'Same email' },
     { card_id: 'todo', verdict: 'done', reason: 'Rang already' },
   ],
   next_look_at: '2026-12-08',
   next_look_why: 'Check the plasterer confirmed',
-}
+  ...extra,
+})
 
-/** A model that looks something up, records a step, then finishes */
-function client() {
-  const replies = [
-    { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'a', name: 'find_job', input: {} }] },
-    { stop_reason: 'tool_use', content: [
-      { type: 'tool_use', id: 'b', name: 'send_email', input: { for_item: 'move-plasterer', to: 'wall@co.au', subject: 'IRC1068 — new date', body: 'Can you do Fri 11 Dec?' } },
-      { type: 'tool_use', id: 'c', name: 'send_email', input: { to: 'x@y', subject: 's', body: 'b' } },
-    ] },
-    { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'd', name: 'finish_plan', input: FINISH }] },
-  ]
-  const create = vi.fn(async () => replies.shift())
+const email = (id: string, to: string) => ({ type: 'tool_use', id, name: 'send_email', input: { to, subject: 'IRC1068 — new date', body: 'Can you do Fri 11 Dec?' } })
+
+/** A model answering in turn: each reply is the content of one response */
+function client(...replies: Row[][]) {
+  const queue = [...replies]
+  const create = vi.fn(async () => ({ stop_reason: 'tool_use', content: queue.shift() ?? [] }))
   return { beta: { messages: { create } }, create } as unknown as { beta: never; create: typeof create }
 }
+const sorted = (size: string) => [{ type: 'tool_use', id: 's', name: 'sort_change', input: { size, why: `It's ${size}` } }]
+const finish = (extra: Row = {}) => [{ type: 'tool_use', id: 'f', name: 'finish_plan', input: FINISH(extra) }]
+/** Looks something up, records two emails, then finishes */
+const planning = (extra: Row = {}) => [
+  [{ type: 'tool_use', id: 'a', name: 'find_job', input: {} }],
+  [email('b', 'wall@co.au'), email('c', 'home@owner.au')],
+  finish(extra),
+]
+const request = (c: { create: unknown }, i: number) => (c.create as { mock: { calls: unknown[][] } }).mock.calls[i][0] as { model: string; messages: { content: string }[] }
+const model = (c: { create: unknown }, i: number) => request(c, i).model
 
 beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k]
@@ -79,13 +86,15 @@ beforeEach(() => {
   ]
 })
 
+const jobCards = () => tables.action_queue.filter(r => r.source === 'plan' && ['pending', 'failed'].includes(r.status as string))
+
 describe('planning a job', () => {
-  it('records steps on their card, closes what\'s covered, notes the office\'s own, and keeps the plan', async () => {
-    const c = client()
-    const out = await planJob(db as never, 't1', 'j1', { client: c, at: AT, signals: [{ at: AT.toISOString(), kind: 'email_in', text: 'Sparky Bros: can\'t make Monday' }], tools: [sendEmail, findJob] as never })
-    expect(out).toMatchObject({ job: 'IRC1068', made: true, applied: { made: 1, closed: 1, noted: 1 } })
+  it('writes the job\'s one card with every step, closes what it covers, notes the office\'s own, and keeps the plan', async () => {
+    const c = client(...planning())
+    const out = await planJob(db as never, 't1', 'j1', { client: c, at: AT, signals: [{ at: AT.toISOString(), kind: 'email_in', text: 'Sparky Bros: can\'t make Monday' }], tools: TOOLS })
+    expect(out).toMatchObject({ job: 'IRC1068', made: true, model: PLAN_MODEL, applied: { card: 'made', closed: 1, noted: 1 } })
     expect(aiCalls).toHaveLength(3)
-    expect(aiCalls[0]).toMatchObject({ feature: 'job-plan', tenantId: 't1', jobId: 'j1' })
+    expect(aiCalls[0]).toMatchObject({ feature: 'job-plan', tenantId: 't1', jobId: 'j1', model: PLAN_MODEL })
     // Read-only tools run; action tools are only recorded
     expect(findJob.run).toHaveBeenCalled()
     expect(sendEmail.run).not.toHaveBeenCalled()
@@ -93,24 +102,33 @@ describe('planning a job', () => {
     expect(request.tool_choice).toEqual({ type: 'auto' })
     expect(request.messages[0].content).toContain('can\'t make Monday')
 
-    const made = tables.action_queue.find(r => r.source === 'plan')!
-    expect(made).toMatchObject({ source_ref: 'j1:move-plasterer', rule_key: 'job_plan', status: 'pending', job_id: 'j1', breaks_at: '2026-12-05T00:00:00.000Z', priority: 90 })
-    // The step without for_item was refused, not guessed onto a card
-    expect((made.steps as Row[]).map(s => s.tool)).toEqual(['send_email'])
-    expect((made.steps as Row[])[0].args).not.toHaveProperty('for_item')
+    expect(jobCards()).toHaveLength(1)
+    expect(jobCards()[0]).toMatchObject({ source_ref: 'j1:job', rule_key: 'job_plan', job_id: 'j1', breaks_at: '2026-12-05T00:00:00.000Z', priority: 90, category: 'other' })
+    expect((jobCards()[0].steps as Row[]).map(s => (s.args as Row).to)).toEqual(['wall@co.au', 'home@owner.au'])
     expect(tables.action_queue.find(r => r.id === 'old-email')).toMatchObject({ status: 'no_action', outcome: 'Same as another card: "Move the plasterer to Fri 11 Dec"' })
     const todo = tables.action_queue.find(r => r.id === 'todo')!
     expect(todo.status).toBe('pending')
     expect(todo.description).toBe('IRC\'s plan thinks this may be done: Rang already\n\nFrom Kyle')
-    expect(tables.jobs[0]).toMatchObject({ plan_due_at: '2026-12-08T00:00:00.000Z', review_note: FINISH.summary, plan: { health: 'friction' } })
+    expect(tables.jobs[0]).toMatchObject({ plan_due_at: '2026-12-08T00:00:00.000Z', review_note: 'Electrician moved Mon to Thu; plasterer has to follow.', plan: { health: 'friction' } })
   })
 
-  it('rewrites the same card next time rather than making a second, and doesn\'t repeat a note', async () => {
-    await planJob(db as never, 't1', 'j1', { client: client(), at: AT, tools: [sendEmail, findJob] as never })
-    const out = await planJob(db as never, 't1', 'j1', { client: client(), at: AT, tools: [sendEmail, findJob] as never })
-    expect(out.applied).toMatchObject({ made: 0, rewritten: 1 })
-    expect(tables.action_queue.filter(r => r.source === 'plan')).toHaveLength(1)
+  it('rewrites the same card next time, keeping the steps it says are still right', async () => {
+    await planJob(db as never, 't1', 'j1', { client: client(...planning()), at: AT, tools: TOOLS })
+    const [keep] = jobCards()[0].steps as Row[]
+    const c = client([email('x', 'insurer@castle.au')], finish({ keep_steps: [keep.id] }))
+    const out = await planJob(db as never, 't1', 'j1', { client: c, at: AT, tools: TOOLS, size: 'small' })
+    expect(out).toMatchObject({ model: PLAN_SMALL_MODEL, applied: { card: 'rewritten' } })
+    expect(model(c, 0)).toBe(PLAN_SMALL_MODEL)
+    expect(jobCards()).toHaveLength(1)
+    expect((jobCards()[0].steps as Row[]).map(s => [s.id === keep.id, (s.args as Row).to])).toEqual([[true, 'wall@co.au'], [false, 'insurer@castle.au']])
     expect((tables.action_queue.find(r => r.id === 'todo')!.description as string).match(/IRC's plan/g)).toHaveLength(1)
+  })
+
+  it('takes the job\'s card away when there\'s nothing to do', async () => {
+    await planJob(db as never, 't1', 'j1', { client: client(...planning()), at: AT, tools: TOOLS })
+    const out = await planJob(db as never, 't1', 'j1', { client: client(finish({ card: undefined, existing: [] })), at: AT, tools: TOOLS })
+    expect(out.applied?.card).toBe('closed')
+    expect(jobCards()).toHaveLength(0)
   })
 
   it('leaves Midcity\'s jobs alone', async () => {
@@ -121,10 +139,68 @@ describe('planning a job', () => {
 
   it('logs a failure and looks again in an hour', async () => {
     const create = vi.fn(async () => { throw new Error('overloaded') })
-    const out = await planJob(db as never, 't1', 'j1', { client: { beta: { messages: { create } } } as never, at: AT, tools: [sendEmail] as never })
+    const out = await planJob(db as never, 't1', 'j1', { client: { beta: { messages: { create } } } as never, at: AT, tools: TOOLS })
     expect(out.error).toBe('overloaded')
     expect(logError).toHaveBeenCalled()
     expect(tables.jobs[0].plan_due_at).toBe('2026-12-04T02:00:00.000Z')
+  })
+})
+
+describe('the first look', () => {
+  const planned = () => { tables.jobs[0].plan = { summary: 'Painter Tue', health: 'calm', dates: [], made_at: '2026-12-01T00:00:00Z', next_look_at: '', model: 'm' } }
+  const signals = [{ at: AT.toISOString(), kind: 'email_in', text: 'Wall Co: Thanks!' }]
+
+  it('gives a job\'s first plan the full look, with no first look', async () => {
+    const c = client(finish())
+    const out = await lookAtJob(db as never, 't1', 'j1', { client: c, at: AT, signals })
+    expect(out).toMatchObject({ size: 'big', made: true })
+    expect(model(c, 0)).toBe(PLAN_MODEL)
+  })
+
+  it('leaves the card alone when nothing changed', async () => {
+    planned()
+    tables.communications = [{ tenant_id: 't1', job_id: 'j1', type: 'email', direction: 'inbound', contact_name: 'Wall Co', subject: 'Re: Fri', body_text: 'Thanks!', created_at: '2026-12-03T00:00:00Z' }]
+    const c = client(sorted('none'))
+    const out = await lookAtJob(db as never, 't1', 'j1', { client: c, at: AT, signals })
+    expect(out).toMatchObject({ size: 'none', made: false })
+    expect(c.create).toHaveBeenCalledTimes(1)
+    expect(aiCalls[0]).toMatchObject({ feature: 'job-plan-triage', model: 'claude-haiku-5-5' })
+    expect(request(c, 0).messages[0].content).toContain('Thanks!')
+  })
+
+  it('writes a small change on the cheap model and a big one on the stronger', async () => {
+    planned()
+    const small = client(sorted('small'), finish())
+    expect(await lookAtJob(db as never, 't1', 'j1', { client: small, at: AT, signals })).toMatchObject({ size: 'small', model: PLAN_SMALL_MODEL })
+    const big = client(sorted('big'), finish())
+    expect(await lookAtJob(db as never, 't1', 'j1', { client: big, at: AT, signals })).toMatchObject({ size: 'big', model: PLAN_MODEL })
+  })
+
+  it('takes the full look when the first look can\'t be read', async () => {
+    planned()
+    const c = client([{ type: 'text', text: 'hmm' }], finish())
+    expect(await lookAtJob(db as never, 't1', 'j1', { client: c, at: AT, signals })).toMatchObject({ size: 'big' })
+    expect(logError).toHaveBeenCalled()
+  })
+})
+
+describe('planning from the chat', () => {
+  it('takes what was waiting, adds what was just done, and gives back the job\'s card', async () => {
+    tables.job_plan_signals = [{ job_id: 'j1', tenant_id: 't1', signals: [{ at: AT.toISOString(), kind: 'email_in', text: 'Sparky: Thu instead' }] }]
+    const c = client(finish())
+    const out = await planNow(db as never, 't1', 'j1', { client: c, at: AT, did: 'The office said yes to "Reply to Sparky"' })
+    expect(out?.card).toMatchObject({ title: 'Move the plasterer to Fri 11 Dec' })
+    expect(tables.job_plan_signals).toEqual([])
+    const prompt = request(c, 0).messages[0].content
+    expect(prompt).toContain('Sparky: Thu instead')
+    expect(prompt).toContain('said yes to "Reply to Sparky"')
+  })
+
+  it('does nothing with job cards off', async () => {
+    tables.automation_config = []
+    const c = client()
+    expect(await planNow(db as never, 't1', 'j1', { client: c, at: AT })).toBeNull()
+    expect(c.create).not.toHaveBeenCalled()
   })
 })
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { categoryFor, itemKey, nextLook, perthTime, priorityFor, readItems, readPlan, readVerdicts } from '../plan'
+import { categoryFor, nextLook, perthTime, priorityFor, readCard, readKept, readPlan, readVerdicts } from '../plan'
 import { breaksAt, groupBriefing } from '../briefing'
 import { readyToPlan, QUIET_MS, MAX_WAIT_MS } from '../run'
 
@@ -13,17 +13,17 @@ describe('reading the plan', () => {
     expect(perthTime('nonsense')).toBeNull()
   })
 
-  it('gives each item one stable key and drops untitled ones', () => {
-    const items = readItems([
-      { key: 'Tell the Plasterer', title: 'Tell plasterer about the new date', lane: 'decide', breaks_at: '2026-12-05' },
-      { key: 'tell-the-plasterer', title: 'A second one, same key' },
-      { title: '' },
-      { title: 'Desk job', lane: 'nonsense' },
-    ])
-    expect(items.map(i => i.key)).toEqual(['tell-the-plasterer', 'tell-the-plasterer-2', expect.any(String)])
-    expect(items[0].breaks_at).toBe('2026-12-05T00:00:00.000Z')
-    expect(items[2].lane).toBe('decide')
-    expect(itemKey('', 3)).toBeTruthy()
+  it('reads the job\'s one card, or none when there\'s nothing to do', () => {
+    expect(readCard({ title: 'Move the plasterer to Fri', brief: 'Sparky can\'t do Monday.', breaks_at: '2026-12-05', desk: ['Finish the BAR', '', 7] })).toEqual({
+      title: 'Move the plasterer to Fri', brief: 'Sparky can\'t do Monday.', desk: ['Finish the BAR'], breaks_at: '2026-12-05T00:00:00.000Z', why_then: null, who: null,
+    })
+    expect(readCard(undefined)).toBeNull()
+    expect(readCard({ title: '  ' })).toBeNull()
+  })
+
+  it('keeps only steps that are on the card', () => {
+    expect([...readKept(['s1', 'nope', 's2'], new Set(['s1', 's2', 's3']))]).toEqual(['s1', 's2'])
+    expect(readKept('s1', new Set(['s1'])).size).toBe(0)
   })
 
   it('only takes verdicts on cards that are open, once each', () => {
@@ -34,8 +34,8 @@ describe('reading the plan', () => {
       { card_id: 'c2', verdict: 'weird' },
     ], new Set(['c1', 'c2']))
     expect(v).toEqual([
-      { card_id: 'c1', verdict: 'done', reason: 'Sent', covered_by: null },
-      { card_id: 'c2', verdict: 'keep', reason: '', covered_by: null },
+      { card_id: 'c1', verdict: 'done', reason: 'Sent' },
+      { card_id: 'c2', verdict: 'keep', reason: '' },
     ])
   })
 
@@ -50,11 +50,11 @@ describe('reading the plan', () => {
     expect(plan).toMatchObject({ summary: 'Plasterer moved to Tue', health: 'calm', next_look_at: '2026-12-08T00:00:00.000Z', model: 'm', dates: [] })
   })
 
-  it('makes soon things urgent and puts desk work and bills in their own lanes', () => {
+  it('makes soon things urgent, and owner-only work Attend and Submit', () => {
     expect(priorityFor('2026-12-04T20:00:00Z', AT)).toBe(90)
     expect(priorityFor('2026-12-07T01:00:00Z', AT)).toBe(50)
     expect(priorityFor('2026-12-20T01:00:00Z', AT)).toBe(20)
-    expect([categoryFor('desk'), categoryFor('pay'), categoryFor('decide')]).toEqual(['attend_submit', 'invoice', 'other'])
+    expect([categoryFor(false, true), categoryFor(true, true), categoryFor(false, false)]).toEqual(['attend_submit', 'other', 'other'])
   })
 })
 
@@ -68,7 +68,7 @@ describe('when a job is planned again', () => {
     expect(readyToPlan(row(QUIET_MS / 60_000 + 1), null, AT)).toBe(true)
     expect(readyToPlan(row(10), new Date(AT.getTime() - 60_000).toISOString(), AT)).toBe(false)
   })
-  it('plans a busy job anyway after an hour', () => {
+  it('plans a busy job anyway after a quarter of an hour', () => {
     expect(readyToPlan(row(0, MAX_WAIT_MS / 60_000), new Date(AT.getTime()).toISOString(), AT)).toBe(true)
   })
 })

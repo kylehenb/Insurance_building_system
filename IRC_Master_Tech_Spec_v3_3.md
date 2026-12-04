@@ -2715,9 +2715,9 @@ The floating chat and the dashboard chat (`POST /api/ai/assistant`, `lib/ai/assi
 | `read_conversation(conversation_id)` | read (`mail.view`) | `getThreadDetail` | Each message's sender, recipients, date, attachments and text (4,000 chars each), drafts marked (with their draft_id for `save_draft`), with message_ids for `send_email`. Doesn't mark it read |
 | `organise_emails(conversation_ids[], action)` | change (`mail.organise`) | `applyThreadAction` (`lib/mail/actions.ts`) | archive, trash (Bin, recoverable 30 days), spam, not_spam, inbox, read, unread — as the page's buttons, in Gmail too |
 | `file_conversation(conversation_id, job_number? \| filing?)` | change (`orders.manage`) | `fileThread` (`lib/mail/file-thread.ts`) | Files a conversation on a job (moving it from any other), as admin, or back to To file — the job panel's filing |
-| `get_briefing(jobs?)` | read (`mail.view`) | `buildBriefing` (`lib/plans/briefing.ts`) | What needs the owner, job by job, soonest to break first (§26): each job's state, then each card's brief and its package of steps; cards not on a job in the same order. A plain yes runs the package (`confirm_action_card`); any change is read back whole and needs a fresh yes |
+| `get_briefing(jobs?)` | read (`mail.view`) | `buildBriefing` (`lib/plans/briefing.ts`) | What needs the owner, job by job, soonest to break first (§26): each job's state, then each card's brief and its package of steps; cards not on a job in the same order. A plain yes runs the package (`confirm_action_card`, which then says what's next on the job); any change is read back whole and needs a fresh yes. Looks at the first job first if news has landed since its card |
 | `get_job_plan(job_number)` | read | `jobs.plan` (§26) | A job's plan: where it stands, how it's going, who has the ball, every date in play with how firm it is and whether the homeowner knows, and when IRC looks again |
-| `plan_job(job_number)` | change (`actions.review`) | sets `jobs.plan_due_at` (§26) | Has IRC redo the job's plan and cards now; refused while job plans are off |
+| `plan_job(job_number)` | change (`actions.review`) | `planNow` (`lib/plans/run.ts`, §26) | Has IRC look at the job now and redo its card; reads back what's next on the job. Refused while job cards are off |
 | `list_action_cards(view?, category?, limit?)` | read (`mail.view`) | `listCards`, `withContext` (`lib/actions/cards.ts`) | The dashboard's Action cards — the starred to-do list — needs action (default) or done, optionally one star (invoice / attend_submit / other): title, star, job, sender and subject, urgency, the suggested steps |
 | `read_action_card(card_id? \| conversation_id?)` | read (`mail.view`) | `getCard` / `cardForThread` | One card in full: summary, why, and each step as it would run (the draft email's to, subject and body; a note's text) |
 | `confirm_action_card(card_id, step_ids?, changes?, still_do?)` | change (`actions.review`) | `confirmCard` (`lib/actions/confirm.ts`) | "Do steps": the chosen steps (default all not done) run in order through `callTool` as the user — each step's own permission, approval and log entry apply (logged as voice, or app from the chat). `changes` edits a step first (email to/cc/bcc/subject/body/send_at, note, filing; a text change to an email edited in the app replaces its draft). If the job has moved on since the card was written (§23.17) it stops and says what happened; `still_do: true` once the user says it's still to do. Read back first |
@@ -4797,76 +4797,120 @@ A fifth section, **Changes made earlier**, follows up the changes the owner acce
 
 ---
 
-## 26. Job plans (`lib/plans`)
+## 26. Job cards (`lib/plans`)
 
-One plan per job instead of one action card per email. The planner reads the whole job, works out what each thing that happened means for the rest of it (looking sideways: one trade moving a date means telling the next trades, the homeowner and maybe the insurer), and writes the job's cards itself. Each card is one thing to decide with its whole package of steps, approved with one yes.
+Each job has one action card instead of one per email. That card is the job's plan made visible:
+- what happened;
+- what it means for the rest of the job (looking sideways: one trade moving a date means telling the next trades, the homeowner and maybe the insurer);
+- every step that goes out, approved with one yes.
 
-Off until turned on: Settings → Automation → Job plans (`automation_config.job_plans` = `on`; operation `job_plans.set`, permission `settings.edit`, logged; route `/api/plans/settings`). With it off, everything works as before (§23.11, §23.17).
+When something lands on the job, the same card is rewritten. A job never has two cards and its card is never stale.
+
+The switch is off until turned on: Settings → Automation → "Action cards: one per job". It sets `automation_config.job_plans` to `on`, through operation `job_plans.set`; it needs permission `settings.edit`, is logged, and the route is `/api/plans/settings`. With it off, everything works as before (§23.11, §23.17).
+
+Some cards are made as before either way:
+- emails not on a job (new orders, admin, supplier bills);
+- the office's own to-dos and reminders;
+- starred conversations;
+- Midcity's jobs.
 
 ### 26.1 What it keeps
 
-- `jobs.plan` (JSONB): `summary`, `health` (calm / friction / pressure) and why, `ball_with`, `dates[]` (what, who, when, firmness: suggested / offered / agreed / booked_with_homeowner / done / cancelled, `homeowner_knows`: yes / no / unsure / not_needed, source), `next_look_at` and why, `made_at`, `model`. `jobs.planned_at`, `jobs.plan_due_at` (when to look again). `jobs.review_note` gets the summary.
-- `action_queue.breaks_at`: when a card stops being fixable cheaply. The briefing is ordered by it.
-- `job_plan_signals` (one row per job): what has happened since the last plan (newest 12), `first_at`, `last_at`. Database triggers on `communications` (an email or note landing on a job) and `activity_log` (something done on it, except reading and the cards' own sends) add to it, only for companies with plans on. `add_job_plan_signal()` does the same from code.
+- `jobs.plan` (JSONB), fed to the next look and read by `get_job_plan`:
+  - `summary`, `health` (calm / friction / pressure) and why, `ball_with`;
+  - `dates[]`: what, who, when, source, plus:
+    - firmness: suggested, offered, agreed, booked_with_homeowner, done or cancelled;
+    - `homeowner_knows`: yes, no, unsure or not_needed;
+  - `next_look_at` and why, `made_at`, `model`.
+- `jobs.planned_at`; `jobs.plan_due_at` (when to look again). `jobs.review_note` gets the summary.
+- The job's card: `action_queue` row with source `plan`, `source_ref` `<job id>:job`, rule `job_plan`. `breaks_at` says when leaving it undone starts to cost, and the briefing is ordered by it.
+- `job_plan_signals` (one row per job): what has happened since the last look (newest 12), `first_at`, `last_at`.
+  - Database triggers add to it when an email or note lands on a job (`communications`) or something is done on it (`activity_log`, except reading and the cards' own sends). They only fire for companies with job cards on.
+  - `add_job_plan_signal()` does the same from code. Only the service role can call it.
 
-### 26.2 When a job is planned
+### 26.2 When a job is looked at
 
-The minute cron (`/api/gmail/scheduled-send`) runs `runJobPlans` (`lib/plans/run.ts`):
-- **Something happened** and the job has gone quiet (5 minutes) with nobody on its page (3 minutes), or an hour has passed regardless. The signal row is taken as it was seen; anything newer waits for next time.
-- **Time to look again**: `plan_due_at` has come. The plan sets it: from 30 minutes to 14 days away, a week if it doesn't say.
-- **First plans**: with plans on, the morning review (`lib/jobs/review.ts`) doesn't run its per-job AI review. It queues the jobs it would have read for a first plan instead (`queueFirstPlans`).
-- `plan_job` by voice or chat makes a job due now.
-- A company's planner AI requests in a Perth day are capped (`job_plan_daily_limit`, default 200).
+**By the minute cron** (`/api/gmail/scheduled-send` → `runJobPlans`, `lib/plans/run.ts`), in three cases:
+- **Something happened.** The job has had 90 seconds with no further change (trades often send two emails back to back) and nobody on its page for 2 minutes. After 15 minutes it is looked at regardless. The signal row is taken as it was seen; anything newer waits for next time.
+- **Time to look again.** `plan_due_at` has come. The plan sets it between 30 minutes and 14 days away, or a week if it doesn't say.
+- **First plans.** With job cards on, the morning review (`lib/jobs/review.ts`) doesn't run its own AI review. It queues the jobs it would have read for a first look instead (`queueFirstPlans`).
+
+**Straight away, from the chat** (`planNow`): this takes whatever was waiting on the job, adds what was just done, looks, and reads back the job's card.
+- After a yes on a job's card, `confirm_action_card` reads back what's next on that job in the same reply ("Next on IRC1068: … Do all that?").
+- `plan_job`, for "have another look at…".
+- `get_briefing`: if news has landed on the first job since its card was written, that job is looked at before it's read out.
+
+**Handed to the job.** With job cards on, cards about a job aren't made by themselves. `drainCardQueue` hands them over (`handToPlan`): an email on a job's conversation, a wait whose chase is due, an IRC check, a promise, or a finished appointment. Each becomes a signal, and its card closes as "In the job plan".
+
+The out-of-date check (§23.17) is skipped for companies with job cards on, because the job's card is rewritten instead.
+
+### 26.3 First look, then the plan (`lib/plans/triage.ts`, `lib/plans/planner.ts`)
+
+**The first look** (`triageJob`) runs on the cheap model: `AI_PLAN_TRIAGE_MODEL`, default `claude-haiku-5-5`, feature `job-plan-triage`. It reads the plan, the job's card, what happened, and the emails and notes since the last plan. It sorts the change into one of three:
+- **none:** a thank-you, "will do", a remittance, or something the card already handles. The card stays as it is.
+- **small:** one person needs a reply or one thing on the card changes, with no knock-on. The plan is made on `AI_PLAN_SMALL_MODEL`, default `claude-haiku-5-5`.
+- **big:** it moves a date others depend on, adds or cancels work, or brings a complaint, an insurer decision or pressure. The plan is made on `AI_PLAN_MODEL`, default `claude-sonnet-5-5`.
+
+Some cases skip the sorting or round it up:
+- A job with no plan yet gets the big look.
+- So does a first look that fails or can't be read (logged).
+- When unsure, the first look rounds up.
+- `plan_job` always takes the big look.
+
+**The plan** (`planJob`) is given:
+- the job file and its last 40 history entries;
+- what happened, and what the first look made of it;
+- the plan as it was;
+- the job's card with its step ids, and the other cards, waits and checks open on the job;
+- the office's lessons and the most alike past cases (§24, situation kind `plan`).
+
+How it works:
+- It can read with every read-only connector tool. Action tools it calls are recorded as steps on the card, never run (at most 8 new ones).
+- It names the card's existing steps that are still right (`keep_steps`). Those stay exactly as they were, drafts and all.
+- It ends with `finish_plan`.
+- Requests use medium effort, tool choice auto, and the server-side fallback on Sonnet, with up to 8 requests per plan.
+- Every request goes through `trackAi` (feature `job-plan`).
+- A company's plans in a Perth day are capped by `job_plan_daily_limit` (default 200).
 - A failed plan is logged (`logError('job-plan')`) and tried again in an hour.
 
-With plans on, cards about a job aren't made by themselves. `drainCardQueue` hands them to the plan (`handToPlan`): an email on a job's conversation, a wait whose chase is due, an IRC check, a promise, or a finished appointment. Each becomes a signal, and its card closes as "In the job plan". These are still made as cards: emails not on a job (new orders, admin), the office's own to-dos and reminders, starred conversations, and Midcity's jobs. The out-of-date check (§23.17) is skipped for companies with plans on, because the plan does that job.
+**What the prompt asks for:**
+- **Look sideways.** Take the usual trade order as a guide, but believe the job's own emails over it.
+- **Absorb, push back or replace.** Decide from how the job is going and the trade's record, and say why in the brief.
+- **The homeowner.** If they know, nothing goes to them. If they don't, tell them, or ask the trade to. If unsure, ask the trade to make sure, and say IRC will tell the other trades.
+- **The insurer.** Tell them once the job slips more than `plan_insurer_slip_days` (default 7). During repairs, send an update if they haven't had one in over a week.
+- **No phone calls.** The owner works in writing; if a call is truly needed, the brief gives the name and number.
+- **Read `get_office_memory`** before writing anything in the office's voice.
+- **Only a card if there's something for the owner to do.** Leave it out when the job is just waiting on someone.
+- **The owner's own work** (finish a report or quote) goes on the card as a line with no step.
+- **Give a verdict on every other open card:** keep, done, or covered by the job's card.
 
-### 26.3 The planner (`lib/plans/planner.ts`)
+**Rough cost:** most of what lands on a job stops at the first look, which costs a fraction of a cent. A few big looks a day on Sonnet keep the total to roughly $10–20 a month.
 
-`planJob` gives the AI:
-- the job file and the last 40 history entries;
-- what happened since the last plan;
-- the plan as it was;
-- the job's open cards, waits and checks (each with its id);
-- the office's lessons and the most alike past cases (§24; situation kind `plan`).
+### 26.4 The plan onto the card (`lib/plans/apply.ts`)
 
-The AI can read with every read-only connector tool. It records action tools as steps, each with `for_item` naming the card it belongs to. Nothing it records is run. It ends by calling `finish_plan`.
-
-Model: `AI_PLAN_MODEL`, default `claude-opus-5-5`, with medium effort, tool choice auto, the server-side fallback, and up to 8 requests. Every request goes through `trackAi` with feature `job-plan`.
-
-What the prompt asks for:
-- **Look sideways.** Take the usual trade order (`trade_type_sequence`) as a guide, but believe the job's own emails over it.
-- **Absorb, push back or replace.** Weigh how the job is going, complaints, how good the trade is and their track record. Say why in the brief.
-- **Homeowner.** If they know, nothing goes to them. If they don't, tell them, or ask the trade to. If unsure, reply to the trade asking them to make sure the homeowner knows, and say IRC will tell the other trades.
-- **Insurer.** Tell them once the job slips more than `plan_insurer_slip_days` (default 7). During repairs, send an update if the insurer hasn't heard from IRC in over a week.
-- **No phone calls.** The owner works in writing. If a call is truly needed, the brief gives the name and number and there is no step for it.
-- Read `get_office_memory` before writing anything in the office's voice.
-- Keep to 0–3 things to do. Each has a concrete `breaks_at` and a lane: `decide` (steps to approve), `desk` (work only the owner can do; no steps), or `pay` (a bill).
-- Give a verdict on every open card: keep it, it's done, or it's covered by one of the plan's cards.
-
-### 26.4 Plan to cards (`lib/plans/apply.ts`)
-
-- Each thing to do is one card: source `plan`, `source_ref` `<job id>:<key>`, rule `job_plan`. The lane sets the category. Priority comes from `breaks_at`: within a day is urgent, within 4 days normal, otherwise low.
-- While a thing's key stays the same, its card is rewritten in place rather than a second card being made. If the card's steps have already run, or someone starred it, only its text changes.
-- Cards the plan says are done or covered are closed the way §23.17 closes them (`Looks done:` / `Same as another card:`). That means they can be reopened with one click, and reopening one is learned from. A due wait that's closed as done is recorded as answered.
-- Cards are never closed, only given a note (once, without repeating), when they are the office's own to-dos and reminders, starred cards, or cards with steps already run.
+- **When there's no card yet,** one is made. Its priority comes from `breaks_at`: within a day is urgent, within 4 days normal, otherwise low. It is Attend and Submit when it's only the owner's own work, otherwise Everything else.
+- **When the job already has a card,** it's rewritten in place. The kept steps stay; the rest are replaced and their drafts discarded. If the card has steps already run, or was starred, only its text changes.
+- **When there's nothing to do,** the card is closed ("Looks done: nothing to do on the job right now").
+- **Other cards the plan says are done or covered** are closed the way §23.17 closes them (`Looks done:` / `Same as another card:`). They can be put back with one click, and that is learned from. A due wait that's closed as done is recorded as answered.
+- **Cards that are never closed, only given a note once** (no repeats): the office's own to-dos and reminders, starred cards, and cards with steps already run.
 
 ### 26.5 The briefing (`lib/plans/briefing.ts`, `get_briefing`)
 
-- Everything on the list goes in the order things break.
-- The job with the soonest thing to break comes first, with all of that job's cards; then the next job.
+Everything on the list is read in the order things break:
+- The job whose card breaks soonest comes first, then the next.
 - A card not on a job stands on its own in the same order.
-- A card without a `breaks_at` gets one from what it is:
-  - a failed card breaks now;
-  - an urgent card breaks within 4 hours of arriving;
-  - a low card breaks a week after it arrived;
-  - anything else breaks 3 days after it arrived.
+
+A card without a `breaks_at` gets one from what it is:
+- a failed card breaks now;
+- an urgent card breaks within 4 hours of arriving;
+- a low card breaks a week after it arrived;
+- anything else breaks 3 days after it arrived.
 
 By voice:
-- IRC says the job and its first card short and sharp, then asks "Do all that?".
-- A plain yes runs every step.
+- IRC says the job and its card short and sharp, then asks "Do all that?".
+- A plain yes runs every step, then IRC says what's next on that job, if anything.
 - Questions are not a yes.
-- If any step changes, IRC reads back the whole changed package and needs a fresh yes before anything goes.
+- If any step changes or is held, IRC reads back the whole changed package and needs a fresh yes.
 - "Next" changes nothing.
 
 ### 26.6 Not yet

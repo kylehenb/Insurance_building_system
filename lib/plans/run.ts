@@ -4,22 +4,29 @@ import type { ActionCard } from '@/lib/actions/cards'
 import { isFieldAppJob } from '@/lib/jobs/field-app'
 import { mailDb } from '@/lib/mail/sync'
 import { AI_FEATURE, planJob, type PlanResult } from './planner'
+import { triageJob } from './triage'
+import type { JobPlan } from './plan'
 import { planSettings, plansOn, plansTenants } from './settings'
 
 // When a job's plan is made again (tech spec §26):
 // - something happened on it (job_plan_signals, marked by the database when
 //   an email or note lands on the job or something is done on it, and here
 //   when a wait, check, promise or visit on it comes due) and it has since
-//   gone quiet with nobody on it, or an hour has passed;
-// - the time its plan said to look again has come (jobs.plan_due_at).
-// The minute cron runs it. A company's AI requests a Perth day are capped.
+//   gone quiet for a minute and a half (trades often send two emails back to
+//   back) with nobody on its page, or a quarter of an hour has passed;
+// - the time its plan said to look again has come (jobs.plan_due_at);
+// - straight away, from the chat: after the owner says yes to the job's card,
+//   asks IRC to look again, or is about to hear a job whose plan is behind.
+// Each goes through the cheap first look (triage.ts) first: nothing changed,
+// a small change, or a big one. The minute cron runs it. A company's plans a
+// Perth day are capped.
 
 /** No change on the job for this long: it's gone quiet */
-export const QUIET_MS = 5 * 60_000
+export const QUIET_MS = 90_000
 /** Planned by then whatever, so a busy job still gets looked at */
-export const MAX_WAIT_MS = 60 * 60_000
+export const MAX_WAIT_MS = 15 * 60_000
 /** The job page says it's open every minute; seen within this, someone's on it */
-const PRESENT_MS = 3 * 60_000
+const PRESENT_MS = 2 * 60_000
 
 type SignalRow = { job_id: string; tenant_id: string; first_at: string; last_at: string; signals: { at: string; kind: string; text: string }[] | null }
 
@@ -36,6 +43,45 @@ async function callsToday(db: SupabaseClient, tenantId: string, at: Date): Promi
   const { count } = await db.from('ai_calls').select('id', { count: 'exact', head: true })
     .eq('tenant_id', tenantId).eq('feature', AI_FEATURE).gte('created_at', new Date(`${day}T00:00:00+08:00`).toISOString())
   return count ?? 0
+}
+
+type Signal = { at: string; kind: string; text: string }
+
+/**
+ * The first look, then the plan at the size it said — or nothing, when what
+ * happened changes nothing (the job's card stays as it is). size skips the
+ * first look (the owner asked for a fresh look: big).
+ */
+export async function lookAtJob(db: SupabaseClient, tenantId: string, jobId: string, opts: { client?: Pick<Anthropic, 'beta'>; at?: Date; signals: Signal[]; size?: 'small' | 'big' }): Promise<PlanResult & { size: 'none' | 'small' | 'big'; why?: string }> {
+  const { data } = await db.from('jobs').select('id, job_number, insurer, plan').eq('tenant_id', tenantId).eq('id', jobId).maybeSingle()
+  const job = data as { id: string; job_number: string; insurer: string | null; plan: JobPlan | null } | null
+  if (!job || isFieldAppJob(job)) return { jobId, job: job?.job_number ?? '', made: false, size: 'none' }
+  const sorted = opts.size ? { size: opts.size, why: '' } : await triageJob(db, { tenantId, jobId, jobNumber: job.job_number, plan: job.plan, signals: opts.signals, client: opts.client })
+  if (sorted.size === 'none') return { jobId, job: job.job_number, made: false, size: 'none', why: sorted.why }
+  const out = await planJob(db, tenantId, jobId, { client: opts.client, at: opts.at, signals: opts.signals, size: sorted.size, hint: sorted.why || undefined })
+  return { ...out, size: sorted.size, why: sorted.why }
+}
+
+/**
+ * Plans a job now, from the chat: takes whatever was waiting to be planned on
+ * it (so the minute cron doesn't do it again), adds what was just done, and
+ * looks. Returns the job's card as it now stands. Never throws.
+ */
+export async function planNow(db: SupabaseClient, tenantId: string, jobId: string, opts: { client?: Pick<Anthropic, 'beta'>; at?: Date; did?: string; size?: 'small' | 'big' } = {}): Promise<{ result: PlanResult & { size: string; why?: string }; card: { id: string; title: string; description: string | null; steps: { id: string; summary: string; ran_at?: string | null }[] } | null } | null> {
+  try {
+    if (!(await plansOn(db, tenantId))) return null
+    const at = opts.at ?? new Date()
+    const { data: taken } = await db.from('job_plan_signals').delete().eq('tenant_id', tenantId).eq('job_id', jobId).select('signals')
+    const signals: Signal[] = ((taken as { signals: Signal[] | null }[] | null) ?? []).flatMap(r => r.signals ?? [])
+    if (opts.did) signals.push({ at: at.toISOString(), kind: 'done', text: opts.did.slice(0, 300) })
+    const result = await lookAtJob(db, tenantId, jobId, { client: opts.client, at, signals, size: opts.size })
+    const { data: cards } = await db.from('action_queue').select('id, title, description, steps')
+      .eq('tenant_id', tenantId).eq('job_id', jobId).eq('source', 'plan').in('status', ['pending', 'failed']).limit(1)
+    return { result, card: ((cards as never[] | null) ?? [])[0] ?? null }
+  } catch (err) {
+    console.error(`[job-plan] plan now failed for ${jobId}:`, err)
+    return null
+  }
 }
 
 /** The minute cron: plans the jobs that are ready, within the time it's given. Never throws */
@@ -71,7 +117,7 @@ export async function runJobPlans({ db = mailDb(), budgetMs = 60_000, client, at
       const { data: taken } = await db.from('job_plan_signals').delete()
         .eq('job_id', row.job_id).eq('last_at', row.last_at).select('job_id')
       if (!((taken as unknown[] | null) ?? []).length) continue
-      out.push(await planJob(db, row.tenant_id, row.job_id, { client, at: when, signals: row.signals ?? [] }))
+      out.push(await lookAtJob(db, row.tenant_id, row.job_id, { client, at: when, signals: row.signals ?? [] }))
     }
 
     // Time to look again
@@ -84,7 +130,7 @@ export async function runJobPlans({ db = mailDb(), budgetMs = 60_000, client, at
         .eq('id', job.id).eq('plan_due_at', job.plan_due_at).select('id')
       if (!((claimed as unknown[] | null) ?? []).length) continue
       const why = job.plan ? job.plan.next_look_why || 'the look the last plan asked for' : 'its first plan'
-      out.push(await planJob(db, job.tenant_id, job.id, { client, at: when, signals: [{ at: job.plan_due_at, kind: 'look', text: why }] }))
+      out.push(await lookAtJob(db, job.tenant_id, job.id, { client, at: when, signals: [{ at: job.plan_due_at, kind: 'look', text: why }] }))
     }
   } catch (err) {
     console.error('[job-plan] run failed:', err)

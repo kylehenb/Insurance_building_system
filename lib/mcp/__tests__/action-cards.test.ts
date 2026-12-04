@@ -71,6 +71,10 @@ vi.mock('@/lib/actions/confirm', () => {
   return { CardError, confirmCard: (...a: unknown[]) => (confirmCard as (...x: unknown[]) => unknown)(...a) }
 })
 
+// Job cards (§26): off unless a test turns them on
+const planNow = vi.fn(async (..._a: unknown[]): Promise<unknown> => null)
+vi.mock('@/lib/plans/run', () => ({ planNow: (...a: unknown[]) => planNow(...a) }))
+
 const ctx = { supabase: {} as never, tenantId: 't1', userId: 'u1', voiceKeyId: 'k9' }
 const { listActionCards, readActionCard, confirmActionCard, skipActionCard, starEmail, updateActionCard } = await import('../tools/action-cards')
 
@@ -125,6 +129,13 @@ describe('confirm_action_card', () => {
     expect(confirmCard.mock.calls[0].slice(0, 4)).toEqual(['t1', 'u1', CARD_ID, [{ id: 's1', args: undefined }, { id: 's2', args: undefined }]])
     expect((confirmCard.mock.calls[0] as unknown[])[4]).toMatchObject({ via: 'voice', voiceKeyId: 'k9' })
     expect(out.text).toBe('2 steps done.\n- Reply to casey@gmail.com: done\n- Add job note — Access Thursday: done')
+  })
+
+  it('with job cards on, says what\'s next on the job straight away', async () => {
+    planNow.mockResolvedValueOnce({ result: { job: 'IRC1001' }, card: { id: 'c9', title: 'Tell the plumber Thursday', description: null, steps: [{ id: 'x', summary: 'Email Ace Plumbing' }] } })
+    const out = await confirmActionCard.run({ card_id: CARD_ID }, ctx)
+    expect(planNow).toHaveBeenCalledWith(ctx.supabase, 't1', stored!.job_id, { did: expect.stringContaining('said yes to') })
+    expect(out.text.split('\n').pop()).toBe('Next on IRC1001: Tell the plumber Thursday. Suggested: Email Ace Plumbing. Do all that? (card c9)')
   })
 
   it('does only the chosen steps, with changes, and logs chat as the app', async () => {
