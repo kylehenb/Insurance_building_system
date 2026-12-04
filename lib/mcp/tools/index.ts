@@ -19,6 +19,7 @@ import { addJobNote, findJob, getJobHistory, getJobSummary } from '@/lib/mcp/too
 import { findContact } from '@/lib/mcp/tools/contacts'
 import { decideApprovalTool, listApprovalsTool } from '@/lib/mcp/tools/approvals'
 import { listActivityTool } from '@/lib/mcp/tools/activity'
+import { getBriefing, getJobPlan, planJobTool } from '@/lib/mcp/tools/plans'
 import { confirmActionCard, listActionCards, readActionCard, skipActionCard, starEmail, updateActionCard } from '@/lib/mcp/tools/action-cards'
 import { fileConversation, listJobFiles, listMailbox, organiseEmails, readConversation, saveDraftTool, sendEmailTool } from '@/lib/mcp/tools/mailbox'
 import { getJobPhoto } from '@/lib/mcp/tools/job-attachments'
@@ -105,6 +106,9 @@ export const MCP_TOOLS: McpTool[] = [
   sendEmailTool,
   saveDraftTool,
   fileConversation,
+  getBriefing,
+  getJobPlan,
+  planJobTool,
   listActionCards,
   readActionCard,
   confirmActionCard,

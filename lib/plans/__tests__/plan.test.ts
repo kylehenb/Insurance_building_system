@@ -1,0 +1,104 @@
+import { describe, it, expect } from 'vitest'
+import { categoryFor, itemKey, nextLook, perthTime, priorityFor, readItems, readPlan, readVerdicts } from '../plan'
+import { breaksAt, groupBriefing } from '../briefing'
+import { readyToPlan, QUIET_MS, MAX_WAIT_MS } from '../run'
+
+// Job plans (tech spec §26): reading what the AI gave back, and the order the briefing goes in
+
+const AT = new Date('2026-12-04T01:00:00Z') // Fri 4 Dec, 9am Perth
+
+describe('reading the plan', () => {
+  it('reads a bare date as 8am Perth', () => {
+    expect(perthTime('2026-12-07')?.toISOString()).toBe('2026-12-07T00:00:00.000Z')
+    expect(perthTime('nonsense')).toBeNull()
+  })
+
+  it('gives each item one stable key and drops untitled ones', () => {
+    const items = readItems([
+      { key: 'Tell the Plasterer', title: 'Tell plasterer about the new date', lane: 'decide', breaks_at: '2026-12-05' },
+      { key: 'tell-the-plasterer', title: 'A second one, same key' },
+      { title: '' },
+      { title: 'Desk job', lane: 'nonsense' },
+    ])
+    expect(items.map(i => i.key)).toEqual(['tell-the-plasterer', 'tell-the-plasterer-2', expect.any(String)])
+    expect(items[0].breaks_at).toBe('2026-12-05T00:00:00.000Z')
+    expect(items[2].lane).toBe('decide')
+    expect(itemKey('', 3)).toBeTruthy()
+  })
+
+  it('only takes verdicts on cards that are open, once each', () => {
+    const v = readVerdicts([
+      { card_id: 'c1', verdict: 'done', reason: 'Sent' },
+      { card_id: 'c1', verdict: 'keep' },
+      { card_id: 'gone', verdict: 'done' },
+      { card_id: 'c2', verdict: 'weird' },
+    ], new Set(['c1', 'c2']))
+    expect(v).toEqual([
+      { card_id: 'c1', verdict: 'done', reason: 'Sent', covered_by: null },
+      { card_id: 'c2', verdict: 'keep', reason: '', covered_by: null },
+    ])
+  })
+
+  it('looks again between half an hour and a fortnight away, a week if it didn\'t say', () => {
+    expect(nextLook(undefined, AT).getTime() - AT.getTime()).toBe(7 * 86_400_000)
+    expect(nextLook('2026-12-04T01:05:00Z', AT).getTime() - AT.getTime()).toBe(30 * 60_000)
+    expect(nextLook('2027-06-01', AT).getTime() - AT.getTime()).toBe(14 * 86_400_000)
+  })
+
+  it('reads the plan, with health falling back to calm', () => {
+    const plan = readPlan({ summary: 'Plasterer moved to Tue', health: 'odd', next_look_at: '2026-12-08' }, AT, 'm')
+    expect(plan).toMatchObject({ summary: 'Plasterer moved to Tue', health: 'calm', next_look_at: '2026-12-08T00:00:00.000Z', model: 'm', dates: [] })
+  })
+
+  it('makes soon things urgent and puts desk work and bills in their own lanes', () => {
+    expect(priorityFor('2026-12-04T20:00:00Z', AT)).toBe(90)
+    expect(priorityFor('2026-12-07T01:00:00Z', AT)).toBe(50)
+    expect(priorityFor('2026-12-20T01:00:00Z', AT)).toBe(20)
+    expect([categoryFor('desk'), categoryFor('pay'), categoryFor('decide')]).toEqual(['attend_submit', 'invoice', 'other'])
+  })
+})
+
+describe('when a job is planned again', () => {
+  const row = (lastMinsAgo: number, firstMinsAgo = lastMinsAgo) => ({
+    first_at: new Date(AT.getTime() - firstMinsAgo * 60_000).toISOString(),
+    last_at: new Date(AT.getTime() - lastMinsAgo * 60_000).toISOString(),
+  })
+  it('waits for the job to go quiet and nobody to be on it', () => {
+    expect(readyToPlan(row(QUIET_MS / 60_000 - 1), null, AT)).toBe(false)
+    expect(readyToPlan(row(QUIET_MS / 60_000 + 1), null, AT)).toBe(true)
+    expect(readyToPlan(row(10), new Date(AT.getTime() - 60_000).toISOString(), AT)).toBe(false)
+  })
+  it('plans a busy job anyway after an hour', () => {
+    expect(readyToPlan(row(0, MAX_WAIT_MS / 60_000), new Date(AT.getTime()).toISOString(), AT)).toBe(true)
+  })
+})
+
+describe('the briefing', () => {
+  const card = (id: string, job: string | null, extra: Record<string, unknown> = {}) => ({
+    id, job_id: job, tenant_id: 't1', title: id, description: null, steps: [], status: 'pending', priority: 50, category: 'other',
+    source: 'plan', created_at: '2026-12-03T00:00:00Z', updated_at: '2026-12-03T00:00:00Z', breaks_at: null, ...extra,
+  }) as never
+
+  it('works out when a card without a plan breaks', () => {
+    expect(breaksAt({ breaks_at: null, status: 'failed', priority: 50, created_at: '', updated_at: '' }, AT)).toEqual(AT)
+    expect(breaksAt({ breaks_at: null, status: 'pending', priority: 20, created_at: '2026-12-01T00:00:00Z', updated_at: '' }, AT).toISOString()).toBe('2026-12-08T00:00:00.000Z')
+  })
+
+  it('goes job by job, soonest to break first, with the job\'s cards together, and lone cards in the same order', () => {
+    const jobs = new Map([
+      ['j1', { job_number: 'IRC1001', property_address: '1 A St', plan: null }],
+      ['j2', { job_number: 'IRC1002', property_address: '2 B St', plan: { summary: 'Under pressure', health: 'pressure' } as never }],
+    ])
+    const groups = groupBriefing([
+      card('j1-later', 'j1', { breaks_at: '2026-12-10T00:00:00Z' }),
+      card('lone', null, { breaks_at: '2026-12-06T00:00:00Z' }),
+      card('j2-soon', 'j2', { breaks_at: '2026-12-05T00:00:00Z' }),
+      card('j1-soonest', 'j1', { breaks_at: '2026-12-04T00:00:00Z' }),
+      card('j2-later', 'j2', { breaks_at: '2026-12-09T00:00:00Z' }),
+    ], jobs, AT)
+    expect(groups.map(g => g.job_number)).toEqual(['IRC1001', 'IRC1002', null])
+    expect(groups[0].cards.map(c => c.card_id)).toEqual(['j1-soonest', 'j1-later'])
+    expect(groups[0].cards[0].breaks_said).toBe('now')
+    expect(groups[1]).toMatchObject({ health: 'pressure', summary: 'Under pressure' })
+  })
+})

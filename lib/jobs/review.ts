@@ -227,7 +227,15 @@ export async function reviewAllJobs(db: SupabaseClient, opts: { client?: Pick<An
   await runLapses(db, at).catch(err => console.error('[job-review] lapses failed:', err))
   if (opts.client || process.env.ANTHROPIC_API_KEY) {
     const { data } = await db.from('tenants').select('id')
+    const { plansOn } = await import('@/lib/plans/settings')
     for (const t of (data as { id: string }[] | null) ?? []) {
+      // With job plans on, the plan keeps each job (lib/plans): open jobs with no plan yet get their first
+      if (await plansOn(db, t.id)) {
+        const { queueFirstPlans } = await import('@/lib/plans/run')
+        await queueFirstPlans(db, (await jobsToReview(db, t.id, await dailyLimit(db, t.id), at)).map(j => j.id), at)
+          .catch(err => console.error('[job-review] first plans failed:', err))
+        continue
+      }
       for (const job of await jobsToReview(db, t.id, await dailyLimit(db, t.id), at)) {
         if (opts.budgetMs && Date.now() - started > opts.budgetMs) break
         results.push(await reviewJob(db, t.id, job, { client: opts.client, at }))

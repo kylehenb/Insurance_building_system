@@ -24,6 +24,7 @@ import { spokenSendAt } from '@/lib/mail/schedule-rules'
 import { getMailbox } from '@/lib/mail/sync'
 import { getLesson, setLessonActive } from '@/lib/learning/lessons'
 import { setAutoConfirm } from '@/lib/learning/auto-confirm'
+import { setPlanSettings, type PlanSwitches } from '@/lib/plans/settings'
 import { closeJobs, reopenJob } from '@/lib/jobs/close'
 import { updateFieldJobDetails } from '@/lib/jobs/field-job-details'
 import { describeJobEdit, saveJobEdit, type JobEdit } from '@/lib/jobs/details'
@@ -347,6 +348,22 @@ const autoConfirmSet: Operation<{ feature: string; kind: string; enabled: boolea
   },
 }
 
+// Job plans (tech spec §26): on or off, the daily cap and the insurer slip
+const jobPlansSet: Operation<Partial<PlanSwitches>> = {
+  async describe(p) {
+    const parts = [
+      p.enabled !== undefined ? `turn job plans ${p.enabled ? 'on' : 'off'}` : null,
+      p.dailyLimit !== undefined ? `cap the planner at ${p.dailyLimit} AI requests a day` : null,
+      p.insurerSlipDays !== undefined ? `tell the insurer after a ${p.insurerSlipDays}-day slip` : null,
+    ].filter(Boolean).join(', ')
+    return { summary: parts ? parts[0].toUpperCase() + parts.slice(1) : 'Job plan settings', jobId: null }
+  },
+  async run(p, ctx) {
+    await setPlanSettings(ctx.service as unknown as SupabaseClient, ctx.tenantId, p)
+    return p.enabled === undefined ? 'Job plan settings saved.' : p.enabled ? 'Job plans on.' : 'Job plans off.'
+  },
+}
+
 const DECISION_WORDS: Record<Decision, string> = { accepted: 'Accept', dismissed: 'Dismiss', done: 'Mark done', open: 'Reopen' }
 
 // A change the health check's review suggested (tech spec §25.5), decided on
@@ -421,6 +438,7 @@ export const OPERATIONS = {
   'mail.schedule': mailSchedule,
   'lesson.status': lessonStatus,
   'auto_confirm.set': autoConfirmSet,
+  'job_plans.set': jobPlansSet,
   'health.suggestion': healthSuggestion,
   'voice.tool': voiceTool,
 } satisfies Record<string, Operation<never>>
@@ -452,5 +470,6 @@ export const OPERATION_ACTIONS: Record<Exclude<OperationKey, 'voice.tool'>, Perm
   'mail.schedule': 'mail.send',
   'lesson.status': 'settings.edit',
   'auto_confirm.set': 'settings.edit',
+  'job_plans.set': 'settings.edit',
   'health.suggestion': 'health.view',
 }

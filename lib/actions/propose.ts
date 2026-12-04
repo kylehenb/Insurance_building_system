@@ -468,6 +468,9 @@ export async function drainCardQueue({ budgetMs = 60_000, db = mailDb() }: { bud
   while (Date.now() - started < budgetMs) {
     const [card] = await claimQueued(db, 1)
     if (!card) break
+    // With job plans on, what's about a job goes to its plan instead (lib/plans/run.ts)
+    const { handToPlan } = await import('@/lib/plans/run')
+    if (await handToPlan(db, card)) { made++; continue }
     const out = await generateCard(card, { db })
     // A kind of card the office has set to auto-confirm runs now
     if (out.status === 'pending') {

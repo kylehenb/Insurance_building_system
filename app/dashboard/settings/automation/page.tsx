@@ -9,6 +9,7 @@ import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { JobPlansCard } from '@/components/settings/JobPlansCard'
 
 function LabelWithTooltip({ children, tooltip }: { children: React.ReactNode; tooltip: string }) {
   return (
@@ -191,6 +192,8 @@ export default function AutomationSettings({ tenantId }: AutomationSettingsProps
           <h1 className="text-3xl font-semibold text-ink mb-2">Automation Config</h1>
           <p className="text-grey-600">Configure timing, windows, and behaviour for automated communications.</p>
         </div>
+
+        <JobPlansCard />
 
         <Accordion type="multiple" defaultValue={['business-hours', 'waking-hours', 'urgent-mode', 'gary-window']} className="space-y-4">
           {/* Section A — Business Hours */}

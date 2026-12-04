@@ -1,0 +1,164 @@
+import type Anthropic from '@anthropic-ai/sdk'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { ActionCard } from '@/lib/actions/cards'
+import { isFieldAppJob } from '@/lib/jobs/field-app'
+import { mailDb } from '@/lib/mail/sync'
+import { AI_FEATURE, planJob, type PlanResult } from './planner'
+import { planSettings, plansOn, plansTenants } from './settings'
+
+// When a job's plan is made again (tech spec §26):
+// - something happened on it (job_plan_signals, marked by the database when
+//   an email or note lands on the job or something is done on it, and here
+//   when a wait, check, promise or visit on it comes due) and it has since
+//   gone quiet with nobody on it, or an hour has passed;
+// - the time its plan said to look again has come (jobs.plan_due_at).
+// The minute cron runs it. A company's AI requests a Perth day are capped.
+
+/** No change on the job for this long: it's gone quiet */
+export const QUIET_MS = 5 * 60_000
+/** Planned by then whatever, so a busy job still gets looked at */
+export const MAX_WAIT_MS = 60 * 60_000
+/** The job page says it's open every minute; seen within this, someone's on it */
+const PRESENT_MS = 3 * 60_000
+
+type SignalRow = { job_id: string; tenant_id: string; first_at: string; last_at: string; signals: { at: string; kind: string; text: string }[] | null }
+
+export function readyToPlan(row: { first_at: string; last_at: string }, lastSeen: string | null, at = new Date()): boolean {
+  const t = at.getTime()
+  if (t - Date.parse(row.first_at) >= MAX_WAIT_MS) return true
+  if (t - Date.parse(row.last_at) < QUIET_MS) return false
+  return !lastSeen || t - Date.parse(lastSeen) >= PRESENT_MS
+}
+
+/** AI requests the planner made for this company today (Perth day) */
+async function callsToday(db: SupabaseClient, tenantId: string, at: Date): Promise<number> {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Perth' }).format(at)
+  const { count } = await db.from('ai_calls').select('id', { count: 'exact', head: true })
+    .eq('tenant_id', tenantId).eq('feature', AI_FEATURE).gte('created_at', new Date(`${day}T00:00:00+08:00`).toISOString())
+  return count ?? 0
+}
+
+/** The minute cron: plans the jobs that are ready, within the time it's given. Never throws */
+export async function runJobPlans({ db = mailDb(), budgetMs = 60_000, client, at }: { db?: SupabaseClient; budgetMs?: number; client?: Pick<Anthropic, 'beta'>; at?: Date } = {}): Promise<PlanResult[]> {
+  const started = Date.now()
+  const out: PlanResult[] = []
+  try {
+    const tenants = await plansTenants(db)
+    if (!tenants.length || (!client && !process.env.ANTHROPIC_API_KEY)) return out
+    const when = at ?? new Date()
+    const capped = new Set<string>()
+    for (const t of tenants) {
+      if (await callsToday(db, t, when) >= (await planSettings(db, t)).dailyLimit) capped.add(t)
+    }
+    const open = tenants.filter(t => !capped.has(t))
+    if (!open.length) return out
+    const timeLeft = () => Date.now() - started < budgetMs
+
+    // Something happened, and the job has gone quiet
+    const { data } = await db.from('job_plan_signals').select('job_id, tenant_id, first_at, last_at, signals')
+      .in('tenant_id', open).order('last_at', { ascending: true }).limit(50)
+    const rows = (data as SignalRow[] | null) ?? []
+    const signalled = new Set(rows.map(r => r.job_id))
+    const { data: seen } = rows.length ? await db.from('job_presence').select('job_id, seen_at').in('job_id', rows.map(r => r.job_id)) : { data: [] }
+    const lastSeen = new Map<string, string>()
+    for (const s of (seen as { job_id: string; seen_at: string }[] | null) ?? []) {
+      if (!lastSeen.has(s.job_id) || s.seen_at > lastSeen.get(s.job_id)!) lastSeen.set(s.job_id, s.seen_at)
+    }
+    for (const row of rows) {
+      if (!timeLeft()) return out
+      if (!readyToPlan(row, lastSeen.get(row.job_id) ?? null, when)) continue
+      // Taken as it was seen: a change since leaves it for next time
+      const { data: taken } = await db.from('job_plan_signals').delete()
+        .eq('job_id', row.job_id).eq('last_at', row.last_at).select('job_id')
+      if (!((taken as unknown[] | null) ?? []).length) continue
+      out.push(await planJob(db, row.tenant_id, row.job_id, { client, at: when, signals: row.signals ?? [] }))
+    }
+
+    // Time to look again
+    const { data: due } = await db.from('jobs').select('id, tenant_id, plan_due_at, plan')
+      .in('tenant_id', open).lte('plan_due_at', when.toISOString()).order('plan_due_at', { ascending: true }).limit(20)
+    for (const job of (due as { id: string; tenant_id: string; plan_due_at: string; plan: { next_look_why?: string | null } | null }[] | null) ?? []) {
+      if (!timeLeft()) break
+      if (signalled.has(job.id)) continue
+      const { data: claimed } = await db.from('jobs').update({ plan_due_at: null })
+        .eq('id', job.id).eq('plan_due_at', job.plan_due_at).select('id')
+      if (!((claimed as unknown[] | null) ?? []).length) continue
+      const why = job.plan ? job.plan.next_look_why || 'the look the last plan asked for' : 'its first plan'
+      out.push(await planJob(db, job.tenant_id, job.id, { client, at: when, signals: [{ at: job.plan_due_at, kind: 'look', text: why }] }))
+    }
+  } catch (err) {
+    console.error('[job-plan] run failed:', err)
+  }
+  return out
+}
+
+/** The job a conversation is on, if any */
+async function threadJob(db: SupabaseClient, tenantId: string, threadId: string): Promise<{ jobId: string; text: string } | null> {
+  const { data } = await db.from('communications').select('job_id, contact_name, subject')
+    .eq('tenant_id', tenantId).eq('thread_id', threadId).not('job_id', 'is', null)
+    .order('created_at', { ascending: false }).limit(1)
+  const row = ((data as { job_id: string; contact_name: string | null; subject: string | null }[] | null) ?? [])[0]
+  return row ? { jobId: row.job_id, text: [row.contact_name, row.subject].filter(Boolean).join(': ') } : null
+}
+
+/** What a due wait, check, promise or visit was about, for the plan */
+function dueText(card: ActionCard): string {
+  const w = card.follow_up?.waiting
+  if (w) return `Waiting on ${w.name} for ${w.asked} since ${w.sent_at.slice(0, 10)} — the chase is due`
+  if (card.follow_up?.promise) return `The office promised: "${card.follow_up.note}" — due now`
+  if (card.follow_up?.kind === 'watch') return `IRC's check is due: ${card.follow_up.note}${card.follow_up.watch?.why ? ` (${card.follow_up.watch.why})` : ''}`
+  if (card.source === 'appointment') return `${card.title} — the appointment has finished`
+  return card.title
+}
+
+/**
+ * With job plans on, a card about a job isn't made by itself: an email on a
+ * job, or a wait, check, promise or visit check-in on it coming due, goes to
+ * the job's plan instead, and the card is closed ("In the job plan"). Emails
+ * not on a job (new orders, admin), the office's own to-dos and reminders,
+ * and conversations a person starred are still made as cards. Returns whether
+ * it went to the plan. Never throws.
+ */
+export async function handToPlan(db: SupabaseClient, card: ActionCard): Promise<boolean> {
+  try {
+    if (card.starred_by || !(await plansOn(db, card.tenant_id))) return false
+    let jobId = card.job_id
+    let kind = 'due'
+    let text = ''
+    if (card.source === 'email') {
+      const on = card.source_ref ? await threadJob(db, card.tenant_id, card.source_ref) : null
+      if (!on) return false
+      jobId = on.jobId
+      kind = 'email_in'
+      text = on.text
+    } else if (card.source === 'followup' && ['waiting_on', 'watch'].includes(card.follow_up?.kind ?? '') || (card.source === 'followup' && card.follow_up?.promise) || card.source === 'appointment') {
+      if (!jobId) return false
+      text = dueText(card)
+    } else {
+      return false
+    }
+    const { data: job } = await db.from('jobs').select('id, insurer').eq('id', jobId!).maybeSingle()
+    if (!job || isFieldAppJob(job as { insurer: string | null })) return false
+
+    // The email itself is already a signal (the database marked it as it landed); the rest are said here
+    const { data: marked } = await db.from('job_plan_signals').select('job_id').eq('job_id', jobId!).maybeSingle()
+    if (kind !== 'email_in' || !marked) {
+      await db.rpc('add_job_plan_signal', { p_job: jobId, p_tenant: card.tenant_id, p_kind: kind, p_text: text.slice(0, 200) })
+    }
+    await db.from('action_queue').update({
+      status: 'no_action', outcome: 'In the job plan', job_id: jobId, error_log: null, updated_at: new Date().toISOString(),
+    }).eq('id', card.id)
+    return true
+  } catch (err) {
+    console.error(`[job-plan] hand-off of ${card.id} failed:`, err)
+    return false
+  }
+}
+
+/** For the morning review: open jobs with no plan get one (spread over the day by the daily cap) */
+export async function queueFirstPlans(db: SupabaseClient, jobIds: string[], at = new Date()): Promise<number> {
+  if (!jobIds.length) return 0
+  const { data } = await db.from('jobs').update({ plan_due_at: at.toISOString() })
+    .in('id', jobIds).is('planned_at', null).is('plan_due_at', null).select('id')
+  return ((data as unknown[] | null) ?? []).length
+}

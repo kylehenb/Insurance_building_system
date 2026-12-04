@@ -212,7 +212,9 @@ async function applyDecision(db: SupabaseClient, card: ActionCard, verdict: Deci
   // A card the user starred, or a to-do or reminder they set, stays until they clear it: it just says so
   if ((verdict === 'done' || verdict === 'duplicate') && (isPersonsOwn(card) || partDone)) {
     const note = verdict === 'done' ? `IRC thinks this may be done: ${reason}` : `IRC thinks this is the same as "${keep?.title ?? 'another card'}".`
-    await db.from('action_queue').update({ ...checked, description: [note, card.description].filter(Boolean).join('\n\n') })
+    // Said once: the same note again on the next check doesn't pile up
+    const description = (card.description ?? '').includes(note) ? card.description : [note, card.description].filter(Boolean).join('\n\n')
+    await db.from('action_queue').update({ ...checked, description })
       .eq('id', card.id).in('status', ['pending', 'failed'])
     return 'kept'
   }
@@ -263,8 +265,15 @@ export async function recheckChangedJobs({ db = mailDb(), budgetMs = 60_000, cli
   for (const s of (seen as { job_id: string; seen_at: string }[] | null) ?? []) {
     if (!lastSeen.has(s.job_id) || s.seen_at > lastSeen.get(s.job_id)!) lastSeen.set(s.job_id, s.seen_at)
   }
+  // A company with job plans on has its cards kept by the plan (lib/plans) instead
+  const { plansTenants } = await import('@/lib/plans/settings')
+  const planned = new Set(await plansTenants(db).catch(() => [] as string[]))
   for (const row of rows) {
     if (Date.now() - started > budgetMs) break
+    if (planned.has(row.tenant_id)) {
+      await db.from('job_card_rechecks').delete().eq('job_id', row.job_id)
+      continue
+    }
     if (!readyToCheck(row, lastSeen.get(row.job_id) ?? null, at ?? new Date())) continue
     // Taken as it was seen: a change since leaves it for next time
     const { data: taken } = await db.from('job_card_rechecks').delete()

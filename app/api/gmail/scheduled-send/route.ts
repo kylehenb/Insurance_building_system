@@ -4,6 +4,7 @@ import { drainCardQueue } from '@/lib/actions/propose'
 import { releaseDueFollowUps } from '@/lib/actions/followups'
 import { drainSentQueue } from '@/lib/actions/waiting-on'
 import { clearOldPresence, recheckChangedJobs } from '@/lib/actions/recheck'
+import { runJobPlans } from '@/lib/plans/run'
 import { applyChangedKpis } from '@/lib/kpi/client-kpis'
 import { recomputeStalePhases } from '@/lib/jobs/phase'
 import { mailDb } from '@/lib/mail/sync'
@@ -15,7 +16,8 @@ import { withCronRun } from '@/lib/health/cron'
 // emails for what they're waiting on (lib/actions/waiting-on.ts), and
 // carries an insurer's changed KPIs onto its jobs (lib/kpi/client-kpis.ts).
 // It also checks the open cards of jobs that changed and have gone quiet
-// (lib/actions/recheck.ts).
+// (lib/actions/recheck.ts), and, for companies with job plans on, makes the
+// plans of jobs something happened on or that are due a look (lib/plans/run.ts).
 // Vercel cron, every minute.
 
 export const maxDuration = 300
@@ -32,15 +34,17 @@ async function runGet(req: NextRequest): Promise<NextResponse> {
   // Jobs whose phase may have moved (flagged by the database when what it's worked out from changed)
   const phases = await recomputeStalePhases(mailDb()).catch(err => { console.error('[phase] recompute failed:', err); return 0 })
   await clearOldPresence(mailDb()).catch(err => console.error('[card-recheck] clearing presence failed:', err))
-  const [sent, cards, waits, rechecked] = await Promise.all([
+  const [sent, cards, waits, rechecked, planned] = await Promise.all([
     sendDueEmails(),
     drainCardQueue({ budgetMs: 200_000 }),
     drainSentQueue({ budgetMs: 120_000 }),
     recheckChangedJobs({ budgetMs: 120_000 }).catch(err => { console.error('[card-recheck] failed:', err); return [] }),
+    runJobPlans({ budgetMs: 200_000 }),
   ])
   return NextResponse.json({
     ...sent, followUps, cards: cards.made, sentRead: waits.read, kpiJobs, phases,
     rechecked: rechecked.length, cardsClosed: rechecked.reduce((n, r) => n + r.closed, 0),
+    plans: planned.length, planErrors: planned.filter(p => p.error).map(p => `${p.job}: ${p.error}`),
   })
 }
 
