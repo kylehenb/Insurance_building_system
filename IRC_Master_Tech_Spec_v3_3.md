@@ -2731,7 +2731,7 @@ The floating chat and the dashboard chat (`POST /api/ai/assistant`, `lib/ai/assi
 | `list_waiting_on(everyone?, job_number?, person?)` | read (`mail.view`) | `listWaits` (`lib/actions/waits.ts`) | "What am I waiting on?" — the user's own waits (or everyone's, with who each is for): who, what was asked, when, when it'll be chased or that the chase is on the cards, who's waiting on the office for it |
 | `list_job_files(job_number)` | read | `listJobAttachables` (`lib/mail/job-files.ts`) | A job's photos (numbered, with labels) and uploaded files, with the photo_id / file_id values for `get_job_photo` and the email tools' attachments |
 | `get_job_photo(job_number, photos?, files?, pages?)` | read | `listJobAttachables`, `readJobFile`, `downscaleImage` (`lib/images/downscale.ts`, sharp), `renderPdfPages` | Returns up to 5 images as MCP image content so Claude can look at them (e.g. dimensions on a hand-drawn floor plan): photos by number / range / label / id, image or PDF files by id or name. Upright, longest edge 1600 px, JPEG 80%. PDFs: page images (`pages` e.g. "2-4", default the first pages); if pages can't be rendered, its text via `readAttachment`. No permission (like `list_job_files`) |
-| `send_email(mode?, message_id? \| conversation_id?, to?, cc?, bcc?, subject?, body?, send_at?, draft_only?, send_anyway?, job_number?, attach_photos?, attach_photos_pdf?, attach_files?, attach_documents?, draft_id?)` | send (`mail.send`) | `startCompose`, `saveDraft`, `sendDraft`, `scheduleDraft` (`lib/mail/compose.ts`, `scheduled.ts`), `readJobFile` / `storeDraftUpload` (`lib/mail/job-files.ts`), `renderJobDocument` (`lib/mail/job-documents.ts`) | New email, reply, reply all or forward exactly as the Mail page writes it (recipients, Re:/Fwd:, quote, threading, signature); body is plain text. `send_at` (Perth) schedules it; `draft_only` saves to Drafts. The same text to the same person within 10 minutes (from the sent copies filed by the webhook) is refused unless `send_anyway: true`. `job_number` files it on the job (a new email's subject defaults to "job number - address"); `attach_photos` ("2", "45-47", a label, ids or `"all"`; one file per photo, at most 30 — over that the error points to the photos PDF) / `attach_files` / `attach_documents` (quotes, reports, invoices from `list_job_documents`, as PDFs — not marked sent) attach that job's files, as the composer's Attach from job, within the 25 MB budget above. `attach_photos_pdf` (`["all"]`, or numbers/labels for some) attaches the job's photos as ONE photos PDF — the Photos tab's export (`renderJobDocument` with a `photos` ref, `renderPhotoPagesPdf`) — so "send them the photos" on a job with ~100 photos is one attachment. Shared by every email tool through `loadJobAttachments` (`lib/mcp/tools/job-attachments.ts`). `draft_id` sends (or with `send_at` schedules) a saved draft exactly as it is, e.g. an action card's email edited in the composer (`describeDraft`) |
+| `send_email(mode?, message_id? \| conversation_id?, to?, cc?, bcc?, subject?, body?, send_at?, draft_only?, send_anyway?, job_number?, attach_photos?, attach_photos_pdf?, attach_files?, attach_documents?, draft_id?)` | send (`mail.send`) | `startCompose`, `saveDraft`, `sendDraft`, `scheduleDraft` (`lib/mail/compose.ts`, `scheduled.ts`), `readJobFile` / `storeDraftUpload` (`lib/mail/job-files.ts`), `renderJobDocument` (`lib/mail/job-documents.ts`) | New email, reply, reply all or forward exactly as the Mail page writes it (recipients, Re:/Fwd:, quote, threading, signature); body is plain text. `send_at` (Perth) schedules it; `draft_only` saves to Drafts. The same text to the same person within 10 minutes (from the sent copies filed by the webhook) is refused unless `send_anyway: true`. `job_number` files it on the job (a new email's subject defaults to "job number - address"); `attach_photos` ("2", "45-47", a label, ids or `"all"`; one file per photo, at most 30 — over that the error points to the photos PDF) / `attach_files` / `attach_documents` (quotes, reports, invoices from `list_job_documents`, as PDFs — not marked sent) attach that job's files, as the composer's Attach from job, within the 25 MB budget above. `attach_photos_pdf` (`["all"]`, or numbers/labels for some) attaches the job's photos as ONE photos PDF — the Photos tab's export (`renderJobDocument` with a `photos` ref, `renderPhotoPagesPdf`) — so "send them the photos" on a job with ~100 photos is one attachment. Shared by every email tool through `loadJobAttachments` (`lib/mcp/tools/job-attachments.ts`). `draft_id` sends (or with `send_at` schedules) a saved draft exactly as it is, e.g. an action card's email edited in the composer (`describeDraft`). Outside Perth send hours (§26.6) it is scheduled for the next opening and says when; `send_now` sends straight away |
 | `save_draft(draft_id?, mode?, message_id? \| conversation_id?, to?, cc?, bcc?, subject?, body?, job_number?, attach_photos?, attach_photos_pdf?, attach_files?, attach_documents?, remove_attachments?)` | change (`mail.send`, runs at "needs approval") | `startCompose` / `openDraft`, `saveDraft` (`lib/mail/compose.ts`), the attachment functions above | A Gmail draft for the user to check and send — nothing is sent. New: as `send_email`. Edit (`draft_id`, from a previous `save_draft` or `read_conversation`): `openDraft` loads it with its attachments (a draft written in Gmail has its files copied to storage), only the given fields change, new attachments are added and `remove_attachments` (names or `"all"`) takes some off — Gmail's draft update replaces every attachment, so the kept ones are sent again on each save. Attachments come from `job_number` or the job the draft is on |
 | `read_email_attachment(email_id? \| message_id?, attachment?)` | read | `readAttachment` (`lib/attachments/read.ts`) | PDFs (typed or scanned) and images are read by Gemini Flash (`GEMINI_FLASH_MODEL`, inline data) into "Summary:" + "Contents:" text; text/HTML/CSV decoded locally; Word/Excel not yet. Stored copy (`job-files`) first, else Gmail (`rfc822msgid:` lookup). Several attachments and none named → returns the list to ask. PDF/image ≤ 14 MB (Gemini's 20 MB inline limit after base64), text cut at 30k chars |
 | `save_email(message_id, job_number?)` | change | `recordInboxMessage` (`uploadAttachments` + `insertLinkedCommunication`, `lib/communications/inbound-email.ts` — also the Mail page's filing), `linkThreadToJob` | Saves an inbox email the app never recorded, with attachments, matched to its job as the webhook does (or to `job_number`). Already saved → says where (moves it if `job_number` given). Not for our own emails |
@@ -4913,9 +4913,32 @@ By voice:
 - If any step changes or is held, IRC reads back the whole changed package and needs a fresh yes.
 - "Next" changes nothing.
 
-### 26.6 Not yet
+### 26.6 Perth send hours (`lib/mail/send-hours.ts`)
 
-- Holding plan sends to Perth business hours while the owner works from overseas.
+IRC only sends emails when it's reasonable to land in someone's inbox, because the owner often works from overseas at odd hours. The hours are Perth time:
+
+| Days | Hours |
+|---|---|
+| Monday to Friday | 6:30am–7pm |
+| Weekends and public holidays (`automation_config.public_holidays`) | 8am–4pm |
+
+What is held:
+- `send_email` outside those hours schedules the email for the next opening instead of sending it (Drafts → Scheduled; the minute cron sends it), and its reply says when.
+- That covers voice, the assistant chat, and action card steps confirmed by voice or the "Do steps" button.
+- "Send it now" (`send_now: true`) sends straight away.
+
+Settings in `automation_config`:
+- `send_hours_hold` (`off` turns the hold off; on when unset);
+- `send_hours_weekday` (`06:30-19:00`);
+- `send_hours_weekend` (`08:00-16:00`).
+
+Not held yet:
+- work orders (`send_work_order`) and documents (`send_documents`);
+- sends from the Mail page, where a person presses Send themselves.
+
+### 26.7 Not yet
+
+- Holding work order and document sends to Perth send hours (emails are held, §26.6).
 - Running trade chases without asking.
 - Trade track records as a figure.
 - Insurer KPI settings per insurer (e.g. Sedgwick contact within 1 hour).

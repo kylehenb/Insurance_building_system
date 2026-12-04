@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import sharp from 'sharp'
 import { fakeSupabase, type Row } from './fake-supabase'
 
@@ -90,7 +90,13 @@ const { sendDocuments } = await import('../tools/documents')
 const { resolvePhotoRefs, resolveFileRefs, parseNumbers } = await import('@/lib/mail/job-refs')
 const { handleMcpMessage } = await import('../server')
 
+// Within Perth send hours (Mon 7 Dec, 10am), so sends go straight away
+const IN_HOURS = new Date('2026-12-07T02:00:00Z')
+afterEach(() => { vi.useRealTimers() })
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(IN_HOURS)
   for (const k of Object.keys(calls)) delete calls[k]
   photoBytes = {}
   openedDraft = {}

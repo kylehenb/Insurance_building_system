@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 // Mailbox tools: they call the Mail page's own functions (lib/mail) with the
 // right arguments, refuse what the page would refuse, and guard repeats.
@@ -87,7 +87,13 @@ const ctx = { supabase: supabase as never, tenantId: 't1', userId: 'u1' }
 
 const { listMailbox, readConversation, organiseEmails, sendEmailTool, fileConversation, listJobFiles } = await import('../tools/mailbox')
 
+// Within Perth send hours (Mon 7 Dec, 10am), so sends go straight away
+const IN_HOURS = new Date('2026-12-07T02:00:00Z')
+afterEach(() => { vi.useRealTimers() })
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(IN_HOURS)
   for (const k of Object.keys(calls)) delete calls[k]
   sentRows = []
   starRows = []
@@ -184,6 +190,23 @@ describe('send_email', () => {
     expect(calls.saveDraft).toBeUndefined()
     await sendEmailTool.run({ ...args, send_anyway: true }, ctx)
     expect(calls.sendDraft).toHaveLength(1)
+  })
+})
+
+describe('send_email outside Perth send hours', () => {
+  it('holds it for the next opening and says so, unless told to send now', async () => {
+    vi.setSystemTime(new Date('2026-12-04T13:00:00Z')) // Fri 9pm Perth
+    const held = await sendEmailTool.run({ to: 'bob@trade.com', subject: 'Plans', body: 'Hi Bob' }, ctx)
+    expect(calls.sendDraft).toBeUndefined()
+    expect(calls.scheduleDraft[0][3]).toBe('2026-12-05T00:00:00.000Z') // Sat 8am Perth
+    expect(held.text).toMatch(/^It's outside Perth send hours, so it goes at Sat 5 Dec, 8:00 am: "Plans" to bob@trade.com\./)
+    expect(held.text).toContain('send it now')
+
+    const now = await sendEmailTool.run({ to: 'bob@trade.com', subject: 'Plans', body: 'Hi Bob again', send_now: true }, ctx)
+    expect(now.text).toMatch(/^Sent "Plans"/)
+
+    const draft = await sendEmailTool.run({ draft_id: 'r-123' }, ctx)
+    expect(draft.text).toMatch(/^It's outside Perth send hours, so it goes at Sat 5 Dec, 8:00 am: "Re: Roof leak"/)
   })
 })
 

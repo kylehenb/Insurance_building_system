@@ -10,6 +10,7 @@ import { ComposeError, describeDraft, openDraft, saveDraft, sendDraft, startComp
 import { isComposeMode, readAddressInput, type ComposeState, type DraftAttachment } from '@/lib/mail/compose-rules'
 import { scheduleDraft } from '@/lib/mail/scheduled'
 import { parseSendAt, spokenSendAt } from '@/lib/mail/schedule-rules'
+import { nextSendTime, sendHours } from '@/lib/mail/send-hours'
 import { messageText } from '@/lib/mail/message'
 import { FileThreadError, fileThread } from '@/lib/mail/file-thread'
 import { listJobAttachables } from '@/lib/mail/job-files'
@@ -227,17 +228,27 @@ async function recentlySent(ctx: Parameters<McpTool['run']>[1], to: string, body
 
 const attachedBytes = (list: DraftAttachment[]) => list.reduce((n, a) => n + (a.size || 0), 0)
 
+/** Outside Perth send hours (and not "send it now"): when it should go instead */
+async function heldUntil(ctx: Parameters<McpTool['run']>[1], sendNow: boolean): Promise<string | null> {
+  if (sendNow) return null
+  const held = nextSendTime(new Date(), await sendHours(ctx.supabase as unknown as SupabaseClient, ctx.tenantId))
+  return held ? held.toISOString() : null
+}
+
+const HELD = 'It\'s outside Perth send hours, so it'
+
 /** A draft saved earlier (an action card's email edited in the composer), sent or scheduled as it is */
-async function sendSavedDraft(draftId: string, sendAt: string | null, ctx: Parameters<McpTool['run']>[1]): Promise<McpToolResult> {
+async function sendSavedDraft(draftId: string, sendAt: string | null, ctx: Parameters<McpTool['run']>[1], held: string | null): Promise<McpToolResult> {
   if (!/^[A-Za-z0-9_-]+$/.test(draftId)) return { text: 'Draft not found.', isError: true }
   const { to, subject, exists } = await describeDraft(draftId)
   if (!exists) return { text: 'That draft no longer exists — it may have been sent or discarded in Gmail.', isError: true }
   if (to === 'no recipients') return { text: 'Who should it go to? The draft has no recipient.', isError: true }
   const mailbox = await getMailbox(ctx.tenantId)
   try {
-    if (sendAt) {
-      const scheduled = await scheduleDraft(mailbox, ctx.userId || null, draftId, sendAt)
-      return { text: `Scheduled "${subject}" to ${to} for ${spokenSendAt(scheduled.send_at)}. It's in Drafts until then.`, data: { draft_id: draftId, to, subject, send_at: scheduled.send_at } }
+    if (sendAt || held) {
+      const scheduled = await scheduleDraft(mailbox, ctx.userId || null, draftId, (sendAt ?? held)!)
+      const lead = sendAt ? `Scheduled "${subject}" to ${to}` : `${HELD} goes at ${spokenSendAt(scheduled.send_at)}: "${subject}" to ${to}`
+      return { text: `${lead}${sendAt ? ` for ${spokenSendAt(scheduled.send_at)}` : ''}. It's in Drafts until then.${sendAt ? '' : ' Say "send it now" to send it straight away.'}`, data: { draft_id: draftId, to, subject, send_at: scheduled.send_at, held: !sendAt } }
     }
     await sendDraft(mailbox, draftId)
     return { text: `Sent "${subject}" to ${to}.`, data: { draft_id: draftId, to, subject } }
@@ -255,6 +266,7 @@ export const sendEmailTool: McpTool = {
     'Replies go to the sender (reply_all adds everyone else) in the same conversation with the quoted email underneath; the company signature is added. to/cc/bcc replace the usual recipients.',
     'Write the body as plain text in the user\'s words (a short greeting and sign-off are fine; don\'t add commitments they didn\'t make).',
     'send_at (Perth time, e.g. "2026-10-26T08:00") schedules it instead. To leave it for the user to review and send, use save_draft instead.',
+    'Outside Perth send hours (weekdays 6:30am-7pm, weekends and public holidays 8am-4pm) it is scheduled for the next opening instead and the reply says when; send_now: true sends straight away — only when the user says so ("send it now", it\'s urgent).',
     'ONLY call this after reading back who it goes to, the subject, the whole text, the attachments and when it will send, and the user has clearly said yes.',
     'job_number files the email on that job (a new email\'s subject defaults to "job number - address"). attach_photos_pdf: ["all"] attaches all that job\'s photos laid out as ONE photos PDF (the job\'s Export photos document) — use it whenever someone wants "the photos" sent, never every photo one by one; with numbers or labels it\'s a PDF of just those. attach_photos / attach_files / attach_documents attach a few photos ("2", "45-47", a label) as separate files, uploaded files, and quotes/reports/invoices as PDFs; photos are compressed if the total is over Gmail\'s 25 MB.',
     'draft_id sends a draft saved earlier (e.g. an action card\'s email edited in the app) exactly as it is, or schedules it with send_at; leave out body then.',
@@ -275,6 +287,7 @@ export const sendEmailTool: McpTool = {
       send_at: { type: 'string', description: 'Schedule for this Perth date and time instead of sending now.' },
       draft_only: { type: 'boolean', description: 'Save to Drafts, don\'t send.' },
       send_anyway: { type: 'boolean', description: 'The user confirmed sending the same email again.' },
+      send_now: { type: 'boolean', description: 'Send now even outside Perth send hours — only when the user says so.' },
       job_number: { type: 'string', description: 'The job it\'s about, e.g. IRC1001: the sent email is filed on it. Required with attachments.' },
       ...ATTACH_PROPERTIES,
       draft_id: { type: 'string', description: 'Send this saved draft as it is (body, to and subject are the draft\'s).' },
@@ -290,7 +303,8 @@ export const sendEmailTool: McpTool = {
     if (!isComposeMode(mode)) return { text: 'mode must be new, reply, reply_all or forward.', isError: true }
     const sendAt = str(args.send_at) ? parseSendAt(str(args.send_at)) : null
     if (str(args.send_at) && !sendAt) return { text: 'send_at must be a date and time, e.g. 2026-10-26T08:00.', isError: true }
-    if (str(args.draft_id)) return sendSavedDraft(str(args.draft_id), sendAt, ctx)
+    const held = sendAt || args.draft_only === true ? null : await heldUntil(ctx, args.send_now === true)
+    if (str(args.draft_id)) return sendSavedDraft(str(args.draft_id), sendAt, ctx, held)
     const body = str(args.body)
     if (!body) return { text: 'What should the email say?', isError: true }
 
@@ -361,6 +375,10 @@ export const sendEmailTool: McpTool = {
       if (sendAt) {
         const scheduled = await scheduleDraft(mailbox, ctx.userId || null, saved.draftId, sendAt)
         return { text: `Scheduled "${state.subject}" to ${toText}${withFiles} for ${spokenSendAt(scheduled.send_at)}. It's in Drafts until then.`, data: { ...data, send_at: scheduled.send_at } }
+      }
+      if (held) {
+        const scheduled = await scheduleDraft(mailbox, ctx.userId || null, saved.draftId, held)
+        return { text: `${HELD} goes at ${spokenSendAt(scheduled.send_at)}: "${state.subject}" to ${toText}${withFiles}. It's in Drafts until then. Say "send it now" to send it straight away.`, data: { ...data, send_at: scheduled.send_at, held: true } }
       }
       await sendDraft(mailbox, saved.draftId)
       return { text: `Sent "${state.subject}" to ${toText}${withFiles}.`, data }
