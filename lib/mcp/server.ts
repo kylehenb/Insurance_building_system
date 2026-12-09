@@ -67,6 +67,7 @@ export const SERVER_INSTRUCTIONS = [
   'Before anything that sends an email or changes a record, read back what will happen and wait for a clear yes.',
   'Action cards: "next", "skip" or "move on" mean read the next card and change nothing; "later" means bring it back on a day; only "clear" (or "that\'s done", "get rid of it") clears one.',
   'A job\'s card is a package: a plain yes runs every step on it, and IRC then says what\'s next on the job. If the owner changes any step, say back the whole changed package and wait for a fresh yes; questions are not a yes. The owner works by email and voice, not phone.',
+  'When putting a job or inspection in the owner\'s calendar with a calendar connector (Google Calendar), first get the event\'s title, place and description from get_field_app_link, so the field app link is in the event.',
   'Before writing anything in the office\'s voice (an email, a reply, a message), read get_office_memory for who it\'s to and follow it.',
   'When the owner tells you how they work or what to do next time ("remember…", "always…", "with Dave, keep it casual"), or explains why a card was right or wrong, pass it on in full — remember, or the comment on a card — and read back what IRC took from it.',
 ].join(' ')

@@ -24,7 +24,7 @@ import { confirmActionCard, listActionCards, readActionCard, skipActionCard, sta
 import { fileConversation, listJobFiles, listMailbox, organiseEmails, readConversation, saveDraftTool, sendEmailTool } from '@/lib/mcp/tools/mailbox'
 import { getJobPhoto } from '@/lib/mcp/tools/job-attachments'
 import { addTodo, changeFollowUp, listFollowUps, listWaitingOn, setFollowUp } from '@/lib/mcp/tools/follow-ups'
-import { addJobAppointment, bookInspection } from '@/lib/mcp/tools/calendar'
+import { addJobAppointment, bookInspection, getFieldAppLink } from '@/lib/mcp/tools/calendar'
 import { bookTradeVisit, getSchedule, listUnbooked } from '@/lib/mcp/tools/schedule'
 import { listDoneForYou, undoDoneForYou } from '@/lib/mcp/tools/auto-actions'
 import { getOfficeMemory, remember } from '@/lib/mcp/tools/memory'
@@ -41,6 +41,7 @@ export const MCP_TOOLS: McpTool[] = [
   addJobNote,
   addJobAppointment,
   bookInspection,
+  getFieldAppLink,
   bookTradeVisit,
   getSchedule,
   listUnbooked,

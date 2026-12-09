@@ -130,6 +130,46 @@ async function inspectionToBook(db: SupabaseClient, tenantId: string, jobId: str
   return open[0] ?? null
 }
 
+/**
+ * A job's field app link and the inspection event's title, place and
+ * description, without booking anything: for putting the job in a calendar
+ * IRC doesn't write to (the owner's own Google Calendar through Claude's
+ * calendar connector). The same text book_inspection puts in its event.
+ */
+export async function inspectionEventFor(db: SupabaseClient, params: {
+  tenantId: string
+  jobId: string
+  inspectionRef?: string
+  bookingNote?: string
+}): Promise<{
+  job_number: string
+  inspection_id: string | null
+  inspection_ref: string | null
+  field_app_link: string | null
+  maps_link: string | null
+  summary: string
+  location: string | null
+  description: string
+}> {
+  const { tenantId, jobId } = params
+  const { data: jobRow } = await db.from('jobs').select(JOB_COLUMNS).eq('tenant_id', tenantId).eq('id', jobId).maybeSingle()
+  const job = jobRow as BookingJob | null
+  if (!job) throw new InspectionBookingError('Job not found.')
+  const inspection = await inspectionToBook(db, tenantId, jobId, params.inspectionRef)
+  const notes = await listJobNotes(db as never, { tenantId, jobId, limit: NOTES_SHOWN }).catch(() => [])
+  const details = inspectionEventDetails({ job, inspection, bookingNote: params.bookingNote, notes })
+  return {
+    job_number: job.job_number,
+    inspection_id: inspection?.id ?? null,
+    inspection_ref: inspection?.inspection_ref ?? null,
+    field_app_link: inspection ? fieldAppLink(inspection.id, job) : null,
+    maps_link: details.location ? mapsLink(details.location) : null,
+    summary: details.summary,
+    location: details.location ?? null,
+    description: details.description,
+  }
+}
+
 export type InspectionBooking = {
   job_number: string
   inspection_id: string | null

@@ -3,7 +3,7 @@ import type { McpContext, McpTool, McpToolResult } from '@/lib/mcp/server'
 import { getCalendarClient } from '@/lib/calendar/client'
 import { spokenEventTime, watchedCalendars } from '@/lib/calendar/sync'
 import { JobNoteError, addJobNote as saveJobNote } from '@/lib/communications/notes'
-import { InspectionBookingError, bookInspection as bookInspectionFor } from '@/lib/inspections/booking'
+import { InspectionBookingError, bookInspection as bookInspectionFor, inspectionEventFor } from '@/lib/inspections/booking'
 import { parseSendAt } from '@/lib/mail/schedule-rules'
 import { isToolResult, jobFromArgs } from '@/lib/mcp/tools/excess'
 
@@ -103,7 +103,7 @@ export const bookInspection: McpTool = {
   name: 'book_inspection',
   title: 'Book inspection',
   description: [
-    'Books a job\'s inspection at the time agreed with the homeowner, or moves it — "inspection for IRC1079 is booked Thursday 8am", "move the Belmont inspection to Friday at 9". Use this, not add_job_appointment or a calendar tool, for any inspection or inspection site visit.',
+    'Books a job\'s inspection at the time agreed with the homeowner, or moves it — "inspection for IRC1079 is booked Thursday 8am", "move the Belmont inspection to Friday at 9". Use this, not add_job_appointment, for any inspection or inspection site visit. If the owner wants it in their own calendar through a calendar connector (Google Calendar) instead, use get_field_app_link for the event\'s text and links.',
     'It marks the inspection confirmed in IRC and puts one event in the calendar titled "Inspection — IRC1079 — <address>", with the address as its place, a Google Maps directions link, the field app link, who to meet and what\'s happened on the job. Booking a job again moves its existing event rather than adding another.',
     'start is Perth time "2026-11-03T08:00". note is anything agreed with the homeowner (e.g. "side gate, dog in the yard") — it goes in the event and on the job\'s notes.',
     'Read back the job, address, day and time, and get a yes first.',
@@ -156,6 +156,53 @@ export const bookInspection: McpTool = {
     return {
       text: `${what} for ${booking.job_number} on ${spokenEventTime(start)}${where}. ${links}${noted}`,
       data: booking,
+    }
+  },
+}
+
+export const getFieldAppLink: McpTool = {
+  name: 'get_field_app_link',
+  title: 'Field app link',
+  description: [
+    'The field app link for a job\'s inspection (the page used on site to fill in the inspection), plus a Google Maps directions link and a ready-made calendar event: title, place and description with the links, who to meet and what\'s happened.',
+    'Use it whenever the owner asks for the field app link, or asks for a job or inspection to go in their Google Calendar (or any calendar) through a calendar connector: put the returned title, location and description in that event, so the field app link is in it. It changes nothing in IRC.',
+    'note, if given, is what was agreed with the homeowner (e.g. "side gate, dog in the yard") and is added to the description.',
+  ].join(' '),
+  inputSchema: {
+    type: 'object',
+    properties: {
+      job_number: { type: 'string', description: 'The job, e.g. IRC1079.' },
+      note: { type: 'string', description: 'What was agreed with the homeowner, to go in the event description.' },
+      inspection_ref: { type: 'string', description: 'Only when the job has more than one open inspection: which one.' },
+    },
+    required: ['job_number'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: true, openWorldHint: false },
+
+  async run(args, ctx): Promise<McpToolResult> {
+    const found = await jobFromArgs(args, ctx)
+    if (isToolResult(found)) return found
+    let event
+    try {
+      event = await inspectionEventFor(db(ctx), { tenantId: ctx.tenantId, jobId: found.id, inspectionRef: str(args.inspection_ref) || undefined, bookingNote: str(args.note) || undefined })
+    } catch (err) {
+      if (err instanceof InspectionBookingError) return { text: err.message, isError: true }
+      throw err
+    }
+    const link = event.field_app_link
+      ? `Field app link for ${event.job_number}: ${event.field_app_link}`
+      : `${event.job_number} has no open inspection in IRC yet, so there's no field app link — add one on the job's Inspections tab. The event text below has everything else.`
+    return {
+      text: [
+        link,
+        '',
+        'For a calendar event:',
+        `Title: ${event.summary}`,
+        event.location ? `Location: ${event.location}` : null,
+        `Description:\n${event.description}`,
+      ].filter(l => l !== null).join('\n'),
+      data: event,
     }
   },
 }
