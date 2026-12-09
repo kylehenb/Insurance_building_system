@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
     const job = workOrder.jobs?.job_number ?? 'the job'
     const days = v.start_date ? `${dayLabel(v.start_date)}${v.end_date ? ` to ${dayLabel(v.end_date)}` : ''}${v.start_time ? ` at ${v.start_time}` : ''}` : ''
     const summary = body?.clear === true ? `Took the ${trade} off the schedule on ${job}` : `${v.previous ? 'Moved' : 'Booked'} the ${trade} on ${job} for ${days}`
-    await recordActivity({ tenantId: me.tenantId, userId: me.userId, action: 'jobs.edit', jobId: workOrder.job_id, via: 'app', service, summary, detail: str(body?.note) ?? null })
+    await recordActivity({ tenantId: me.tenantId, userId: me.userId, action: 'jobs.edit', jobId: workOrder.job_id, via: 'app', service, summary, detail: str(body?.note) ?? null, event: 'book_trade_visit' })
     return NextResponse.json(v)
   } catch (err) {
     if (err instanceof VisitScheduleError) return NextResponse.json({ error: err.message }, { status: 400 })

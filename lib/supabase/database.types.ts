@@ -170,11 +170,15 @@ export type Database = {
           approved_by: string | null
           created_at: string
           detail: string | null
+          event: string | null
+          facts: Json | null
           id: string
           job_id: string | null
           outcome: string
           summary: string
           tenant_id: string
+          trigger_kind: string | null
+          trigger_ref: string | null
           user_id: string | null
           via: string
           voice_key_id: string | null
@@ -185,11 +189,15 @@ export type Database = {
           approved_by?: string | null
           created_at?: string
           detail?: string | null
+          event?: string | null
+          facts?: Json | null
           id?: string
           job_id?: string | null
           outcome?: string
           summary: string
           tenant_id: string
+          trigger_kind?: string | null
+          trigger_ref?: string | null
           user_id?: string | null
           via?: string
           voice_key_id?: string | null
@@ -200,11 +208,15 @@ export type Database = {
           approved_by?: string | null
           created_at?: string
           detail?: string | null
+          event?: string | null
+          facts?: Json | null
           id?: string
           job_id?: string | null
           outcome?: string
           summary?: string
           tenant_id?: string
+          trigger_kind?: string | null
+          trigger_ref?: string | null
           user_id?: string | null
           via?: string
           voice_key_id?: string | null

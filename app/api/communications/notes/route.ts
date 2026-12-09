@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
     const note = await addJobNote(service, { tenantId: me.tenantId, userId: me.userId, jobId, note: body?.note, source: 'app' })
     await recordActivity({
       tenantId: me.tenantId, userId: me.userId, action: 'jobs.notes', jobId, via: 'app', service,
-      summary: 'Added a job note', detail: note.content,
+      summary: 'Added a job note', detail: note.content, event: 'add_job_note',
     })
     return NextResponse.json(note)
   } catch (err) {

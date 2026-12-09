@@ -229,6 +229,11 @@ export async function recomputePhase(db: SupabaseClient, jobId: string, at = new
     await recordSystemEvent({
       tenantId: ctx.current.tenant_id, jobId, event: 'job.phase', service: db as never,
       summary: moved ? `Moved to ${now} (was ${phaseLabel(ctx.current.phase)})` : `Next step: ${now}`,
+      // The move as data, for the learning module to see what happens at each step
+      facts: {
+        from: { phase: ctx.current.phase, step: ctx.current.phase_step ?? null, closed_reason: ctx.current.closed_reason ?? null },
+        to: { phase: out.phase, step: out.step, closed_reason: out.closedReason },
+      },
     })
   }
   return out

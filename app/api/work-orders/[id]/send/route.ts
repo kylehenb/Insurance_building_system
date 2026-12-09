@@ -89,7 +89,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   try {
     const result = await sendWorkOrderEmail(id, ctx, overrides)
-    await recordOperation({ tenantId: ctx.tenantId, userId: ctx.userId, action: 'send.work_orders', operation: 'work_order.send', payload: { workOrderId: id, overrides } })
+    await recordOperation({ tenantId: ctx.tenantId, userId: ctx.userId, action: 'send.work_orders', operation: 'work_order.send', payload: { workOrderId: id, overrides }, event: 'send_work_order', facts: { work_order_id: id } })
     return NextResponse.json({ ok: true, ...result })
   } catch (err) {
     return errorResponse(err, 'send work order')

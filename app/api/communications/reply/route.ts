@@ -39,6 +39,9 @@ export async function POST(req: NextRequest) {
     if (err instanceof ReplyError) return NextResponse.json({ error: err.message }, { status: err.status })
     throw err
   }
-  await recordOperation({ tenantId, userId: userSession.session?.user.id, action: 'send.replies', operation: 'reply.send', payload: { commId, body } })
+  await recordOperation({
+    tenantId, userId: userSession.session?.user.id, action: 'send.replies', operation: 'reply.send', payload: { commId, body },
+    event: 'reply_to_email', trigger: { kind: 'email', ref: commId },
+  })
   return NextResponse.json({ ok: true })
 }

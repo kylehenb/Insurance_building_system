@@ -2,7 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { permissionDenied } from '@/lib/permissions/http'
 import { sessionUser, unauthorized } from '@/lib/auth/session'
 import { createServiceClient } from '@/lib/supabase/server'
-import { QuoteEditError, updateQuote } from '@/lib/quotes/service'
+import { APPROVED_QUOTE_STATUSES, QuoteEditError, updateQuote } from '@/lib/quotes/service'
+import { recordActivity } from '@/lib/activity/log'
+
+const STATUS_WORDS: Record<string, string> = {
+  draft: 'back to draft', ready: 'ready to send', sent: 'sent', approved: 'approved',
+  partially_approved: 'partly approved', rejected: 'declined',
+}
+const money = (n: number | null | undefined) => (typeof n === 'number' ? ` ($${n.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})` : '')
 
 export async function GET(
   req: NextRequest,
@@ -48,7 +55,23 @@ export async function PATCH(
   const tenantId = me.tenantId
 
   try {
-    const data = await updateQuote(createServiceClient(), tenantId, quoteId, updates)
+    const db = createServiceClient()
+    // A status change is a workflow moment (approved, declined, sent…): say what it was before
+    const before = 'status' in updates
+      ? (await db.from('quotes').select('status').eq('id', quoteId).eq('tenant_id', tenantId).maybeSingle()).data?.status ?? null
+      : null
+    const data = await updateQuote(db, tenantId, quoteId, updates)
+    if ('status' in updates && data.status && data.status !== before) {
+      const approved = APPROVED_QUOTE_STATUSES.includes(data.status)
+      // Named as by voice or from a card: approve_quote, or update_quote with the status
+      await recordActivity({
+        tenantId, userId: me.userId, action: 'jobs.edit', via: 'app', jobId: data.job_id,
+        summary: `Quote ${data.quote_ref ?? ''} ${STATUS_WORDS[data.status] ?? data.status}${approved ? money(data.approved_amount) : ''}`.replace(/\s+/g, ' ').trim(),
+        event: approved ? 'approve_quote' : 'update_quote',
+        facts: { quote_id: data.id, quote_ref: data.quote_ref ?? null, from: before, to: data.status, approved_amount: data.approved_amount ?? null },
+        service: db,
+      })
+    }
     return NextResponse.json(data)
   } catch (err) {
     if (err instanceof QuoteEditError) return NextResponse.json({ error: err.message }, { status: err.status })

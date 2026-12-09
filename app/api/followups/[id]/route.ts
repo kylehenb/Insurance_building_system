@@ -31,6 +31,7 @@ export async function POST(req: NextRequest, { params }: Params): Promise<NextRe
     await recordActivity({
       tenantId: access.tenantId, userId: access.userId, action: 'actions.review', jobId: card.job_id, via: 'app',
       summary: `Changed a follow-up (now ${spokenDue(card.due_at!)}): ${card.follow_up?.note ?? card.title}`,
+      event: 'change_follow_up',
     })
     return NextResponse.json({ followUp: (await withContext(db, access.tenantId, [card]))[0] })
   } catch (err) {
@@ -47,6 +48,6 @@ export async function DELETE(_req: Request, { params }: Params): Promise<NextRes
   if (!isUuid(id)) return NextResponse.json({ error: 'Invalid follow-up' }, { status: 400 })
   const ok = await cancelFollowUp(mailDb(), access.tenantId, id, access.userId)
   if (!ok) return NextResponse.json({ error: 'That follow-up isn\'t waiting any more' }, { status: 409 })
-  await recordActivity({ tenantId: access.tenantId, userId: access.userId, action: 'actions.review', summary: 'Cancelled a follow-up', via: 'app' })
+  await recordActivity({ tenantId: access.tenantId, userId: access.userId, action: 'actions.review', summary: 'Cancelled a follow-up', via: 'app', event: 'change_follow_up', facts: { cancelled: true } })
   return NextResponse.json({ ok: true })
 }

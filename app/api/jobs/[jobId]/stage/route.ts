@@ -37,7 +37,7 @@ export async function PATCH(
       throw err
     }
 
-    await recordOperation({ tenantId, userId: user.session?.user.id, action: 'jobs.change_stage', operation: 'job.stage', payload: { jobId, stage } })
+    await recordOperation({ tenantId, userId: user.session?.user.id, action: 'jobs.change_stage', operation: 'job.stage', payload: { jobId, stage }, event: 'job.stage', facts: { stage } })
     return NextResponse.json({ success: true })
   } catch (error) {
     console.error('Error in stage PATCH endpoint:', error)

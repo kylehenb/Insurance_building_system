@@ -68,7 +68,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ job
 
   try {
     const result = await sendForSignature(actor, input, options)
-    await recordOperation({ tenantId: actor.tenantId, userId: actor.userId, action: 'send.signing', operation: 'signing.create', payload: { input, options } })
+    await recordOperation({ tenantId: actor.tenantId, userId: actor.userId, action: 'send.signing', operation: 'signing.create', payload: { input, options }, event: 'send_for_signature' })
     return NextResponse.json(result)
   } catch (err) {
     return signingErrorResponse(err, 'send for signature')

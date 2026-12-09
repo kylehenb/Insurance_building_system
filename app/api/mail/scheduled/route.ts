@@ -45,6 +45,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       action: 'mail.send',
       summary: `Scheduled the email "${scheduled.subject ?? '(no subject)'}" to ${scheduled.recipients ?? 'unknown recipients'} for ${spokenSendAt(scheduled.send_at)}`,
       via: 'app',
+      event: 'send_email',
+      facts: { scheduled_for: scheduled.send_at },
     })
     return NextResponse.json(scheduled)
   } catch (err) {

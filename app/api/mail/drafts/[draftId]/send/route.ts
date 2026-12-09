@@ -32,6 +32,7 @@ export async function POST(_req: Request, { params }: Params): Promise<NextRespo
       action: 'mail.send',
       summary: `Sent the email "${subject}" to ${to} from the office mailbox`,
       via: 'app',
+      event: 'send_email',
     })
     return NextResponse.json(sent)
   } catch (err) {

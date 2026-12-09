@@ -60,6 +60,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       summary: mode ? `Added a to-do${when}: ${card.title}` : `Set a follow-up${when}: ${card.follow_up?.note ?? card.title}`,
       jobId: card.job_id,
       via: 'app',
+      event: mode ? 'add_todo' : 'set_follow_up',
+      trigger: fromCardId ? { kind: 'card', ref: fromCardId } : null,
     })
     return NextResponse.json({ followUp: (await withContext(db, access.tenantId, [card]))[0] })
   } catch (err) {

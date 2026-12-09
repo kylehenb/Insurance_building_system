@@ -44,23 +44,25 @@ The aim is to reach 19 out of 20 proposals confirmed untouched across all the wo
 
 ---
 
-## Phase 0: make sure the important moments are recorded (small, first)
+## Phase 0: make sure the important moments are recorded — BUILT (Dec 2026)
 
-The activity log has about 1,000 entries since 24 October, normally 5–50 a day, in 17 kinds. Some workflow moments aren't recorded at all. For example, **approving a quote** saves each line item through `/api/quotes/[id]/items/[itemId]`, and no "quote approved" entry is ever written.
+What was found:
+- **The job's phase moves already catch most workflow moments, by every path.** A database trigger flags the job when its quotes, reports, inspections, visits, invoices, signing or sign-off change, and the minute cron logs the move (`job.phase`): quote approved → "Awaiting signature · Send for signature", signed → "Signed — confirm it", trades booked → "Works under way", and so on. But they were kept as text only.
+- **Approving or declining a quote on the Quotes tab left no entry at all.** It goes through `PATCH /api/quotes/[quoteId]`, which logged nothing.
+- **The cost tracker was right.** Its low input figures are just how cached input is counted: cache reads and writes are recorded separately and priced. Nothing to fix. (It did show that job plans write about 14,000 tokens of cache on most calls, which is worth looking at for cost later.)
 
-1. **Workflow milestones:** add `recordOperation(...)` entries, with `job_id`, for:
-   - quote approved (all, or partly);
-   - quote declined;
-   - report sent;
-   - document signed (signing webhook);
-   - trade booked;
-   - work order completed;
-   - job completed;
-   - invoice raised and paid.
+What was built (tech spec §6, "Activity log"):
+1. **Structured fields on every entry** (migration `20261209_activity_facts.sql`):
+   - `event`: what was done, named after the matching connector tool (`send_for_signature`, `approve_quote`, `reply_to_email`…), so hand, voice and card actions compare directly;
+   - `facts`: the details as data;
+   - `trigger_kind` / `trigger_ref`: a card or an email.
+2. **Voice, chat and card actions** record the tool's name and arguments; steps run from a card (auto-confirm included) carry the card.
+3. **Phase moves** keep `from` and `to` as data.
+4. **Quote status changes in the app** are logged (`approve_quote` with the amount, or `update_quote`), with the status they came from.
+5. **The app's main workflow routes** name their event: sending documents, work orders and signing requests, replies (with the email as trigger), bookings, invoices, excess, job details, notes, follow-ups, filing, lodging, closing and reopening jobs.
+6. A test checks every event name is a real connector tool, a system event, or one of a few listed app-only ones.
 
-   Check each against `PERMISSION_ACTIONS` (reuse existing keys where they fit). Edits saved straight from the browser to Supabase skip the routes, so find which milestones happen that way and record them with a database trigger or a route.
-2. **A `trigger` on activity entries** (new nullable columns `trigger_kind` and `trigger_ref`): what set the action off. An email (communication id), a card, a voice request or nothing. Voice tool calls already go through `callTool` → `recordVoiceCall`, so pass it there.
-3. **Fix the cost tracker:** `ai_calls.input_tokens` averages 2–3 for `job-plan` and `action-cards`, so the input isn't being counted, most likely cached input. Check `trackAi` records cache reads, and that `cost_usd` includes them.
+Not done, left for Phase 3 if the learning needs it: separate entries for single milestones below the phase level (e.g. one trade of several booked by the trade itself).
 
 ---
 
@@ -178,18 +180,24 @@ IRC never hears the conversation in the Claude app. It only receives tool calls.
   2. what was said contradicts the manual ("Last month you said …, has that changed?");
   3. it's a big change touching several pages ("That changes quotes, work orders and invoicing. Is that right?").
 - **High stakes means asking:** money, insurers, or what goes out to homeowners. **Low stakes means deciding:** the lesson is marked provisional, and later cases confirm or drop it. Not objecting to a "Noted" line counts as support.
-- **Never mid-flow, and at most one question per conversation.**
-  - `pass_on`'s result carries `ask_now` only for cases 2 and 3 with high stakes. Claude asks at the next natural pause (a card finished, a run of cards done).
-  - Everything else goes in `learning_questions` and is asked in tomorrow's `get_briefing` ("Two things from yesterday I wasn't sure about").
+- **Never mid-flow, and no fixed number of questions: judgement, like a good employee.** (Owner's decision, Dec 2026.)
+  - Most conversations need no questions at all. It never asks just because it can.
+  - When something really needs asking, it asks, and if several things do, it asks them all, grouped at one natural pause (a card finished, a run of cards done) rather than one after another.
+  - One question in a chat is the usual most; more only when each one would change what IRC does.
+  - `pass_on`'s result carries `ask_now` only for cases 2 and 3 with high stakes. Anything that can wait goes in `learning_questions` and is asked in tomorrow's `get_briefing` ("Two things from yesterday I wasn't sure about").
 - **It learns how the owner likes to be asked.** "Stop asking me that" becomes a lesson on the `standards` page.
 
 ### 2d. Starting each chat ready
 
 `get_briefing` gives Claude the manual's `standards` and the owner's main preferences at the start of each chat. A fresh chat then starts knowing how the office works.
 
-### 2e. The app's own memory
+### 2e. The app's own memory (owner's decision, Dec 2026)
 
-Claude's own memory feature should not hold IRC procedures. If it does, the two can disagree. The connector instructions say the manual is the one place this lives.
+Claude's own memory stays on: it has useful things in it and is the easiest place to add to. **IRC's manual is the source of truth for how the office works, and wins when the two disagree.**
+- The connector instructions say: for how the office works, the manual overrules your own memory.
+- **Claude's memory feeds the manual.** When Claude remembers something about how the office works that isn't in the manual, or says it differently, it passes it on with `pass_on` (and says so in one line), and IRC files it or asks. So the owner can keep telling Claude things the easy way, and they end up in the one place everything reads.
+- When Claude isn't sure, it checks the manual (`read_manual`) rather than its memory.
+- Anything else in Claude's memory (personal, not about the office) is left alone.
 
 ---
 
@@ -227,7 +235,7 @@ Today, learning events are only recorded when someone decides on an AI proposal.
 
 ## Build order
 
-1. **Phase 0:** milestones logged, trigger columns, cost tracker fix.
+1. **Phase 0 (built):** structured fields, quote decisions logged, events named after tools.
 2. **Phase 1:**
    - `manual_pages` and versions;
    - seed run;
@@ -268,11 +276,11 @@ Each phase works on its own and can ship by itself.
 - **One-offs turning into rules.** Covered by the provisional status, "this time" against "always", and the nightly review's two-case rule.
 - **Pages growing long or contradicting themselves.** The rewrite keeps each page short and merges rather than adding. Earlier versions are kept.
 - **Learning bad timing.** Timing only ever comes from `standards`.
-- **Too many questions.** At most one per chat, the rest held for the briefing, and the owner's "stop asking" becomes a lesson.
+- **Too many questions, or too few.** Judgement, not a count: ask only when getting it wrong would matter, group questions at a pause, hold what can wait for the briefing, and the owner's "stop asking" becomes a lesson.
 
-## Decisions for the owner
+## The owner's decisions (Dec 2026)
 
-1. Can other staff read the manual, or only the owner?
-2. Questions per chat: is one the right limit?
-3. How far back should the seed read: 3 months or 6?
-4. Turn off Claude's own memory for IRC matters, or just tell it not to keep procedures?
+1. **Who can read the manual:** only people at the top permission level. A new permission, "Read the office manual" (`manual.view`, group Admin), is allowed for the Admin role and not allowed for Office and Inspector by default; it can be changed per role or person in Settings → Users & Permissions. The settings page and `read_manual` check it. (The AI reads the manual whoever it's working for.)
+2. **Questions:** no fixed limit. Judgement, as in 2c.
+3. **First draft:** reads the last 3 months.
+4. **Claude's own memory:** stays on. The manual is the source of truth and wins; Claude's memory feeds it (2e).

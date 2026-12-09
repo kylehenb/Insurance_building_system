@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const result = await generateInvoice(createServiceClient(), me.tenantId, input)
-    await recordOperation({ tenantId: me.tenantId, userId: me.userId, action: 'invoices.manage', operation: 'invoice.generate', payload: { input }, detail: `Created ${result.invoice.invoice_ref ?? 'invoice'} for $${result.invoice.amount_inc_gst ?? 0}.` })
+    await recordOperation({ tenantId: me.tenantId, userId: me.userId, action: 'invoices.manage', operation: 'invoice.generate', payload: { input }, event: 'create_invoice', detail: `Created ${result.invoice.invoice_ref ?? 'invoice'} for $${result.invoice.amount_inc_gst ?? 0}.` })
     return NextResponse.json(result, { status: 201 })
   } catch (err) {
     if (err instanceof InvoiceGenerateError) return NextResponse.json({ error: err.message }, { status: err.status })

@@ -3,7 +3,7 @@ import type { Database } from '@/lib/supabase/database.types'
 import type { PermissionKey } from '@/lib/permissions/catalogue'
 import { permissionLevel, refusalMessage } from '@/lib/permissions/resolve'
 import { requestApproval } from '@/lib/approvals/service'
-import { recordVoiceCall } from '@/lib/activity/log'
+import { recordVoiceCall, type ActivityTrigger } from '@/lib/activity/log'
 
 // Minimal MCP server (Streamable HTTP, stateless, JSON responses) for the
 // Claude voice connector. Only what a tools-only server needs: initialize,
@@ -20,6 +20,8 @@ export interface McpContext {
   voiceKeyId?: string
   /** Set when the in-app assistant is calling rather than the voice connector */
   via?: 'chat'
+  /** What set the call off — a card's step (the card) — for the who-did-what log */
+  trigger?: ActivityTrigger
 }
 
 export interface McpToolResult {
@@ -111,7 +113,7 @@ export async function callTool(tool: McpTool, args: Record<string, unknown>, ctx
   if (tool.permission && ((ran && !out.isError) || failed)) {
     await recordVoiceCall({
       tenantId: ctx.tenantId, userId: ctx.userId, action: tool.permission, tool, args,
-      resultText: out.text, outcome: failed ? 'failed' : 'done', via: chat ? 'app' : 'voice', voiceKeyId: ctx.voiceKeyId, service: ctx.supabase,
+      resultText: out.text, outcome: failed ? 'failed' : 'done', via: chat ? 'app' : 'voice', voiceKeyId: ctx.voiceKeyId, trigger: ctx.trigger, service: ctx.supabase,
     })
   }
   return out

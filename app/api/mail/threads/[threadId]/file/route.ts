@@ -44,6 +44,7 @@ export async function POST(req: NextRequest, { params }: Params): Promise<NextRe
       summary: jobId ? `Filed the email "${subject}" on a job` : filing === 'admin' ? `Filed the email "${subject}" as admin` : `Moved the email "${subject}" back to To file`,
       jobId,
       via: 'app',
+      event: 'file_conversation',
     })
     return NextResponse.json({ filing: result })
   } catch (err) {

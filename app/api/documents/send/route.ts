@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
     if (gated) return gated
 
     const result = mode === 'mark_sent' ? await markDocumentsSentWithoutEmail(refs, ctx, overrides) : await sendDocumentEmail(refs, ctx, overrides)
-    await recordOperation({ tenantId: ctx.tenantId, userId: ctx.actorId, action: 'send.documents', operation: 'documents.send', payload: { refs, mode, overrides } })
+    await recordOperation({ tenantId: ctx.tenantId, userId: ctx.actorId, action: 'send.documents', operation: 'documents.send', payload: { refs, mode, overrides }, event: 'send_documents', facts: { mode } })
     return NextResponse.json({ ok: true, ...result })
   } catch (err) {
     if (err instanceof ExtraFileError) return NextResponse.json({ error: err.message }, { status: err.status })

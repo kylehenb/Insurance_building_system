@@ -56,7 +56,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ job
     const gated = await permissionGate(a.tenantId, a.userId, 'excess.decide', { operation: 'excess.decide', payload: { jobId, decision, note } })
     if (gated) return gated
     await recordExcessDecision(service, { tenantId: a.tenantId, jobId, userId: a.userId, decision, note })
-    await recordOperation({ tenantId: a.tenantId, userId: a.userId, action: 'excess.decide', operation: 'excess.decide', payload: { jobId, decision, note }, service })
+    await recordOperation({ tenantId: a.tenantId, userId: a.userId, action: 'excess.decide', operation: 'excess.decide', payload: { jobId, decision, note }, event: 'set_job_excess_decision', facts: { decision }, service })
     return NextResponse.json(await loadExcessContext(service, a.tenantId, jobId))
   } catch (err) {
     return errorResponse(err, 'save excess decision')

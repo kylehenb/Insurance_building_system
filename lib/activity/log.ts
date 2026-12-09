@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Database } from '@/lib/supabase/database.types'
+import type { Database, Json } from '@/lib/supabase/database.types'
 import { createServiceClient } from '@/lib/supabase/server'
 import { permissionAction, type PermissionKey } from '@/lib/permissions/catalogue'
 import { loadUserPermissions } from '@/lib/permissions/resolve'
@@ -10,11 +10,53 @@ import { OPERATIONS, type OperationKey, type OperationPayload } from '@/lib/appr
 // and every approval request and decision is written here once it has
 // happened: who, how (app / voice / run on approval), on which job, and what
 // came of it. Recording never fails the action it records.
+//
+// It is also the learning module's record of what the office does
+// (docs/self-improving-office-plan.md, Phase 0). Beside the readable summary,
+// an entry can say in a fixed form what was done (event — named after the
+// matching connector tool where there is one, so the same action by hand, by
+// voice or from a card reads the same), its details (facts) and what set it
+// off (trigger: a card or an email).
 
 type Service = SupabaseClient<Database>
 
 export type ActivityVia = 'app' | 'voice' | 'approval' | 'system'
 export type ActivityOutcome = 'done' | 'failed' | 'requested' | 'rejected' | 'cancelled'
+
+/** What set an action off: a card's step (ref = the card's id) or an email (ref = the communication replied to) */
+export interface ActivityTrigger {
+  kind: 'card' | 'email'
+  ref: string
+}
+
+/** Details kept as data: short values only, so the log stays small (long text is cut, nesting kept shallow) */
+export type ActivityFacts = Record<string, unknown>
+
+const FACT_TEXT = 300
+const FACT_KEYS = 30
+const FACT_LIST = 20
+
+/** Facts made safe to store: strings cut short, lists and objects kept small, functions and undefined dropped */
+export function compactFacts(facts: ActivityFacts | null | undefined, depth = 0): Json | null {
+  if (!facts || typeof facts !== 'object') return null
+  const out: Record<string, Json> = {}
+  for (const [k, v] of Object.entries(facts).slice(0, FACT_KEYS)) {
+    const c = compactValue(v, depth)
+    if (c !== undefined) out[k] = c
+  }
+  return Object.keys(out).length ? out : null
+}
+
+function compactValue(v: unknown, depth: number): Json | undefined {
+  if (v === null) return null
+  if (typeof v === 'string') return v.length > FACT_TEXT ? `${v.slice(0, FACT_TEXT).trimEnd()}…` : v
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined
+  if (typeof v === 'boolean') return v
+  if (depth >= 2) return undefined
+  if (Array.isArray(v)) return v.slice(0, FACT_LIST).map(x => compactValue(x, depth + 1)).filter((x): x is Json => x !== undefined)
+  if (typeof v === 'object') return compactFacts(v as ActivityFacts, depth + 1) ?? undefined
+  return undefined
+}
 
 export interface ActivityEntry {
   tenantId: string
@@ -30,6 +72,12 @@ export interface ActivityEntry {
   voiceKeyId?: string | null
   approvalId?: string | null
   approvedBy?: string | null
+  /** What was done, in a fixed form: the matching connector tool's name, or a system event's key */
+  event?: string | null
+  /** Its details as data */
+  facts?: ActivityFacts | null
+  /** What set it off */
+  trigger?: ActivityTrigger | null
   service?: Service
 }
 
@@ -38,7 +86,7 @@ const clip = (s: string | null | undefined, n: number) => (s && s.length > n ? `
 export async function recordActivity(entry: ActivityEntry): Promise<void> {
   try {
     const service = entry.service ?? createServiceClient()
-    const { error } = await service.from('activity_log').insert({
+    const row = {
       tenant_id: entry.tenantId,
       user_id: entry.userId,
       action: entry.action,
@@ -50,11 +98,28 @@ export async function recordActivity(entry: ActivityEntry): Promise<void> {
       voice_key_id: entry.voiceKeyId ?? null,
       approval_id: entry.approvalId ?? null,
       approved_by: entry.approvedBy ?? null,
-    })
+    }
+    const structured = {
+      ...(entry.event ? { event: clip(entry.event, 80) } : {}),
+      ...(entry.facts ? { facts: compactFacts(entry.facts) } : {}),
+      ...(entry.trigger?.ref ? { trigger_kind: entry.trigger.kind, trigger_ref: clip(entry.trigger.ref, 200) } : {}),
+    }
+    let { error } = await service.from('activity_log').insert({ ...row, ...structured })
+    // The structured columns come in a migration (20261209_activity_facts.sql): until
+    // it's applied, the entry is still recorded without them rather than lost
+    if (error && Object.keys(structured).length && isMissingColumn(error)) {
+      console.error('[activity] structured columns missing — recorded without them:', error.message)
+      ;({ error } = await service.from('activity_log').insert(row))
+    }
     if (error) throw error
   } catch (err) {
     console.error(`[activity] couldn't record ${entry.action}:`, err)
   }
+}
+
+/** Postgres "undefined column" or PostgREST "column not in the schema cache" */
+function isMissingColumn(error: { code?: string; message?: string }): boolean {
+  return error.code === '42703' || error.code === 'PGRST204' || /column .* (does not exist|schema cache)/i.test(error.message ?? '')
 }
 
 /** Kinds of thing that happen on a job by itself (via 'system', no user) */
@@ -70,8 +135,8 @@ export type SystemEvent = keyof typeof SYSTEM_EVENTS
  * job's ledger (its Comms feed, lib/communications/ledger.ts) shows it. Never
  * fails what it records.
  */
-export async function recordSystemEvent(entry: { tenantId: string; jobId: string; event: SystemEvent; summary: string; detail?: string | null; service?: Service }): Promise<void> {
-  await recordActivity({ tenantId: entry.tenantId, userId: null, action: entry.event, summary: entry.summary, jobId: entry.jobId, via: 'system', detail: entry.detail, service: entry.service })
+export async function recordSystemEvent(entry: { tenantId: string; jobId: string; event: SystemEvent; summary: string; detail?: string | null; facts?: ActivityFacts | null; service?: Service }): Promise<void> {
+  await recordActivity({ tenantId: entry.tenantId, userId: null, action: entry.event, event: entry.event, facts: entry.facts, summary: entry.summary, jobId: entry.jobId, via: 'system', detail: entry.detail, service: entry.service })
 }
 
 /** Records an app action, described the same way an approval request would be. */
@@ -82,6 +147,10 @@ export async function recordOperation<K extends OperationKey>(params: {
   operation: K
   payload: OperationPayload<K>
   detail?: string | null
+  /** The matching connector tool's name (send_for_signature…), so this reads the same as by voice or from a card */
+  event?: string | null
+  facts?: ActivityFacts | null
+  trigger?: ActivityTrigger | null
   service?: Service
 }): Promise<void> {
   let service: Service
@@ -102,7 +171,10 @@ export async function recordOperation<K extends OperationKey>(params: {
   } catch (err) {
     console.error(`[activity] couldn't describe ${params.operation}:`, err)
   }
-  await recordActivity({ tenantId: params.tenantId, userId: params.userId ?? null, action: params.action, summary, jobId, via: 'app', detail: params.detail, service })
+  await recordActivity({
+    tenantId: params.tenantId, userId: params.userId ?? null, action: params.action, summary, jobId, via: 'app', detail: params.detail,
+    event: params.event, facts: params.facts, trigger: params.trigger, service,
+  })
 }
 
 export interface ActivityView {
@@ -190,6 +262,8 @@ export async function recordVoiceCall(params: {
   outcome: 'done' | 'failed'
   via?: 'voice' | 'app'
   voiceKeyId?: string
+  /** A card's step (the card), or nothing when asked for directly */
+  trigger?: ActivityTrigger | null
   service: Service
 }): Promise<void> {
   const { service, tenantId } = params
@@ -206,6 +280,7 @@ export async function recordVoiceCall(params: {
   const firstLine = params.resultText.split('\n')[0].trim()
   await recordActivity({
     tenantId, userId: params.userId, action: params.action, via: params.via ?? 'voice', outcome: params.outcome, jobId,
-    summary: `${params.tool.title}: ${firstLine}`, detail: params.resultText, voiceKeyId: params.voiceKeyId, service,
+    summary: `${params.tool.title}: ${firstLine}`, detail: params.resultText, voiceKeyId: params.voiceKeyId,
+    event: params.tool.name, facts: params.args, trigger: params.trigger, service,
   })
 }

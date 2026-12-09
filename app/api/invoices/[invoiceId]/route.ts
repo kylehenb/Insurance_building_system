@@ -80,7 +80,7 @@ export async function DELETE(req: NextRequest, { params }: Params) {
   try {
     const result = await voidInvoice(createServiceClient(), me.tenantId, invoiceId, { reason, userId: me.userId })
     await recordOperation({
-      tenantId: me.tenantId, userId: me.userId, action: 'invoices.manage', operation: 'invoice.void', payload: { invoiceId, reason },
+      tenantId: me.tenantId, userId: me.userId, action: 'invoices.manage', operation: 'invoice.void', payload: { invoiceId, reason }, event: 'void_invoice',
       detail: [`Voided ${result.invoice.invoice_ref ?? 'invoice'}.`, ...result.warnings].join(' '),
     })
     return NextResponse.json({ success: true, accounting: result.accounting, adjusted: result.adjusted, warnings: result.warnings })

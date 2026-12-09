@@ -39,6 +39,7 @@ export async function POST(req: NextRequest) {
     await recordActivity({
       tenantId: me.tenantId, userId: me.userId, action: 'jobs.edit', jobId, via: 'app', service,
       summary: `${booking.moved ? 'Moved' : 'Booked'} the inspection on ${booking.job_number} for ${spokenSendAt(start)}`, detail: note ?? null,
+      event: 'book_inspection', facts: { moved: !!booking.moved },
     })
     return NextResponse.json(booking)
   } catch (err) {

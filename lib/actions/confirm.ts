@@ -61,7 +61,11 @@ export async function confirmCard(
     .eq('id', card.id).in('status', ['pending', 'failed']).select('id').maybeSingle()
   if (!claimed) throw new CardError('Someone else is confirming this card', 409)
 
-  const ctx: McpContext = { supabase: db as unknown as SupabaseClient<Database>, tenantId, userId, via: via === 'chat' ? 'chat' : undefined, voiceKeyId }
+  const ctx: McpContext = {
+    supabase: db as unknown as SupabaseClient<Database>, tenantId, userId, via: via === 'chat' ? 'chat' : undefined, voiceKeyId,
+    // In the who-did-what log, each step says it came from this card
+    trigger: { kind: 'card', ref: card.id },
+  }
   const steps: CardStep[] = card.steps.map(s => ({ ...s }))
   let stopped = false
 

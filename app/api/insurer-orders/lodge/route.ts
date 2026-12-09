@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
     const gated = await permissionGate(user.tenant_id, userId, 'orders.lodge', { operation: 'order.lodge', payload })
     if (gated) return gated
     const result = await lodgeInsurerOrder(createServiceClient(), orderId, { tenantId: user.tenant_id, userId, skipAcknowledgement: payload.skipAcknowledgement === true })
-    await recordOperation({ tenantId: user.tenant_id, userId, action: 'orders.lodge', operation: 'order.lodge', payload })
+    await recordOperation({ tenantId: user.tenant_id, userId, action: 'orders.lodge', operation: 'order.lodge', payload, event: 'lodge_order' })
     return NextResponse.json(result)
   } catch (err) {
     if (err instanceof LodgeError) {

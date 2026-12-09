@@ -38,7 +38,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ jo
   try {
     const result = await saveJobEdit(db, user.tenantId, jobId, edit)
     if (result.changed.length) {
-      await recordOperation({ tenantId: user.tenantId, userId: user.userId, action: 'jobs.edit', operation: 'job.edit', payload: { jobId, edit, changed: result.changed }, service: db as never })
+      await recordOperation({ tenantId: user.tenantId, userId: user.userId, action: 'jobs.edit', operation: 'job.edit', payload: { jobId, edit, changed: result.changed }, event: 'update_job_details', facts: { changed: result.changed }, service: db as never })
     }
     return NextResponse.json(result)
   } catch (err) {

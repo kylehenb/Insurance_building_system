@@ -9,6 +9,12 @@ import { recordOperation } from '@/lib/activity/log'
 // POST /api/signing/requests/[id]/revoke        { reason? } stop the link working
 // POST /api/signing/requests/[id]/confirm-stage record the sign-off and move the job on
 // POST /api/signing/requests/[id]/reminders     { enabled } automatic reminders on/off
+// Named as by voice or from a card where there's a matching tool
+const SIGNING_EVENTS: Record<string, string> = {
+  send: 'send_for_signature', resend: 'resend_signing_request', revoke: 'signing.revoke',
+  'confirm-stage': 'signing.confirm', reminders: 'signing.reminders',
+}
+
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -26,7 +32,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (gated) return gated
   try {
     const result = await runSigningAction(actor, id, action, body)
-    await recordOperation({ tenantId: actor.tenantId, userId: actor.userId, action: permission, ...approval })
+    await recordOperation({ tenantId: actor.tenantId, userId: actor.userId, action: permission, ...approval, event: SIGNING_EVENTS[action], facts: { signing_request_id: id } })
     return NextResponse.json(result)
   } catch (err) {
     return signingErrorResponse(err, action.replace('-', ' '))

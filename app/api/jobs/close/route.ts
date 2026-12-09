@@ -30,7 +30,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (gated) return gated
     try {
       const job = await reopenJob(db, user.tenantId, body.reopen)
-      await recordOperation({ tenantId: user.tenantId, userId: user.userId, action: 'jobs.change_stage', operation: 'jobs.reopen', payload: { jobId: body.reopen } })
+      await recordOperation({ tenantId: user.tenantId, userId: user.userId, action: 'jobs.change_stage', operation: 'jobs.reopen', payload: { jobId: body.reopen }, event: 'reopen_job' })
       return NextResponse.json({ reopened: job })
     } catch (err) {
       if (err instanceof CloseJobError) return NextResponse.json({ error: err.message }, { status: err.status })
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (gated) return gated
   try {
     const closed = await closeJobs(db, user.tenantId, items)
-    await recordOperation({ tenantId: user.tenantId, userId: user.userId, action: 'jobs.change_stage', operation: 'jobs.close', payload: { items } })
+    await recordOperation({ tenantId: user.tenantId, userId: user.userId, action: 'jobs.change_stage', operation: 'jobs.close', payload: { items }, event: 'close_job', facts: { jobs: items.length } })
     return NextResponse.json({ closed })
   } catch (err) {
     if (err instanceof CloseJobError) return NextResponse.json({ error: err.message }, { status: err.status })

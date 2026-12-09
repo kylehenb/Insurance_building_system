@@ -291,7 +291,7 @@ export async function updateStepRecord(
   if (!r || !update || !id) throw new CardError('There\'s nothing to correct on that step')
   const cleaned = Object.fromEntries(Object.entries(cleanEdits(update.inputSchema, values)).map(([k, v]) => [k, v ?? '']))
   if (!Object.keys(cleaned).length) throw new CardError('Nothing to change')
-  const out = await callTool(update, { ...cleaned, [r.idKey]: id }, asCtx(db, tenantId, userId))
+  const out = await callTool(update, { ...cleaned, [r.idKey]: id }, { ...asCtx(db, tenantId, userId), trigger: { kind: 'card', ref: cardId } })
   return { text: out.text, ok: !out.isError }
 }
 
