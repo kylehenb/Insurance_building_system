@@ -383,6 +383,7 @@ export function WorkOrdersTab({ jobId, tenantId }: WorkOrdersTabProps) {
           onSoftDeleteScopeItem={mutations.softDeleteScopeItem}
           onCreateScopeItem={mutations.createScopeItem}
           onClaimScopeItem={mutations.claimScopeItem}
+          onPlaceScopeItems={mutations.placeScopeItems}
           onAddWorkOrderForTrade={mutations.addWorkOrderForTrade}
           onRefresh={refetch}
         />

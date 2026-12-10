@@ -112,18 +112,19 @@ export async function loadWorkOrderPdfData(
     .maybeSingle()
   if (!workOrder) throw new WorkOrderPdfError('Work order not found', 404)
 
-  const [jobRes, tenantRes, tradesRes, siblingsRes, scopeRes] = await Promise.all([
+  // Every work order on the job (other trades' work is listed for context) and
+  // the quote lines placed on them — a work order can hold lines from
+  // several of the job's quotes
+  const [jobRes, tenantRes, tradesRes, siblingsRes] = await Promise.all([
     supabase.from('jobs').select('*').eq('id', workOrder.job_id).eq('tenant_id', tenantId).maybeSingle(),
     supabase.from('tenants').select('*').eq('id', tenantId).maybeSingle(),
     supabase.from('trades').select('*').eq('tenant_id', tenantId),
-    workOrder.quote_id
-      ? supabase.from('work_orders').select('*').eq('quote_id', workOrder.quote_id).eq('tenant_id', tenantId)
-      : Promise.resolve({ data: [] as WorkOrder[] }),
-    workOrder.quote_id
-      ? supabase.from('scope_items').select('*').eq('quote_id', workOrder.quote_id).eq('tenant_id', tenantId)
-          .order('sort_order', { ascending: true })
-      : Promise.resolve({ data: [] as ScopeItem[] }),
+    supabase.from('work_orders').select('*').eq('job_id', workOrder.job_id).eq('tenant_id', tenantId),
   ])
+  const jobWorkOrders = (siblingsRes.data ?? []).filter(wo => wo.status !== 'cancelled')
+  const scopeRes = await supabase.from('scope_items').select('*').eq('tenant_id', tenantId)
+    .in('assigned_work_order_id', [...new Set([workOrder.id, ...jobWorkOrders.map(wo => wo.id)])])
+    .order('sort_order', { ascending: true })
 
   const job = jobRes.data
   const tenant = tenantRes.data
@@ -135,11 +136,11 @@ export async function loadWorkOrderPdfData(
   const quoteScopeItems = scopeRes.data ?? []
   const scopeItemsById = new Map(quoteScopeItems.map(si => [si.id, si]))
 
-  // A work order's current items: owned quote items (explicit assignment or
-  // trade match) with its own notes overlay applied (edits, additions,
-  // deletions) — the same list the Work Orders tab shows.
+  // A work order's current items: the quote lines placed on it with its own
+  // notes overlay applied (edits, additions, deletions) — the same list the
+  // Work Orders tab shows.
   function resolveItems(wo: WorkOrder) {
-    const owned = resolveOwnedScopeItems({ id: wo.id, tradeLabel: tradeLabelFor(wo, tradeFor(wo)) || null }, quoteScopeItems)
+    const owned = resolveOwnedScopeItems(wo, quoteScopeItems)
     return buildWODisplayItems(owned, wo.notes)
   }
 
@@ -156,7 +157,7 @@ export async function loadWorkOrderPdfData(
       room: item.room,
     }))
 
-  const otherTradeItems: WorkOrderPdfOtherTradeItem[] = (siblingsRes.data ?? [])
+  const otherTradeItems: WorkOrderPdfOtherTradeItem[] = jobWorkOrders
     .filter(wo => wo.id !== workOrder.id)
     .flatMap(wo => {
       const woTrade = tradeFor(wo)
@@ -212,8 +213,8 @@ function workOrderAmountFrom(wo: WorkOrder, lineItemsTotal: number): number | nu
 }
 
 /** The amount the work order PDF shows, for callers that only need the figure. */
-export function workOrderAmountFor(wo: WorkOrder, trade: Trade | null, quoteScopeItems: ScopeItem[]): number | null {
-  const owned = resolveOwnedScopeItems({ id: wo.id, tradeLabel: tradeLabelFor(wo, trade) || null }, quoteScopeItems)
+export function workOrderAmountFor(wo: WorkOrder, scopeItems: ScopeItem[]): number | null {
+  const owned = resolveOwnedScopeItems(wo, scopeItems)
   return workOrderAmountFrom(wo, buildWODisplayItems(owned, wo.notes).lineItemsTotal)
 }
 
