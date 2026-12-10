@@ -2750,7 +2750,7 @@ The floating chat and the dashboard chat (`POST /api/ai/assistant`, `lib/ai/assi
 | `decide_approval(approval_id, decision, note?)` | change | `decideApproval` | approve (runs the action as the requester) / reject / cancel; checks the caller is allowed to do the action and isn't the requester (`checksOwnPermission`) |
 | `list_activity(person?, job_number?, days?)` | read | `listActivity` (`lib/activity/log.ts`) | The who-did-what log, newest first (30 shown); everyone's for people who manage users, else the caller's own |
 | `find_contact(name)` | read | `findContacts` (`lib/contacts/search.ts`) | Phone, email, trade and jobs by name: the trades directory (business, entity, contact name, email; jobs from its work orders), people we've emailed (`communications`; phone from their latest email's own signature, not the quoted part or our number), insureds on jobs. When nothing has a phone and the user has `mail.view`: the newest senders matching the name in Gmail, with their signature phone |
-| `get_health_check(period?, periods_back?)` | read — permission `health.view` | `loadSummary`, `getReview`, `listSuggestions` (`lib/health/`, §25) | How a week / month / quarter / year went (current so far, or up to 4 back): area notes, work in and done, money, insurer deadlines, open alerts, and for a finished period the written review and its suggested changes with their `suggestion_id`s |
+| `get_health_check(period?, periods_back?)` | read — permission `health.view` | `loadSummary`, `getReview`, `listSuggestions` (`lib/health/`, §25) | How a week / month / quarter / year went (current so far, or up to 4 back): area notes, work in and done, money, insurer deadlines, open alerts, and for a finished period the written review and its suggested changes with their `suggestion_id`s. Also each job step against the office's standards (§24.11): average, late, and jobs waiting past it |
 | `get_ai_costs(period?, periods_back?)` | read — permission `health.view` | `loadAiCosts` (`lib/health/ai-costs.ts`, §25.6) | AI spend for the period by feature (what each does, share, cost per request, change on the same days before) and by model |
 | `list_health_suggestions(status?)` | read — permission `health.view` | `listSuggestions` (`lib/health/suggestions.ts`) | The health reviews' suggested changes (open and accepted by default), with why and `suggestion_id` |
 | `decide_health_suggestion(suggestion_id? \| title?, decision, note?)` | change (`health_suggestions`) — permission `health.view` | `decideSuggestion` (`lib/health/suggestions.ts`, §25.5) | Accepts, dismisses (asks why — passed as `note`), marks done or reopens a suggestion, found by id or by how the person described it (asks which when it fits more than one). Recorded in the learning module. Same as the panel's buttons |
@@ -4636,7 +4636,26 @@ Not just action cards: what the office does by hand in the app or by voice is le
   - The office manual merges them into the stage pages ("7 of 7 times"). An update runs when a pattern appears or goes, even with no new lessons (`patterns_key` on the manual's mark).
 - **What the AI has learned** shows how many things the office did itself, and how many a card missed.
 
-### 24.11 Next
+### 24.11 Standards and slips: improve the owner, don't copy him (`lib/learning/slips.ts`, migration `20261213_office_standards.sql`)
+
+Plan: `docs/self-improving-office-plan.md` Phase 4.
+
+- **The steps measured** (`SLIP_STEPS`):
+  - order lodged → inspection booked (the job's insurer booking deadline first);
+  - attended → report and quote sent (the report deadline first);
+  - quote approved → sent for signature;
+  - signed → work orders sent;
+  - repairs finished → invoiced.
+- **Standards come from the owner, never from delays.** `office_standards` holds how fast each step should happen, set from what the owner says: the sort (§24.9) fills it when he says how fast something should go ("signature requests go the same day"). A step he hasn't set is "as soon as possible" (by the same time the next day). The cards and job plans read the standards he set at once (`manualLearning`), and the manual's standards page is rewritten from them.
+- **A late step is a slip, not a rule** (`loadSlips`). From the who-did-what log, each step started (an event, or a phase move) is timed to the first step that ends it. For the period this gives: how many were done, their average, how many were late against the standard or the insurer's deadline, and (for the current period) how many are waiting and which jobs are already past it. Midcity and closed jobs are left out. What's learned from watching (§24.10) is only what comes next, never how long it took.
+- **Where slips are shown:**
+  - the health summary (`slips`), as a section of the health panel;
+  - `get_health_check` by voice;
+  - the written review, as facts it can cite;
+  - `get_briefing`, which says once, after the cards, what's waiting past its standard (for someone with `health.view`).
+- **What already held:** only an explicit no teaches IRC to stop suggesting something (Clear → Not needed / Wrong; Next and Later never). Auto-confirm counts Phase 3's done-by-hand confirmations (§24.10), so a kind reaches 19 of 20 sooner, and the existing banner offers to switch it on.
+
+### 24.12 Next
 
 - **More features:** order parsing (§24.4), then reports, quotes and scope, each recording their edits. They can use the same auto-confirm once they have kinds and a "confirm".
 
@@ -5016,6 +5035,7 @@ A staff handbook IRC writes and keeps up to date itself, from what the office do
 *Spec version: 3.3 — May 3, 2026*
 *Built for: Windsurf / Cursor AI-assisted development*
 *Owner: Kyle Bindon — Insurance Repair Co, Perth WA*
+*Changes (Dec 2026): Added §24.11 (standards and slips): `office_standards` set from the owner's words, each job step timed against them, slips in the health summary and panel, `get_health_check`, the written review and the briefing.*
 *Changes (Dec 2026): Added §24.10 (learning from everything the office does): observed actions, cards comparing themselves with what was done by hand or voice (done, done another way, missed), and counted patterns read by the nightly review and the office manual.*
 *Changes (Dec 2026): Added §24.9 (sorting what the owner says): `pass_on`, `owner_said` on changing tools, the chat learning from what's typed, provisional lessons, `learning_questions` asked in the briefing; `update_manual`; the briefing brings the manual's standards.*
 *Changes (Dec 2026): Added Section 27 (Office manual): `manual_pages` and versions, the first draft and nightly update, cards, job plans and `get_office_memory` reading it, the `read_manual` voice tool, Settings → Office manual and the `manual.view` permission. Activity log entries get structured fields (`event`, `facts`, trigger).*

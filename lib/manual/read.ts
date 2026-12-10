@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { formatLessons, OFFICE, type Lesson } from '@/lib/learning/lessons'
 import { formatManual, listPages, pagesFor, type ManualAbout, type ManualPage } from './pages'
+import { formatStandards, officeStandards } from '@/lib/learning/slips'
 
 // Reading the office manual (tech spec §27). The writer merges the action
 // card lessons and the office memory into the pages each night; anything
@@ -38,7 +39,9 @@ export async function manualLearning(db: SupabaseClient, tenantId: string, about
     if (!all.length) return null
     const fresh = await unmergedLessons(db, tenantId, await manualMark(db, tenantId))
     const since = formatLessons(fresh).replace(/^LESSONS FROM THE OFFICE'S PAST DECISIONS/, 'TAUGHT OR LEARNED SINCE THE MANUAL WAS LAST WRITTEN (newer than the manual: where they differ, follow these)')
-    return [formatManual(pagesFor(all, about)), since].filter(Boolean).join('\n\n')
+    // How fast each step should happen, as the owner set it — a card due by then is urgent (§24.11)
+    const set = (await officeStandards(db, tenantId).catch(() => [])).filter(x => x.source === 'owner')
+    return [formatManual(pagesFor(all, about)), since, set.length ? formatStandards(set) : ''].filter(Boolean).join('\n\n')
   } catch (err) {
     console.error('[manual] not read:', err)
     return null

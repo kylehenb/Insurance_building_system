@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { METRICS, METRICS_VERSION, computeDays, type DayMetrics, type MetricDef } from './metrics'
-import { addDays, daysBetween, perthDay, periodFor, PERIOD_KINDS, type Period, type PeriodKind } from './periods'
+import { addDays, dayStartIso, daysBetween, perthDay, periodFor, PERIOD_KINDS, type Period, type PeriodKind } from './periods'
+import { loadSlips, type Slip } from '@/lib/learning/slips'
 
 // The daily figures (tech spec §25.3): written each night by
 // /api/health/daily, read by the admin health panel (/api/health/summary)
@@ -127,6 +128,8 @@ export interface HealthSummary {
   areas: Area[]
   metrics: MetricValue[]
   alerts: { key: string; severity: string; title: string; detail: string | null; first_seen_at: string; last_seen_at: string }[]
+  /** Each job step against the office's standard (§24.11): finished in the period, and waiting now for the current one */
+  slips?: Slip[]
 }
 
 /** Adds a run of days up for each figure. */
@@ -255,7 +258,12 @@ export async function loadSummary(db: SupabaseClient, tenantId: string, kind: Pe
   const { data: alertRows } = await db.from('health_alerts').select('key, severity, title, detail, first_seen_at, last_seen_at').is('resolved_at', null).order('first_seen_at', { ascending: false })
   const alerts = (alertRows ?? []) as HealthSummary['alerts']
 
+  // How each job step went against the office's standards — never fails the summary
+  const slips = await loadSlips(db, tenantId, { fromIso: dayStartIso(period.from), toIso: period.to > today ? now.toISOString() : dayStartIso(period.to) }, now)
+    .catch(err => { console.error('[health] slips not read:', err); return undefined })
+
   return {
+    slips,
     period,
     periods: [0, 1, 2, 3, 4].map(n => ({ offset: n, label: periodFor(kind, n, now).label })),
     daysCounted: counted.length,

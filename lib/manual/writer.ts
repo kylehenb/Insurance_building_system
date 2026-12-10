@@ -8,6 +8,7 @@ import { REVIEW_MODEL } from '@/lib/learning/review'
 import { INSURER_PREFIX, isManualPath, listPages, OFFICE_PAGES, PEOPLE_PREFIX, savePage, STAGE_PAGES, type ManualPage } from './pages'
 import { MANUAL_FEATURES, MANUAL_MARK, manualMark } from './read'
 import { formatPatterns, officePatterns, patternsKey, type Pattern } from '@/lib/learning/patterns'
+import { formatStandards, officeStandards, type Standard } from '@/lib/learning/slips'
 
 // The manual's writer (tech spec §27). Nobody writes the manual by hand:
 //   - the first draft (seed) is written once from the last 3 months — what
@@ -85,7 +86,7 @@ const SEED_PARTS: ((path: string) => boolean)[] = [
   path => path.startsWith(INSURER_PREFIX) || path.startsWith(PEOPLE_PREFIX),
 ]
 
-const UPDATE_TASK = `The manual exists (CURRENT PAGES). Lessons have changed since it was last written (NEW OR CHANGED LESSONS, and RETIRED LESSONS that no longer hold), or what the office normally does next has (WHAT THE OFFICE NORMALLY DOES NEXT: counts of what followed what on jobs). Merge them in — a stage page's "what normally happens next" can say how often ("7 of 7 times") where a count shows it plainly; never take a timing from the counts: return only the pages that need to change, each in full as it should now read. Merge rather than append — reword a step, add an exception, take out what a retired lesson said. Add a person or insurer page only when a lesson is about them. When nothing in the manual needs to change, return an empty list.`
+const UPDATE_TASK = `The manual exists (CURRENT PAGES). Lessons have changed since it was last written (NEW OR CHANGED LESSONS, and RETIRED LESSONS that no longer hold), or what the office normally does next has (WHAT THE OFFICE NORMALLY DOES NEXT: counts of what followed what on jobs), or the owner set how fast a step should happen (THE OFFICE'S STANDARDS: the standards page says these, in plain words). Merge them in — a stage page's "what normally happens next" can say how often ("7 of 7 times") where a count shows it plainly; never take a timing from the counts: return only the pages that need to change, each in full as it should now read. Merge rather than append — reword a step, add an exception, take out what a retired lesson said. Add a person or insurer page only when a lesson is about them. When nothing in the manual needs to change, return an empty list.`
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
 const day = (iso: string) => iso.slice(0, 10)
@@ -237,9 +238,11 @@ export async function writeManual(db: SupabaseClient, opts: { tenantId: string; 
     logError('manual-write', err, { tenantId, detail: { step: 'patterns' } })
     return []
   })
-  const key = patternsKey(patterns)
+  // How fast each step should happen, as the owner set it (§24.11): the standards page is written from it
+  const standards: Standard[] = await officeStandards(db, tenantId).catch(() => [])
+  const key = [patternsKey(patterns), standards.filter(x => x.source === 'owner').map(x => `${x.step}=${x.within_hours}`).join(',')].join('#')
   const lastKey = seed ? null : await lastPatternsKey(db, tenantId)
-  const patternsChanged = !!key && key !== lastKey
+  const patternsChanged = key !== '#' && key !== lastKey
 
   if (!seed && !lessons.length && !patternsChanged) return { tenantId, mode: 'skipped', changed: [], reason: 'Nothing new to merge' }
 
@@ -250,6 +253,7 @@ export async function writeManual(db: SupabaseClient, opts: { tenantId: string; 
       `LESSONS AND OFFICE MEMORY (what the office's decisions and words add up to)\n${lessons.map(lessonLine).join('\n') || '(none yet)'}`,
       await seedEvidence(db, tenantId, now),
       formatPatterns(patterns),
+      standards.length ? formatStandards(standards) : '',
     ].filter(Boolean).join('\n\n')
     const parts = await Promise.all(SEED_TASKS.map(task => callWriter(client, tenantId, task, evidence)))
     out = {
@@ -266,6 +270,7 @@ export async function writeManual(db: SupabaseClient, opts: { tenantId: string; 
       `NEW OR CHANGED LESSONS\n${active.map(lessonLine).join('\n') || '(none)'}`,
       `RETIRED LESSONS (take out what they said)\n${retired.map(lessonLine).join('\n') || '(none)'}`,
       patternsChanged ? formatPatterns(patterns) : '',
+      patternsChanged && standards.length ? formatStandards(standards) : '',
     ].filter(Boolean).join('\n\n')
     out = await callWriter(client, tenantId, UPDATE_TASK, evidence)
   }

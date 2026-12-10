@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { McpTool, McpToolResult } from '@/lib/mcp/server'
 import { loadSummary, type MetricValue } from '@/lib/health/daily'
+import { slipLines } from '@/lib/learning/slips'
 import { getReview } from '@/lib/health/review'
 import { loadAiCosts, describeAiCosts } from '@/lib/health/ai-costs'
 import { alike, decideSuggestion, listSuggestions, SuggestionError, type Decision, type SuggestionRow, type SuggestionStatus } from '@/lib/health/suggestions'
@@ -42,8 +43,8 @@ export const getHealthCheck: McpTool = {
   title: 'Health check',
   description: [
     'How the business and the system went over a week, month, quarter or year: how busy, work done, money, insurer deadlines, AI, scheduled jobs and limits, against the period before and the usual;',
-    'open alerts; and for a finished period, the written review (what worked, what didn\'t, suggested changes).',
-    'Use for "how did we go this week", "how was last month", "any problems with the system".',
+    'open alerts; each job step against the office\'s standards (how fast it should happen — e.g. quote approved to sent for signature: average, how many late, which jobs are waiting past it); and for a finished period, the written review (what worked, what didn\'t, suggested changes).',
+    'Use for "how did we go this week", "how was last month", "any problems with the system", "what\'s slipping".',
   ].join(' '),
   inputSchema: { type: 'object', properties: periodArgs, additionalProperties: false },
   annotations: { readOnlyHint: true, openWorldHint: false },
@@ -65,6 +66,9 @@ export const getHealthCheck: McpTool = {
     const missed = by.kpi_missed?.value ?? 0
     if (met + missed) lines.push(`Insurer deadlines: ${met} met, ${missed} missed.`)
     if (summary.alerts.length) lines.push(`Open alerts: ${summary.alerts.map(a => a.title).join('; ')}.`)
+    // Steps slower than the office's standard, and ones waiting past it (§24.11)
+    const slipping = slipLines(summary.slips ?? [], { waitingOnly: false })
+    if (slipping.length) lines.push(`Slipping against the office's standards: ${slipping.join(' ')}`)
     if (p.offset === 0) lines.push(`The written review comes the night after the ${p.kind} ends.`)
     else if (!review) lines.push('The written review isn\'t ready yet.')
     else if (review.status === 'failed') lines.push(`The written review couldn't be written: ${review.error}.`)
@@ -79,6 +83,7 @@ export const getHealthCheck: McpTool = {
         period: summary.period,
         areas: summary.areas,
         alerts: summary.alerts,
+        slips: summary.slips ?? [],
         metrics: summary.metrics.filter(m => m.value != null),
         review: review && { status: review.status, headline: review.headline, sections: review.sections },
         suggestions: suggestions.map(s => ({ suggestion_id: s.id, title: s.title, status: s.status, kind: s.kind, effort: s.effort })),

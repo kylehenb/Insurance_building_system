@@ -247,6 +247,19 @@ Today, learning events are only recorded when someone decides on an AI proposal.
 
 ## Phase 4: improve the owner, don't copy him
 
+**Built (Dec 2026).** What was built:
+1. **Five measured steps** with standards in `office_standards`:
+   - lodged → booked;
+   - attended → report sent;
+   - quote approved → sent for signature;
+   - signed → work orders sent;
+   - repairs finished → invoiced.
+
+   The owner sets them just by saying them: IRC's sorting picks up "same day", "within two days". Otherwise the standard is "as soon as possible" (next day). The job's insurer deadline comes first where it has one.
+2. **Slips** (average, late, waiting past it) are shown in the health panel, the voice health check, the written review and the briefing.
+3. **Cards and job plans** read the owner's standards straight away. The manual's standards page is rewritten from them.
+4. **Already true from earlier phases:** only "Not needed" or "Wrong" stops a suggestion. Auto-confirm counts done-by-hand confirmations (Phase 3).
+
 - **Timing comes from standards, never from delays.** The `standards` page holds how fast each step should happen. It's seeded from insurer deadlines (KPIs in the job file), "as soon as possible" by default, and anything the owner says ("same day").
 - **What's learned from watching is what happens next and in what order, never how long it took.**
 - **A late step is a slip, not a rule.** The card for "send for signature" turns up the day the quote is approved. If it's left, `breaks_at` makes it more urgent in the briefing, and it never goes away on its own.
@@ -277,7 +290,7 @@ Today, learning events are only recorded when someone decides on an AI proposal.
    - observed actions;
    - the card's self-compare;
    - the review reading both.
-5. **Phase 4:**
+5. **Phase 4 (built):**
    - the standards page in use;
    - slip figures;
    - auto-confirm readiness from all work.

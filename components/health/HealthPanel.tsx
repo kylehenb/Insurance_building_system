@@ -7,6 +7,9 @@ import type { HealthReview, Fact } from '@/lib/health/review'
 import type { SuggestionRow, Decision } from '@/lib/health/suggestions'
 import type { AiCosts, CostLine } from '@/lib/health/ai-costs'
 
+/** "5 hours" / "2.4 days" (lib/learning/slips.ts spokenHours, kept here for the browser) */
+const hoursText = (h: number) => (h < 24 ? `${Math.max(1, Math.round(h))} h` : `${Math.round((h / 24) * 10) / 10} days`)
+
 type PanelData = HealthSummary & { review: HealthReview | null; suggestions: SuggestionRow[]; inProgress: SuggestionRow[] }
 type Decide = (s: SuggestionRow, d: Decision) => void
 
@@ -400,6 +403,27 @@ export function HealthPanel() {
                       </div>
                     </div>
                   ))}
+                </div>
+              )}
+
+              {(data.slips ?? []).some(sl => sl.done || sl.waiting) && (
+                <div className="hp-alerts">
+                  <div className="hp-group-name">Against the office&apos;s standards</div>
+                  {(data.slips ?? []).filter(sl => sl.done || sl.waiting).map(sl => {
+                    const slow = sl.avg_hours != null && sl.late > 0 && sl.avg_hours > sl.within_hours
+                    return (
+                      <div key={sl.step} className="hp-alert">
+                        <Dot light={sl.overdue.length ? 'red' : slow ? 'amber' : 'green'} />
+                        <div>
+                          <div>{sl.label} — standard {sl.target}</div>
+                          <div className="hp-alert-detail">
+                            {sl.done ? `${sl.done} done, average ${hoursText(sl.avg_hours ?? 0)}${sl.late ? `, ${sl.late} late` : ''}` : 'None done'}
+                            {sl.waiting ? ` · ${sl.waiting} waiting${sl.overdue.length ? `, ${sl.overdue.length} past it: ${sl.overdue.slice(0, 6).map(o => o.job_number).join(', ')}` : ''}` : ''}
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
               )}
 

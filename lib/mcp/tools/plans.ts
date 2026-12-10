@@ -9,6 +9,7 @@ import { briefingQuestions, mayTeach } from '@/lib/learning/sort'
 import { getPage } from '@/lib/manual/pages'
 import { permissionLevel } from '@/lib/permissions/resolve'
 import { OFFICE } from '@/lib/learning/lessons'
+import { formatStandards, loadSlips, officeStandards, slipLines } from '@/lib/learning/slips'
 
 // Job plans by voice (tech spec §26): the briefing — what needs the owner,
 // job by job, soonest to break first, each job's card a package of steps
@@ -40,11 +41,26 @@ async function howTheOfficeWorks(ctx: Parameters<McpTool['run']>[1]): Promise<st
       .order('support_count', { ascending: false }).order('updated_at', { ascending: false }).limit(40)
     const general = ((data as { applies_when: string; lesson: string }[] | null) ?? [])
       .filter(l => /\b(any|all|every|always|everyone|anyone|never)\b/i.test(l.applies_when)).slice(0, 8)
+    const set = (await officeStandards(db(ctx), ctx.tenantId).catch(() => [])).filter(x => x.source === 'owner')
     const parts = [
       standards ? standards.body.slice(0, 2500) : '',
+      set.length ? formatStandards(set) : '',
       general.length ? `The owner's standing rules:\n${general.map(l => `- ${l.lesson}`).join('\n')}` : '',
     ].filter(Boolean)
     return parts.length ? `\n\nHOW THE OFFICE WORKS (IRC's office manual — follow it over your own memory; don't read this out):\n${parts.join('\n\n')}` : ''
+  } catch {
+    return ''
+  }
+}
+
+/** Steps waiting past the office's standard, when there are any (§24.11) — for someone who sees the health check */
+async function slipping(ctx: Parameters<McpTool['run']>[1]): Promise<string> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    if ((await permissionLevel(ctx.tenantId, ctx.userId, 'health.view', ctx.supabase as any)) !== 'allowed') return ''
+    const now = new Date()
+    const lines = slipLines(await loadSlips(db(ctx), ctx.tenantId, { fromIso: new Date(now.getTime() - 30 * 86_400_000).toISOString(), toIso: now.toISOString() }, now), { waitingOnly: true })
+    return lines.length ? `\n\nSlipping — waiting past the office's standards (say this briefly, once, after the cards; it's not a card):\n${lines.map(l => `- ${l}`).join('\n')}` : ''
   } catch {
     return ''
   }
@@ -101,12 +117,12 @@ export const getBriefing: McpTool = {
       const { data: behind } = await db(ctx).from('job_plan_signals').select('job_id').eq('tenant_id', ctx.tenantId).eq('job_id', first).maybeSingle()
       if (behind && (await planNow(db(ctx), ctx.tenantId, first))) briefing = await buildBriefing(db(ctx), ctx.tenantId, { limit })
     }
-    const [asks, office] = await Promise.all([questionsText(ctx), howTheOfficeWorks(ctx)])
+    const [asks, office, slips] = await Promise.all([questionsText(ctx), howTheOfficeWorks(ctx), slipping(ctx)])
     const data = { ...briefing, ...(asks.questions.length ? { learning_questions: asks.questions } : {}) }
-    if (!briefing.groups.length) return { text: `Nothing needs you right now.${asks.text}${office}`, data }
+    if (!briefing.groups.length) return { text: `Nothing needs you right now.${slips}${asks.text}${office}`, data }
     const more = briefing.more_groups ? `\n…and ${briefing.more_groups} more after these.` : ''
     return {
-      text: `${briefing.cards} card${briefing.cards === 1 ? '' : 's'} on the list. Soonest to break first:\n${briefing.groups.map(groupText).join('\n')}${more}${asks.text}${office}`,
+      text: `${briefing.cards} card${briefing.cards === 1 ? '' : 's'} on the list. Soonest to break first:\n${briefing.groups.map(groupText).join('\n')}${more}${slips}${asks.text}${office}`,
       data,
     }
   },

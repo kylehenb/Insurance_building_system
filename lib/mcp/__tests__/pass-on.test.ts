@@ -130,6 +130,14 @@ describe('get_briefing', () => {
     expect(out.data).toMatchObject({ learning_questions: [{ id: 'q1' }] })
   })
 
+  it('says what is waiting past the office\'s standards, after the cards', async () => {
+    tables.jobs = [{ id: 'j1', tenant_id: 't1', job_number: 'IRC1068', insurer: 'Suncorp', phase: 'awaiting_signature' }]
+    tables.activity_log = [{ tenant_id: 't1', outcome: 'done', job_id: 'j1', event: 'approve_quote', created_at: new Date(Date.now() - 50 * 3_600_000).toISOString() }]
+    const out = await getBriefing.run({}, ctx())
+    expect(out.text).toContain('Slipping — waiting past the office\'s standards')
+    expect(out.text).toContain('Quote approved → sent for signature: target same day. 1 waiting past it now: IRC1068 (2.1 days).')
+  })
+
   it('leaves the manual and questions out for someone who may not see them', async () => {
     level = 'blocked'
     await savePage(db(), 't1', { path: 'standards', title: 'Standards', body: 'Same day.', updatedBy: 'seed', reason: 'First draft' })

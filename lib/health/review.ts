@@ -6,6 +6,7 @@ import { loadSummary, type MetricValue } from './daily'
 import { addDays, dayStartIso, fixedLabel, perthDay, periodFor, type Period, type PeriodKind } from './periods'
 import { permissionAction } from '@/lib/permissions/catalogue'
 import { IRC_JOBS } from './metrics'
+import { spokenHours, type Slip } from '@/lib/learning/slips'
 import { repeatedSequences, type ActivityStep } from './patterns'
 import { followUpFacts, saveSuggestions, suggestionContext } from './suggestions'
 
@@ -82,7 +83,7 @@ async function rows(q: PromiseLike<{ data: unknown }>): Promise<Row[]> {
 }
 
 /** Everything the review may say, as numbered facts. */
-export async function gatherFacts(db: SupabaseClient, tenantId: string, period: Period, metrics: MetricValue[], now: Date = new Date()): Promise<Fact[]> {
+export async function gatherFacts(db: SupabaseClient, tenantId: string, period: Period, metrics: MetricValue[], now: Date = new Date(), slips: Slip[] = []): Promise<Fact[]> {
   const facts: Fact[] = []
   const add = (text: string) => { facts.push({ id: `F${facts.length + 1}`, text }) }
   const fromIso = dayStartIso(period.from)
@@ -235,6 +236,14 @@ export async function gatherFacts(db: SupabaseClient, tenantId: string, period: 
     }
   }
 
+  // Each job step against the office's standard (§24.11): slips, not a new normal
+  for (const sl of slips) {
+    if (!sl.done && !sl.waiting) continue
+    const parts = [`${sl.label} (standard: ${sl.target})`]
+    if (sl.done) parts.push(`${sl.done} done in the period, average ${spokenHours(sl.avg_hours ?? 0)}, ${sl.late} later than the standard or the insurer's deadline`)
+    if (sl.waiting) parts.push(`${sl.waiting} waiting at the end of it${sl.overdue.length ? `, ${sl.overdue.length} already past the standard (${sl.overdue.slice(0, 5).map(o => o.job_number).join(', ')})` : ''}`)
+    add(`${parts.join(': ')}.`)
+  }
   return facts
 }
 
@@ -325,7 +334,7 @@ export async function writeReview(db: SupabaseClient, tenantId: string, kind: Pe
 
   let facts: Fact[] = []
   try {
-    facts = await gatherFacts(db, tenantId, period, summary.metrics, now)
+    facts = await gatherFacts(db, tenantId, period, summary.metrics, now, summary.slips ?? [])
     const earlier = await suggestionContext(db, tenantId)
     const client = opts.client ?? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
     const fallback = HEALTH_REVIEW_MODEL.startsWith('claude-haiku') ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }

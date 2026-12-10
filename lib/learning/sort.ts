@@ -7,6 +7,7 @@ import { DEBRIEF_MODEL, MAX_POINTS, MAX_SAID, saveTakeaways, TAKEAWAYS, type Cur
 import { recordLearning } from './events'
 import { OFFICE } from './lessons'
 import { permissionLevel } from '@/lib/permissions/resolve'
+import { setStandard, SLIP_STEPS } from './slips'
 
 // Sorting what the owner says (tech spec §24.9; plan Phase 2). IRC never
 // hears the conversation in the Claude app, so Claude passes on what matters
@@ -42,6 +43,8 @@ export type SortResult = {
   later_question: { question_id: string; question: string } | null
   /** Manual pages it touches */
   pages: string[]
+  /** Steps whose standard (how fast) the owner set (§24.11) */
+  standards?: string[]
 }
 
 const NOTHING: SortResult = { decision: 'nothing', stakes: 'low', saved: [], dropped: [], noted: null, ask_now: null, later_question: null, pages: [] }
@@ -64,6 +67,18 @@ const SORT_TOOL: Anthropic.Beta.BetaTool = {
       pages: { type: 'array', items: { type: 'string' }, description: 'The manual page paths it touches (from MANUAL PAGES).' },
       contradicts: { type: 'string', description: 'If it goes against the manual or a current lesson: what the office said or did before, in a few words. Empty otherwise.' },
       question: { type: 'string', description: 'Only if getting it wrong would matter: one short, plain question to the owner ("Last month you said X — has that changed?", "Just this job, or every Allianz job?", "That changes quotes, work orders and invoicing — is that right?"). Empty when you can decide.' },
+      standards: {
+        type: 'array',
+        description: 'Only when the owner says how fast one of these steps should happen ("signature requests go the same day", "invoice within two days of finishing"): the step and the hours. Never from how long things have taken.',
+        items: {
+          type: 'object',
+          properties: {
+            step: { type: 'string', enum: SLIP_STEPS.map(x => x.key), description: SLIP_STEPS.map(x => `${x.key}: ${x.label}`).join('; ') },
+            within_hours: { type: 'number', description: 'Same day / as soon as possible: 24. Within two days: 48. Within an hour: 1.' },
+          },
+          required: ['step', 'within_hours'],
+        },
+      },
       noted: { type: 'string', description: 'When something is kept: one short line Claude can say, starting "Noted:" ("Noted: Allianz make safes — copy the assessor in."). Empty otherwise.' },
     },
     required: ['decision', 'stakes', 'points', 'certain'],
@@ -203,6 +218,14 @@ export async function sortSaid(db: SupabaseClient, params: {
       if (l?.provisional) await db.from('learning_lessons').update({ provisional: false, updated_at: now }).eq('tenant_id', params.tenantId).eq('id', l.id)
     }
 
+    // How fast a step should happen, in the owner's words: the office's standard (§24.11)
+    const standardsSet: string[] = []
+    if (stakes !== 'high' || !str(out.question) || question) {
+      for (const st of Array.isArray(out.standards) ? out.standards as Record<string, unknown>[] : []) {
+        if (await setStandard(db, params.tenantId, str(st.step), Number(st.within_hours), said, params.userId).catch(() => false)) standardsSet.push(str(st.step))
+      }
+    }
+
     // An answer closes its question
     if (question) {
       await db.from('learning_questions').update({ status: 'answered', answer: said, answered_at: now }).eq('tenant_id', params.tenantId).eq('id', question.id)
@@ -214,7 +237,7 @@ export async function sortSaid(db: SupabaseClient, params: {
       const { data } = await db.from('learning_questions').insert({
         tenant_id: params.tenantId, user_id: params.userId, question: asked, said, about, during, stakes, ask: 'now', status: 'open', pending: points, asked_at: now,
       }).select('id').single()
-      if (data) return { decision, stakes, saved: [], dropped, noted: null, ask_now: { question_id: (data as { id: string }).id, question: asked }, later_question: null, pages: pagePaths }
+      if (data) return { decision, stakes, saved: [], dropped, noted: null, ask_now: { question_id: (data as { id: string }).id, question: asked }, later_question: null, pages: pagePaths, standards: standardsSet }
     }
 
     // Decide: what was said as a rule is kept as one; what IRC inferred works at once but is provisional
@@ -228,10 +251,10 @@ export async function sortSaid(db: SupabaseClient, params: {
       }).select('id').single()
       if (data) laterQuestion = { question_id: (data as { id: string }).id, question: asked }
     }
-    const noted = saved.length || dropped.length
-      ? (str(out.noted) || `Noted: ${saved.map(s => s.lesson).join(' ') || 'dropped what that was about.'}`).slice(0, 300)
+    const noted = saved.length || dropped.length || standardsSet.length
+      ? (str(out.noted) || `Noted: ${[...saved.map(s => s.lesson), ...standardsSet.map(k => `${SLIP_STEPS.find(x => x.key === k)!.label} — the office's standard now.`)].join(' ') || 'dropped what that was about.'}`).slice(0, 300)
       : null
-    return { decision, stakes, saved, dropped, noted, ask_now: null, later_question: laterQuestion, pages: pagePaths }
+    return { decision, stakes, saved, dropped, noted, ask_now: null, later_question: laterQuestion, pages: pagePaths, standards: standardsSet }
   } catch (err) {
     await logError('learning-sort', err, { tenantId: params.tenantId, detail: { source: params.source } })
     return NOTHING
