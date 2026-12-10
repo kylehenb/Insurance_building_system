@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { DECISION_OUTCOMES } from './events'
 
 // Auto-confirm (tech spec §24.7): a kind of proposal (an action card's
 // category) can be set to run without a person confirming it. It's off
@@ -28,10 +29,10 @@ const COLUMNS = 'tenant_id, feature, kind, enabled, changed_by, changed_at, sugg
 /** A suggestion is waiting when it was made after the last "Not now" */
 const waiting = (r: Row | undefined) => !!r && !r.enabled && !!r.suggested_at && (!r.dismissed_at || r.dismissed_at < r.suggested_at)
 
-/** How the last 20 decisions on this kind went (instructions aren't decisions) */
+/** How the last 20 decisions on this kind went (instructions, observed actions and misses aren't decisions) */
 export async function readiness(db: SupabaseClient, tenantId: string, feature: string, kind: string): Promise<Readiness> {
   const { data } = await db.from('learning_events').select('outcome')
-    .eq('tenant_id', tenantId).eq('feature', feature).eq('kind', kind).neq('outcome', 'instructed')
+    .eq('tenant_id', tenantId).eq('feature', feature).eq('kind', kind).in('outcome', DECISION_OUTCOMES)
     .order('created_at', { ascending: false }).limit(AUTO_CONFIRM.last)
   const rows = (data ?? []) as { outcome: string }[]
   const accepted = rows.filter(r => r.outcome === 'accepted').length

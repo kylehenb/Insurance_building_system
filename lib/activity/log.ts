@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { permissionAction, type PermissionKey } from '@/lib/permissions/catalogue'
 import { loadUserPermissions } from '@/lib/permissions/resolve'
 import { OPERATIONS, type OperationKey, type OperationPayload } from '@/lib/approvals/operations'
+import { later } from '@/lib/background'
 
 // The who-did-what log (Settings → Activity). Every action that has a
 // permission — sends, lodging, stage and excess changes, voice tool calls —
@@ -112,6 +113,14 @@ export async function recordActivity(entry: ActivityEntry): Promise<void> {
       ;({ error } = await service.from('activity_log').insert(row))
     }
     if (error) throw error
+    // Something the office did on a job by hand or by voice: learned from, and the job's cards compare themselves with it (§24.10)
+    if (entry.event && entry.jobId && entry.userId && (entry.via === 'app' || entry.via === 'voice') && entry.trigger?.kind !== 'card' && (entry.outcome ?? 'done') === 'done') {
+      const at = new Date()
+      later('learning-observe', async () => (await import('@/lib/learning/observed')).observeAction(service as unknown as SupabaseClient, {
+        tenantId: entry.tenantId, userId: entry.userId ?? null, jobId: entry.jobId ?? null, event: entry.event ?? null, via: entry.via,
+        outcome: entry.outcome ?? 'done', summary: entry.summary, facts: entry.facts ?? null, trigger: entry.trigger ?? null, at,
+      }), { tenantId: entry.tenantId })
+    }
   } catch (err) {
     console.error(`[activity] couldn't record ${entry.action}:`, err)
   }

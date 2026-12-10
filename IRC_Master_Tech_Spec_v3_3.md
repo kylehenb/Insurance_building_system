@@ -4621,7 +4621,22 @@ IRC never hears the conversation in the Claude app, so Claude passes on what mat
   - An answer comes back through `pass_on` with its `question_id` and settles it.
 - Claude says a one-line **"Noted: …"** when something was kept, and nothing otherwise.
 
-### 24.10 Next
+### 24.10 Learning from everything the office does (`lib/learning/observed.ts`, `lib/learning/patterns.ts`, migration `20261212_observed_actions.sql`)
+
+Not just action cards: what the office does by hand in the app or by voice is learned from too. Plan: `docs/self-improving-office-plan.md` Phase 3.
+
+- **Observed actions.** `recordActivity` hands every workflow action on a job (`OBSERVED_EVENTS`, done by a person in the app or by voice, not a card's step) to `observeAction` after the reply. It's kept as a learning event (feature `office_action`, outcome `observed`, kind = the event) with its situation: stage, insurer, who it went to, how it was done, and `owner_said`. No AI. Midcity's jobs are left out.
+- **The job's open cards compare themselves with it straight away** (before the job's card is rewritten), counting only cards made before the action:
+  - **The same step** (same tool, same person when both say who): the step is marked done and counted as right (`action_step`, accepted), which goes toward auto-confirm by step type.
+  - **Done another way** (another send to the same person): the step is set aside. Nothing counts against the card.
+  - **Nothing left to do:** the card is closed ("Done by the office outside the card", recorded as confirmed; or "Done another way", not recorded).
+  - **Missed:** the job's card didn't have it and it's something a card should suggest (`MISSABLE_EVENTS`). This is recorded on `action_card` with outcome `missed` and reviewed nightly. Misses, like observed actions, aren't decisions: auto-confirm and accuracy don't count them (`DECISION_OUTCOMES`).
+- **What normally happens next** (`officePatterns`): plain code counts, job by job over 90 days, which workflow step followed which (by card, by hand or by voice; phase moves included). These are counts, never timings.
+  - The nightly review of action cards reads them as context.
+  - The office manual merges them into the stage pages ("7 of 7 times"). An update runs when a pattern appears or goes, even with no new lessons (`patterns_key` on the manual's mark).
+- **What the AI has learned** shows how many things the office did itself, and how many a card missed.
+
+### 24.11 Next
 
 - **More features:** order parsing (§24.4), then reports, quotes and scope, each recording their edits. They can use the same auto-confirm once they have kinds and a "confirm".
 
@@ -5001,6 +5016,7 @@ A staff handbook IRC writes and keeps up to date itself, from what the office do
 *Spec version: 3.3 — May 3, 2026*
 *Built for: Windsurf / Cursor AI-assisted development*
 *Owner: Kyle Bindon — Insurance Repair Co, Perth WA*
+*Changes (Dec 2026): Added §24.10 (learning from everything the office does): observed actions, cards comparing themselves with what was done by hand or voice (done, done another way, missed), and counted patterns read by the nightly review and the office manual.*
 *Changes (Dec 2026): Added §24.9 (sorting what the owner says): `pass_on`, `owner_said` on changing tools, the chat learning from what's typed, provisional lessons, `learning_questions` asked in the briefing; `update_manual`; the briefing brings the manual's standards.*
 *Changes (Dec 2026): Added Section 27 (Office manual): `manual_pages` and versions, the first draft and nightly update, cards, job plans and `get_office_memory` reading it, the `read_manual` voice tool, Settings → Office manual and the `manual.view` permission. Activity log entries get structured fields (`event`, `facts`, trigger).*
 *Changes (Nov 2026): Action cards no longer propose job notes or filing (the card AI files a conversation itself, or as admin); quote decisions are never chased by IRC (waiting on, the job review, card reminders); the lapse warning was dropped. Added §23.16, the job ledger: system events (`recordSystemEvent`, `activity_log.via 'system'`) and the job's activity merged into its Comms feed, `get_job_history`, and "What happened lately" in `get_job_summary`.*

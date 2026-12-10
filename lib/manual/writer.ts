@@ -7,6 +7,7 @@ import { PLAN_SYSTEM_PROMPT } from '@/lib/plans/planner'
 import { REVIEW_MODEL } from '@/lib/learning/review'
 import { INSURER_PREFIX, isManualPath, listPages, OFFICE_PAGES, PEOPLE_PREFIX, savePage, STAGE_PAGES, type ManualPage } from './pages'
 import { MANUAL_FEATURES, MANUAL_MARK, manualMark } from './read'
+import { formatPatterns, officePatterns, patternsKey, type Pattern } from '@/lib/learning/patterns'
 
 // The manual's writer (tech spec §27). Nobody writes the manual by hand:
 //   - the first draft (seed) is written once from the last 3 months — what
@@ -84,7 +85,7 @@ const SEED_PARTS: ((path: string) => boolean)[] = [
   path => path.startsWith(INSURER_PREFIX) || path.startsWith(PEOPLE_PREFIX),
 ]
 
-const UPDATE_TASK = `The manual exists (CURRENT PAGES). Lessons have changed since it was last written (NEW OR CHANGED LESSONS, and RETIRED LESSONS that no longer hold). Merge them in: return only the pages that need to change, each in full as it should now read. Merge rather than append — reword a step, add an exception, take out what a retired lesson said. Add a person or insurer page only when a lesson is about them. When nothing in the manual needs to change, return an empty list.`
+const UPDATE_TASK = `The manual exists (CURRENT PAGES). Lessons have changed since it was last written (NEW OR CHANGED LESSONS, and RETIRED LESSONS that no longer hold), or what the office normally does next has (WHAT THE OFFICE NORMALLY DOES NEXT: counts of what followed what on jobs). Merge them in — a stage page's "what normally happens next" can say how often ("7 of 7 times") where a count shows it plainly; never take a timing from the counts: return only the pages that need to change, each in full as it should now read. Merge rather than append — reword a step, add an exception, take out what a retired lesson said. Add a person or insurer page only when a lesson is about them. When nothing in the manual needs to change, return an empty list.`
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
 const day = (iso: string) => iso.slice(0, 10)
@@ -193,6 +194,13 @@ async function callWriter(client: Pick<Anthropic, 'beta'>, tenantId: string, tas
   return { pages: parsePages(text), model: response.model, usage: response.usage }
 }
 
+/** The patterns the manual was last written with */
+async function lastPatternsKey(db: SupabaseClient, tenantId: string): Promise<string | null> {
+  const { data } = await db.from('learning_reviews').select('summary').eq('tenant_id', tenantId).eq('feature', MANUAL_MARK).maybeSingle()
+  const k = (data as { summary: { patterns_key?: unknown } | null } | null)?.summary?.patterns_key
+  return typeof k === 'string' ? k : null
+}
+
 async function setMark(db: SupabaseClient, tenantId: string, reviewedTo: string, stamp: string, model: string, usage: unknown, summary: Record<string, unknown>) {
   const row = { reviewed_to: reviewedTo, ran_at: stamp, model, usage, summary }
   const { data } = await db.from('learning_reviews').select('feature').eq('tenant_id', tenantId).eq('feature', MANUAL_MARK).maybeSingle()
@@ -224,7 +232,16 @@ export async function writeManual(db: SupabaseClient, opts: { tenantId: string; 
   const lessons = (lessonData ?? []) as LessonRow[]
   const newest = lessons.reduce((m, l) => (l.updated_at > m ? l.updated_at : m), mark ?? '')
 
-  if (!seed && !lessons.length) return { tenantId, mode: 'skipped', changed: [], reason: 'Nothing new to merge' }
+  // What the office normally does next: merged when a pattern appears or goes
+  const patterns: Pattern[] = await officePatterns(db, tenantId, now).catch(err => {
+    logError('manual-write', err, { tenantId, detail: { step: 'patterns' } })
+    return []
+  })
+  const key = patternsKey(patterns)
+  const lastKey = seed ? null : await lastPatternsKey(db, tenantId)
+  const patternsChanged = !!key && key !== lastKey
+
+  if (!seed && !lessons.length && !patternsChanged) return { tenantId, mode: 'skipped', changed: [], reason: 'Nothing new to merge' }
 
   const client = opts.client ?? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
   let out: { pages: Written[]; model: string; usage: unknown }
@@ -232,7 +249,8 @@ export async function writeManual(db: SupabaseClient, opts: { tenantId: string; 
     const evidence = [
       `LESSONS AND OFFICE MEMORY (what the office's decisions and words add up to)\n${lessons.map(lessonLine).join('\n') || '(none yet)'}`,
       await seedEvidence(db, tenantId, now),
-    ].join('\n\n')
+      formatPatterns(patterns),
+    ].filter(Boolean).join('\n\n')
     const parts = await Promise.all(SEED_TASKS.map(task => callWriter(client, tenantId, task, evidence)))
     out = {
       pages: parts.flatMap((part, i) => part.pages.filter(p => SEED_PARTS[i](p.path))),
@@ -247,7 +265,8 @@ export async function writeManual(db: SupabaseClient, opts: { tenantId: string; 
       `CURRENT PAGES\n${pages.map((p: ManualPage) => `### ${p.path} — "${p.title}"${p.keys?.length ? ` keys: ${JSON.stringify(p.keys)}` : ''}\n${p.body}`).join('\n\n')}`,
       `NEW OR CHANGED LESSONS\n${active.map(lessonLine).join('\n') || '(none)'}`,
       `RETIRED LESSONS (take out what they said)\n${retired.map(lessonLine).join('\n') || '(none)'}`,
-    ].join('\n\n')
+      patternsChanged ? formatPatterns(patterns) : '',
+    ].filter(Boolean).join('\n\n')
     out = await callWriter(client, tenantId, UPDATE_TASK, evidence)
   }
 
@@ -263,7 +282,7 @@ export async function writeManual(db: SupabaseClient, opts: { tenantId: string; 
       logError('manual-write', err, { tenantId, detail: { path: p.path } })
     }
   }
-  await setMark(db, tenantId, newest || stamp, stamp, out.model, out.usage, { mode: seed ? 'seed' : 'update', lessons: lessons.length, changed })
+  await setMark(db, tenantId, newest || stamp, stamp, out.model, out.usage, { mode: seed ? 'seed' : 'update', lessons: lessons.length, changed, patterns_key: key })
   return { tenantId, mode: seed ? 'seed' : 'update', changed }
 }
 

@@ -189,7 +189,7 @@ export const SKIP_REASONS: Record<SkipReason, string> = {
 }
 export const isSkipReason = (v: unknown): v is SkipReason => typeof v === 'string' && v in SKIP_REASONS
 
-export async function recordCardDecision(db: SupabaseClient, card: ActionCard, userId: string | null, ended: 'confirmed' | 'skipped', reason?: SkipReason): Promise<void> {
+export async function recordCardDecision(db: SupabaseClient, card: ActionCard, userId: string | null, ended: 'confirmed' | 'skipped', reason?: SkipReason, opts: { steps?: boolean } = {}): Promise<void> {
   if (!card.ai_steps) return
   const { changes, outcome } = compareCard(card.ai_steps, card.steps, ended)
   const situation = card.situation ?? {}
@@ -209,7 +209,8 @@ export async function recordCardDecision(db: SupabaseClient, card: ActionCard, u
     ...(reason ? { instruction: SKIP_REASONS[reason] } : {}),
   })
   // "Done another way" says nothing about the steps: their record (and any auto-confirm streak) stays as it was
-  if (reason !== 'done_elsewhere') await recordStepDecisions(db, card, userId, ended)
+  // steps: false — each step's record was kept as it was done (done by hand, lib/learning/observed.ts)
+  if (reason !== 'done_elsewhere' && opts.steps !== false) await recordStepDecisions(db, card, userId, ended)
 }
 
 /** Each step's own record, for auto-confirm by step type (§24.7): statistics only, not reviewed for lessons */

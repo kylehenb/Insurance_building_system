@@ -1,12 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { LearningOutcome } from './events'
+import { DECISION_OUTCOMES, type LearningOutcome } from './events'
 
 // How often the AI gets it right (tech spec §24.6): of the proposals the
 // office decided on, the share confirmed as proposed — per feature, per kind
 // (an action card's category), this period against the one before. Sending a
 // proposal back with instructions isn't a decision: what's then done is.
 
-export type Tally = { decided: number; accepted: number; edited: number; skipped: number; instructed: number }
+export type Tally = { decided: number; accepted: number; edited: number; skipped: number; instructed: number; observed: number; missed: number }
 export type FeatureStats = {
   feature: string
   /** The last `days` days */
@@ -17,11 +17,12 @@ export type FeatureStats = {
   byKind: (Tally & { kind: string | null })[]
 }
 
-const empty = (): Tally => ({ decided: 0, accepted: 0, edited: 0, skipped: 0, instructed: 0 })
+const empty = (): Tally => ({ decided: 0, accepted: 0, edited: 0, skipped: 0, instructed: 0, observed: 0, missed: 0 })
 
 function add(t: Tally, outcome: LearningOutcome) {
+  if (!(outcome in t)) return
   t[outcome]++
-  if (outcome !== 'instructed') t.decided++
+  if (DECISION_OUTCOMES.includes(outcome)) t.decided++
 }
 
 /** Untouched share of decided proposals, as a whole percentage; null with nothing decided */

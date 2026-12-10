@@ -28,8 +28,8 @@ describe('learningStats', () => {
       event('accepted', '2026-07-01T00:00:00Z'),
     ]
     const [s] = await learningStats(db as never, 't1', { days: 30, now: NOW })
-    expect(s.current).toEqual({ decided: 4, accepted: 2, edited: 1, skipped: 1, instructed: 1 })
-    expect(s.previous).toEqual({ decided: 1, accepted: 0, edited: 1, skipped: 0, instructed: 0 })
+    expect(s.current).toEqual({ decided: 4, accepted: 2, edited: 1, skipped: 1, instructed: 1, observed: 0, missed: 0 })
+    expect(s.previous).toEqual({ decided: 1, accepted: 0, edited: 1, skipped: 0, instructed: 0, observed: 0, missed: 0 })
     expect(s.byKind.map(k => [k.kind, k.decided, k.accepted])).toEqual([['other', 3, 1], ['invoice', 1, 1]])
     expect(accuracy(s.current)).toBe(50)
     expect(accuracy(s.previous)).toBe(0)

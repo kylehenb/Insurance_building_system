@@ -220,6 +220,12 @@ Claude's own memory stays on: it has useful things in it and is the easiest plac
 
 ## Phase 3: learn from everything, not just action cards
 
+**Built (Dec 2026).** Where it differs from the design below:
+1. **Observed actions are recorded as they happen** (after the reply), not nightly. That way the job's card can compare itself with the action before the planner rewrites the card.
+2. **"Done another way"** means another send to the same person (for example a reply instead of the card's email). It sets the step aside and records nothing against the card.
+3. **Misses** go on `action_card` with a new outcome, `missed`. The review learns from them, but auto-confirm and accuracy don't count them. Notes, edits and other housekeeping are never misses.
+4. **The patterns** come straight from the who-did-what log (card steps included, phase moves too) and are counts only. The manual is rewritten when a pattern appears or goes.
+
 Today, learning events are only recorded when someone decides on an AI proposal. Work done by voice outside a card, or by hand in the app, is logged but not learned from.
 
 1. **Observed actions.** A new learning feature `office_action` records each meaningful thing the office does (from Phase 0's milestones and the voice and app sends):
@@ -267,7 +273,7 @@ Today, learning events are only recorded when someone decides on an AI proposal.
    - reworded connector and chat instructions;
    - `learning_questions` and the briefing;
    - the asking rules.
-4. **Phase 3:**
+4. **Phase 3 (built):**
    - observed actions;
    - the card's self-compare;
    - the review reading both.

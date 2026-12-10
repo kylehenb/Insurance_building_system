@@ -19,7 +19,7 @@ interface LearningData {
   canChange: boolean
 }
 
-const FEATURE: Record<string, string> = { action_card: 'Action cards', order_parse: 'Reading insurer orders', report: 'Report writing', photo_labels: 'Photo labels', waiting_on: 'Waiting on (when to chase)', health_suggestion: 'Health check suggestions' }
+const FEATURE: Record<string, string> = { action_card: 'Action cards', order_parse: 'Reading insurer orders', report: 'Report writing', photo_labels: 'Photo labels', waiting_on: 'Waiting on (when to chase)', health_suggestion: 'Health check suggestions', office_action: 'What the office did itself', office: 'Things the owner said' }
 const KIND: Record<string, string> = {
   invoice: 'Invoices to pay', attend_submit: 'Attend and Submit', other: 'Everything else',
   bar: 'BAR', make_safe: 'Make safe', roof: 'Roof', specialist: 'Specialist', ldr: 'Leak detection',
@@ -42,7 +42,11 @@ function Accuracy({ s, days }: { s: FeatureStats; days: number }) {
         <div className="text-xs text-subtle">last {days} days</div>
       </div>
       {s.current.decided === 0 ? (
-        <p className="text-sm text-subtle mt-2">Nothing decided in this period yet.</p>
+        <p className="text-sm text-subtle mt-2">
+          {s.current.observed
+            ? `${s.current.observed} thing${s.current.observed === 1 ? '' : 's'} done by hand or by voice — learned from, and checked against the job's card.`
+            : 'Nothing decided in this period yet.'}
+        </p>
       ) : (
         <>
           <div className="flex items-baseline gap-3 mt-2">
@@ -57,6 +61,7 @@ function Accuracy({ s, days }: { s: FeatureStats; days: number }) {
           <p className="text-xs text-subtle mt-1">
             {s.current.decided} decided: {s.current.accepted} as proposed, {s.current.edited} changed, {s.current.skipped} skipped
             {s.current.instructed ? ` · sent back with instructions ${s.current.instructed} time${s.current.instructed === 1 ? '' : 's'}` : ''}
+            {s.current.missed ? ` · ${s.current.missed} thing${s.current.missed === 1 ? '' : 's'} the office did that the card hadn't suggested` : ''}
           </p>
           {s.byKind.length > 1 && (
             <div className="mt-3 space-y-1.5">

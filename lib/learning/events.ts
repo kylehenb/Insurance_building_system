@@ -11,7 +11,10 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 /** A feature's situation: flat facts it chooses (sender, insurer, job stage…); null when not known */
 export type Situation = Record<string, string | null>
 
-export type LearningOutcome = 'accepted' | 'edited' | 'skipped' | 'instructed'
+export type LearningOutcome = 'accepted' | 'edited' | 'skipped' | 'instructed' | 'observed' | 'missed'
+
+/** Decisions on a proposal: what auto-confirm and accuracy count (an instruction, something the office did by itself, or what a card missed aren't) */
+export const DECISION_OUTCOMES: LearningOutcome[] = ['accepted', 'edited', 'skipped']
 
 export type LearningEvent = {
   id: string
@@ -137,6 +140,8 @@ const OUTCOME_WORDS: Record<LearningOutcome, string> = {
   edited: 'Changed before it was done',
   skipped: 'Skipped — nothing done',
   instructed: 'Sent back with instructions',
+  observed: 'Done by the office by itself (no proposal)',
+  missed: 'Done by the office — the card hadn\'t suggested it',
 }
 
 const day = (iso: string) => new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Perth', day: 'numeric', month: 'short' }).format(new Date(iso))

@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { formatPatterns, officePatterns } from './patterns'
 import { refreshAutoConfirmSuggestions } from './auto-confirm'
 import type { LearningEvent } from './events'
 import { trackAi } from '@/lib/health/ai-usage'
@@ -79,6 +80,8 @@ You get the current lessons (L1, L2…), the NEW cases since the last review (N1
 - refine: a lesson whose situation is too broad or too narrow, given the cases (e.g. it says "Allianz emails" but the office only copies the assessor in on Allianz make safes). Give the new applies_when and lesson text, and the cases that show it. When a contradiction is explained by a narrower situation, refine rather than leave it contradicted.
 - add: a new lesson, only for a pattern the cases show more than once (cite at least two cases, NEW or EARLIER), or for an instruction the office gave that is plainly general ("always…", "never…", "for X, do Y"), not a one-off. Scope applies_when as narrowly as the cases show — sender, insurer, kind of email, job stage — and broaden only when cases across those differences agree. Don't add what an existing lesson already says (support or refine it instead), and don't re-add a retired lesson unless new cases clearly show it again. A lesson a person turned off ("Turned off by …") stays off: don't add it back in any wording unless several new cases plainly show the office doing it.
 - retire: a lesson that is wrong or no longer followed.
+
+A case marked missed (action_card): the office did something on a job by hand or by voice that the job's card hadn't suggested. It isn't a decision on the card, but it is evidence of what the card should propose in that situation: two or more alike, or one with the owner's words saying why, make a lesson. WHAT THE OFFICE NORMALLY DOES NEXT, when shown, counts what followed what on jobs: use it as context for what the card should propose next, never for timing.
 
 Lessons marked TAUGHT are the office's own words, from what they said: support and contradict them as usual, refine one only when later cases or instructions show its situation is narrower or broader, and retire one only when the office has plainly gone against it more than once or said otherwise. Lessons marked office memory apply wherever IRC writes or acts, not just this feature: judge them by this feature's cases only where they apply. Don't add a lesson that repeats one already there.
 
@@ -180,7 +183,9 @@ export async function reviewFeature(
     `CURRENT LESSONS\n${lessons.length ? [...lessonRef].map(([r, l]) => lessonLine(r, l)).join('\n') : '(none yet)'}`,
     `NEW CASES (since the last review)\n${fresh.map((e, i) => caseLine(`N${i + 1}`, e)).join('\n')}`,
     `EARLIER CASES (for context)\n${earlier.length ? earlier.map((e, i) => caseLine(`E${i + 1}`, e)).join('\n') : '(none)'}`,
-  ].join('\n\n')
+    // The job's card learns what normally comes next from what the office did (§24.10)
+    feature === 'action_card' ? formatPatterns(await officePatterns(db, tenantId, now).catch(() => [])) : '',
+  ].filter(Boolean).join('\n\n')
 
   const client = opts.client ?? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
   // Server-side fallback when a safety check declines (not offered on Haiku)
@@ -295,6 +300,8 @@ export async function reviewFeature(
 
 /** Features recorded only to count (auto-confirm by step type, §24.7): never reviewed for lessons */
 const STATS_ONLY = new Set(['action_step'])
+/** Features kept only as a record of what the office did: counted into patterns (patterns.ts), never reviewed or auto-confirmed */
+const RECORD_ONLY = new Set(['office_action'])
 
 /** Days back the nightly run looks for companies and features with new decisions */
 const ACTIVE_DAYS = 14
@@ -314,6 +321,7 @@ export async function reviewAll(db: SupabaseClient, opts: { client?: Pick<Anthro
   }
   const out: (ReviewResult & { tenantId: string; error?: string; askAutoConfirm?: string[] })[] = []
   for (const p of pairs.values()) {
+    if (RECORD_ONLY.has(p.feature)) continue
     let result: ReviewResult & { tenantId: string; error?: string; askAutoConfirm?: string[] }
     try {
       // Step records are counts for auto-confirm only: no lessons, no model call
