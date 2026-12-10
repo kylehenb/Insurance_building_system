@@ -2,40 +2,30 @@ import type { Database } from '@/lib/supabase/database.types'
 
 type ScopeItemRow = Database['public']['Tables']['scope_items']['Row']
 
-// Shared between the dashboard work-orders editor (client) and the work-order
-// print page (server) so both agree on which work order a scope item belongs
-// to. See supabase/migrations/20260825_scope_item_work_order_assignment.sql.
+// Which work order a quote line belongs to — shared by the Work Orders tab
+// (client), the work order PDF / print page and the voice connector (server).
 //
-// A scope item belongs to a work order either because it was explicitly
-// claimed into it (assigned_work_order_id), or — the default — because its
-// trade string matches that work order's trade label. Explicit assignment
-// always wins, so a contractor covering another trade's item can have it
-// claimed into their WO without the item's original trade classification
-// (used for quoting/margin reporting) ever changing.
-//
-// `tradeLabel` should be the work order's resolved trade type label
-// (trade_name, falling back to the contractor's primary_trade / "Make Safe"
-// — see useWorkOrders.ts's tradeTypeLabel) — the same label used everywhere
-// else to match a work order to its trade's scope items.
-export function resolveOwnedScopeItems(
-  wo: { id: string; tradeLabel: string | null },
-  allScopeItems: ScopeItemRow[]
-): ScopeItemRow[] {
-  return allScopeItems.filter(si =>
-    si.assigned_work_order_id === wo.id ||
-    (si.assigned_work_order_id === null && !!wo.tradeLabel && si.trade === wo.tradeLabel)
-  )
+// Work orders belong to the job, not to a quote. A quote line belongs to a
+// work order only when it has been placed on it (scope_items.
+// assigned_work_order_id), so one work order can hold lines from several
+// approved quotes, and a later quote's lines never slip onto a work order
+// that has already been sent. Lines are placed by the rule in
+// lib/work-orders/placement.ts (approving a quote, Sync from quote) or by
+// hand on the tab. See supabase/migrations/20261210_work_orders_per_job.sql.
+
+export function resolveOwnedScopeItems(wo: { id: string }, allScopeItems: ScopeItemRow[]): ScopeItemRow[] {
+  return allScopeItems.filter(si => si.assigned_work_order_id === wo.id)
 }
 
-// An item is unallocated when no work order currently owns it — not
-// explicitly assigned, and no work order exists whose trade label matches
-// its trade.
-export function getUnallocatedScopeItems(
-  scopeItems: ScopeItemRow[],
-  workOrders: Array<{ quote_id: string | null; tradeTypeLabel: string }>
-): ScopeItemRow[] {
-  return scopeItems.filter(si => {
-    if (!si.trade || si.assigned_work_order_id) return false
-    return !workOrders.some(wo => wo.quote_id === si.quote_id && wo.tradeTypeLabel === si.trade)
-  })
+/** A line that should be on a work order: has a trade and wasn't declined by the insurer. */
+export function isWorkOrderLine(si: Pick<ScopeItemRow, 'trade' | 'approval_status'>): boolean {
+  return !!si.trade?.trim() && si.approval_status !== 'declined'
+}
+
+/**
+ * Lines of the given (approved) quotes' items that are on no work order yet.
+ * Pass only items from approved, active quote versions.
+ */
+export function getUnallocatedScopeItems(scopeItems: ScopeItemRow[]): ScopeItemRow[] {
+  return scopeItems.filter(si => isWorkOrderLine(si) && !si.assigned_work_order_id)
 }

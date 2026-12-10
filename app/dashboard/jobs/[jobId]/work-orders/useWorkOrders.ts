@@ -28,6 +28,7 @@ import {
   resolveOwnedScopeItems,
   woIsSent,
 } from './types'
+import { mergeFollowsWorkOrderId } from '@/lib/work-orders/placement'
 
 export interface WorkOrderMutations {
   placeWorkOrder:    (id: string, seqOrder: number) => Promise<void>
@@ -48,8 +49,11 @@ export interface WorkOrderMutations {
   softDeleteScopeItem: (workOrderId: string, scopeItemId: string) => Promise<void>
   createScopeItem:     (quoteId: string, tradeLabel: string, workOrderId: string, data: { item_description: string; room: string | null; qty: number; rate_labour: number; rate_materials: number; line_total: number }) => Promise<string | null>
   claimScopeItem:      (scopeItemId: string, workOrderId: string) => Promise<void>
+  /** Puts unallocated lines on an unsent work order */
+  placeScopeItems:     (scopeItemIds: string[], workOrderId: string) => Promise<void>
   deleteWorkOrder:     (id: string) => Promise<void>
-  addWorkOrderForTrade: (quoteId: string, tradeName: string) => Promise<void>
+  /** A new work order for a trade, taking the given unallocated lines (after the trade's last sent work order, if any) */
+  addWorkOrderForTrade: (tradeName: string, itemIds: string[]) => Promise<void>
   lockWorkOrder:       (id: string) => Promise<void>
 }
 
@@ -129,21 +133,29 @@ export function useWorkOrders(jobId: string, tenantId: string): WorkOrdersData {
       const woData = woApiResult.workOrders ?? []
       const visitsData = woApiResult.visits ?? []
 
-      // Scope items – only fetch if quotes exist
+      // Quote lines: every line of the job's approved quotes (some may be
+      // unallocated), plus lines placed on this job's work orders from any
+      // other quote version — a work order can hold lines from several quotes
       const quoteIds = (quotesData ?? []).map(q => q.id)
-      let scopeItems: ScopeItemRow[] = []
-      if (quoteIds.length > 0) {
-        const { data } = await supabase
-          .from('scope_items')
-          .select('*')
-          .in('quote_id', quoteIds)
-          .eq('tenant_id', tenantId)
-        scopeItems = data ?? []
-      }
+      const woIds = (woData ?? []).map((wo: WorkOrderRow) => wo.id)
+      const [approvedRes, placedRes] = await Promise.all([
+        quoteIds.length > 0
+          ? supabase.from('scope_items').select('*').in('quote_id', quoteIds).eq('tenant_id', tenantId)
+          : Promise.resolve({ data: [] as ScopeItemRow[] }),
+        woIds.length > 0
+          ? supabase.from('scope_items').select('*').in('assigned_work_order_id', woIds).eq('tenant_id', tenantId)
+          : Promise.resolve({ data: [] as ScopeItemRow[] }),
+      ])
+      const approvedQuoteItems = approvedRes.data ?? []
+      const placedItems = new Map((placedRes.data ?? []).map(si => [si.id, si]))
+      for (const si of approvedQuoteItems) placedItems.delete(si.id)
+      const allItems = [...approvedQuoteItems, ...placedItems.values()]
+        .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
 
       if (fetchId !== fetchCount.current) return
 
-      setScopeItems(scopeItems)
+      // The approved quotes' lines: the tab's unallocated list reads these
+      setScopeItems(approvedQuoteItems)
 
       // Build lookup maps
       const visitsMap = new Map<string, WorkOrderVisitRow[]>()
@@ -162,12 +174,6 @@ export function useWorkOrders(jobId: string, tenantId: string): WorkOrdersData {
         if (inv.work_order_id) woInvoiceMap.set(inv.work_order_id, inv)
       }
 
-      const scopeByQuote = new Map<string, ScopeItemRow[]>()
-      for (const si of scopeItems) {
-        const arr = scopeByQuote.get(si.quote_id) ?? []
-        arr.push(si)
-        scopeByQuote.set(si.quote_id, arr)
-      }
 
       // Compose WorkOrderWithDetails
       const composed: WorkOrderWithDetails[] = (woData ?? []).map(wo => {
@@ -183,13 +189,8 @@ export function useWorkOrders(jobId: string, tenantId: string): WorkOrdersData {
           if (wo.work_type === 'make_safe') tradeTypeLabel = 'Make Safe'
         }
 
-        // Scope items owned by this work order: explicitly assigned to it, or —
-        // for anything not explicitly assigned — matching its trade label.
-        let woScopeItems: ScopeItemRow[] = []
-        if (wo.quote_id) {
-          const allForQuote = scopeByQuote.get(wo.quote_id) ?? []
-          woScopeItems = resolveOwnedScopeItems({ id: wo.id, tradeLabel: tradeTypeLabel || null }, allForQuote)
-        }
+        // Quote lines placed on this work order, from any of the job's quotes
+        const woScopeItems = resolveOwnedScopeItems(wo, allItems)
 
         // quotedAllowance = original quote prices, never modified by WO edits
         const quotedAllowance = woScopeItems.reduce((s, si) => s + (si.line_total ?? 0), 0)
@@ -707,12 +708,22 @@ export function useWorkOrders(jobId: string, tenantId: string): WorkOrdersData {
     // whichever WO its trade would otherwise have matched loses it), so we
     // refetch rather than try to patch both optimistically.
     claimScopeItem: async (scopeItemId, workOrderId) => {
+      await mutations.placeScopeItems([scopeItemId], workOrderId)
+    },
+
+    // Puts lines on a work order. Never touches the line's `trade` — that
+    // stays the original estimating category for margin/insurer reporting —
+    // it only records which work order does it. A sent work order is locked
+    // (the database refuses it too).
+    placeScopeItems: async (scopeItemIds, workOrderId) => {
+      const wo = workOrders.find(w => w.id === workOrderId)
+      if (!wo || woIsSent(wo) || scopeItemIds.length === 0) return
       const { error } = await supabase
         .from('scope_items')
         .update({ assigned_work_order_id: workOrderId })
-        .eq('id', scopeItemId)
+        .in('id', scopeItemIds)
         .eq('tenant_id', tenantId)
-      if (error) { console.error('Failed to claim scope item:', error); return }
+      if (error) { console.error('Failed to place scope items:', error); alert(error.message) }
       fetchData()
     },
 
@@ -743,18 +754,35 @@ export function useWorkOrders(jobId: string, tenantId: string): WorkOrdersData {
       fetchData()
     },
 
-    addWorkOrderForTrade: async (quoteId, tradeName) => {
-      await supabase.from('work_orders').insert({
+    addWorkOrderForTrade: async (tradeName, itemIds) => {
+      const items = scopeItems.filter(si => itemIds.includes(si.id))
+      const key = tradeName.trim().toLowerCase()
+      const lastSent = workOrders
+        .filter(w => woIsSent(w) && w.work_type !== 'make_safe' && w.tradeTypeLabel.trim().toLowerCase() === key)
+        .sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''))
+        .at(-1)
+      const hours = items.reduce((s, si) => s + (si.estimated_hours ?? 0), 0)
+      const { data: created, error } = await supabase.from('work_orders').insert({
         tenant_id:    tenantId,
         job_id:       jobId,
-        quote_id:     quoteId,
+        quote_id:     items[0]?.quote_id ?? quotes.at(-1)?.id ?? null,
         trade_name:   tradeName,
+        trade_id:     lastSent?.trade_id ?? null,
         work_type:    'repair',
         status:       'pending',
         gary_state:   'not_started',
+        estimated_hours: hours,
         total_visits: 1,
         current_visit: 1,
+        notes:        lastSent ? mergeFollowsWorkOrderId(null, lastSent.id) : null,
+      }).select('id').single()
+      if (error || !created) { console.error('Failed to create work order:', error); fetchData(); return }
+      await supabase.from('work_order_visits').insert({
+        tenant_id: tenantId, job_id: jobId, work_order_id: created.id, visit_number: 1, estimated_hours: hours, status: 'unscheduled',
       })
+      if (itemIds.length > 0) {
+        await supabase.from('scope_items').update({ assigned_work_order_id: created.id }).in('id', itemIds).eq('tenant_id', tenantId)
+      }
       fetchData()
     },
 

@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/lib/supabase/database.types'
+import { placeApprovedQuoteLines } from '@/lib/work-orders/placement'
+import { logError } from '@/lib/health/errors'
 import { recomputeAndSaveStage } from '@/lib/jobs/recomputeStage'
 import { isPreliminary, preliminaryRate } from '@/lib/quotes/preliminaries'
 import { loadJobInsurer, loadScopeCatalogue, quoteJobId } from '@/lib/scope-library/catalogue'
@@ -148,8 +150,8 @@ export const QUOTE_EDITABLE_FIELDS: (keyof QuoteUpdate)[] = [
 
 /**
  * Changes a quote's details. A status change recomputes the job's stage; an
- * approval also creates the job's unplaced work orders from the quote and
- * records the approved amount.
+ * approval also puts its lines on work orders (a trade's unsent one, else a
+ * new unplaced one) and records the approved amount.
  */
 export async function updateQuote(
   supabase: Client,
@@ -171,7 +173,7 @@ export async function updateQuote(
 
     const newStatus = safeUpdates.status as string
     if (APPROVED_QUOTE_STATUSES.includes(newStatus)) {
-      await createUnplacedWorkOrdersFromQuote(supabase, data.id, data.job_id, data.tenant_id ?? tenantId)
+      await placeLinesAfterApproval(supabase, data.job_id, data.tenant_id ?? tenantId)
 
       // Auto-set approved_amount if not already set: the approved items (all
       // but declined ones for a full approval) with margin and GST. The quote's
@@ -199,83 +201,16 @@ export async function updateQuote(
 }
 
 /**
- * Unplaced work orders for each trade in an approved quote. Checks by job (not
- * quote) so it can't double up with another approval or Sync from quote.
+ * Approved lines onto work orders (placement.ts): a trade's unsent work
+ * order takes them, otherwise a new unplaced one is made. A failure here must
+ * not undo the approval — the lines stay unallocated on the tab.
  */
-async function createUnplacedWorkOrdersFromQuote(supabase: Client, quoteId: string, jobId: string, tenantId: string) {
-  const { data: existingWOs } = await supabase
-    .from('work_orders').select('id, trade_id, trade_name').eq('job_id', jobId).eq('tenant_id', tenantId)
-
-  const existingTradeIds = new Set((existingWOs ?? []).map(wo => wo.trade_id).filter((id): id is string => id !== null))
-  // Unmatched (trade_id=null) work orders by trade_name, so a re-run doesn't duplicate them
-  const existingNullTradeNames = new Set(
-    (existingWOs ?? []).filter(wo => wo.trade_id === null && wo.trade_name).map(wo => wo.trade_name!.toLowerCase()))
-
-  // Exclude items the insurer explicitly declined; include pending (full approval)
-  // and approved (partial approval) items.
-  const { data: scopeItems } = await supabase
-    .from('scope_items').select('*').eq('quote_id', quoteId).eq('tenant_id', tenantId)
-    .or('approval_status.is.null,approval_status.neq.declined')
-  if (!scopeItems?.length) {
-    console.log(`[Auto-create] No scope items for quote ${quoteId}`)
-    return
-  }
-
-  const itemsByTrade = new Map<string, typeof scopeItems>()
-  for (const item of scopeItems) {
-    if (item.trade) itemsByTrade.set(item.trade, [...(itemsByTrade.get(item.trade) ?? []), item])
-  }
-
-  // Trade lookup by both primary_trade and business_name (case-insensitive)
-  const { data: allTrades } = await supabase.from('trades').select('*').eq('tenant_id', tenantId)
-  const tradeMap = new Map<string, string>()
-  allTrades?.forEach(trade => {
-    if (trade.primary_trade) tradeMap.set(trade.primary_trade.toLowerCase(), trade.id)
-    if (trade.business_name) tradeMap.set(trade.business_name.toLowerCase(), trade.id)
-  })
-
-  const { data: tradeSequence } = await supabase.from('trade_type_sequence').select('*').eq('tenant_id', tenantId)
-  const sequenceMap = new Map<string, number>()
-  tradeSequence?.forEach(ts => {
-    if (ts.trade_type) sequenceMap.set(ts.trade_type.toLowerCase(), ts.typical_visit_count || 1)
-  })
-
-  for (const [tradeName, items] of itemsByTrade) {
-    const tradeNameLower = tradeName.toLowerCase()
-    const tradeId = tradeMap.get(tradeNameLower) ?? null
-
-    if (tradeId && existingTradeIds.has(tradeId)) {
-      console.log(`[Auto-create] Work order already exists for trade ${tradeName}, skipping`)
-      continue
-    }
-    if (!tradeId) {
-      if (existingNullTradeNames.has(tradeNameLower)) {
-        console.log(`[Auto-create] Unmatched work order already exists for trade "${tradeName}", skipping`)
-        continue
-      }
-      console.log(`[Auto-create] No contractor record found for trade "${tradeName}" — creating work order without trade assignment`)
-    }
-
-    const totalVisits = sequenceMap.get(tradeNameLower) || 1
-    const totalHours = items.reduce((sum, item) => sum + (item.estimated_hours || 0), 0)
-
-    const { data: workOrder, error: woError } = await supabase
-      .from('work_orders')
-      .insert({
-        tenant_id: tenantId, job_id: jobId, quote_id: quoteId, trade_id: tradeId, trade_name: tradeName, work_type: 'repair', status: 'pending', estimated_hours: totalHours, total_visits: totalVisits, current_visit: 1, gary_state: 'not_started', scope_summary: `${items.length} items`,
-      })
-      .select('id').single()
-    if (woError || !workOrder) {
-      console.error(`[Auto-create] Failed to create work order for ${tradeName}:`, woError)
-      continue
-    }
-
-    for (let visitNum = 1; visitNum <= totalVisits; visitNum++) {
-      await supabase.from('work_order_visits').insert({
-        tenant_id: tenantId, work_order_id: workOrder.id, job_id: jobId, visit_number: visitNum, estimated_hours: totalHours / totalVisits, status: 'unscheduled',
-      })
-    }
-    console.log(`[Auto-create] Created unplaced work order for ${tradeName}`)
+async function placeLinesAfterApproval(supabase: Client, jobId: string, tenantId: string) {
+  try {
+    const result = await placeApprovedQuoteLines(supabase, tenantId, jobId, { placeNew: false })
+    console.log(`[Auto-create] ${result.message}`)
+  } catch (err) {
+    await logError('work-order-placement', err, { tenantId, detail: { jobId } })
   }
 }
 

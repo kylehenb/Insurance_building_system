@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { createContext, useContext, useState } from 'react'
 import { Lock, Trash2 } from 'lucide-react'
 import { formatEstHours } from '@/lib/utils'
 import {
@@ -16,6 +16,14 @@ import {
   woIsSent,
   getUnallocatedScopeItems,
 } from './types'
+import { getFollowsWorkOrderId, isOpenForLines } from '@/lib/work-orders/placement'
+
+// Quote ref ("Q-IRC1076-2") by quote id, so a work order holding lines from
+// several quotes can show where each came from. Office only — the trade's
+// PDF and email don't show it.
+const QuoteRefsContext = createContext<Map<string, string>>(new Map())
+const AllWorkOrdersContext = createContext<WorkOrderWithDetails[]>([])
+const quoteRefOf = (q: QuoteRow) => q.quote_ref ?? `Q-${q.id.slice(0, 8)}`
 
 // ─── Status / Gary / InvoiceChain pills ────────────────────────────────────────
 
@@ -113,7 +121,9 @@ function ScopeItemEditRow({
   datalistId,
   onUpdate,
   onToggleDelete,
+  quoteRef,
 }: {
+  quoteRef?: string | null
   item: WODisplayItem
   index: number
   isNew: boolean
@@ -192,6 +202,11 @@ function ScopeItemEditRow({
             onBlur={() => { if (localDesc !== (item.item_description ?? '')) onUpdate({ item_description: localDesc }) }}
             style={{ ...cellInputStyle('item_description'), width: '100%' }}
           />
+        )}
+        {quoteRef && (
+          <span title="The quote this line came from (not shown to the trade)" style={{ display: 'inline-block', marginTop: 2, fontFamily: 'DM Mono, monospace', fontSize: 8, padding: '0 5px', borderRadius: 3, background: 'var(--surface)', border: '1px solid var(--line-4)', color: 'var(--subtle-2)' }}>
+            {quoteRef}
+          </span>
         )}
       </td>
 
@@ -394,6 +409,7 @@ function ClaimItemRow({
   onClaim: (scopeItemId: string) => void
 }) {
   const [selected, setSelected] = useState('')
+  const quoteRefs = useContext(QuoteRefsContext)
 
   function handleClaim() {
     if (!selected) return
@@ -413,10 +429,10 @@ function ClaimItemRow({
             border: '1px solid var(--warning-soft)', background: 'var(--paper)', color: 'var(--ink)', width: '100%', maxWidth: 420,
           }}
         >
-          <option value="">Add an unallocated item from another trade…</option>
+          <option value="">Add an unallocated line (any trade, any approved quote)…</option>
           {eligibleItems.map(item => (
             <option key={item.id} value={item.id}>
-              {item.item_description ?? '(no description)'} — {item.trade} — {aud.format(item.line_total ?? 0)}
+              {item.item_description ?? '(no description)'} — {item.trade} — {aud.format(item.line_total ?? 0)}{quoteRefs.get(item.quote_id) ? ` — ${quoteRefs.get(item.quote_id)}` : ''}
             </option>
           ))}
         </select>
@@ -507,8 +523,13 @@ function ScopeItemsEditor({
 
   const items = wo.woDisplayItems
 
-  // Unallocated items from the same quote, eligible to be claimed into this WO
-  const eligibleUnallocated = unallocatedItems.filter(item => item.quote_id === wo.quote_id)
+  // Any unallocated line on the job can be put on this (unsent) work order
+  const eligibleUnallocated = unallocatedItems
+
+  // Show each line's quote when this work order holds lines from more than one
+  const quoteRefs = useContext(QuoteRefsContext)
+  const quoteIdOfItem = new Map(wo.scopeItems.map(si => [si.id, si.quote_id]))
+  const showQuoteRefs = new Set(wo.scopeItems.map(si => si.quote_id)).size > 1
 
   // Datalist of rooms already used in this WO (for the combo-box suggestions)
   const datalistId = `room-opts-${wo.id}`
@@ -602,6 +623,7 @@ function ScopeItemsEditor({
                       datalistId={datalistId}
                       onUpdate={(updates) => handleUpdate(item.id, updates)}
                       onToggleDelete={() => onSoftDeleteScopeItem(wo.id, item.id)}
+                      quoteRef={showQuoteRefs && quoteIdOfItem.has(item.id) ? quoteRefs.get(quoteIdOfItem.get(item.id)!) ?? null : null}
                     />
                   )
                 })}
@@ -671,6 +693,9 @@ function WORow({
 
   const color    = getTradeColor(wo.tradeTypeLabel)
   const isLocked = woIsSent(wo)
+  const allWorkOrders = useContext(AllWorkOrdersContext)
+  const followsId = getFollowsWorkOrderId(wo.notes)
+  const followsRef = followsId ? allWorkOrders.find(w => w.id === followsId)?.work_order_ref ?? null : null
 
   // Null when there's no trade invoice yet — nothing to sync, so show a dash
   const xeroStyle =
@@ -739,6 +764,11 @@ function WORow({
             <>
               <span style={{ width: 6, height: 6, borderRadius: '50%', background: color, display: 'inline-block', marginRight: 5, verticalAlign: 'middle' }} />
               {wo.tradeTypeLabel || wo.work_type}
+              {wo.work_order_ref && (
+                <span style={{ display: 'block', fontFamily: 'DM Mono, monospace', fontSize: 8, color: 'var(--subtle-2)' }}>
+                  {wo.work_order_ref}{followsRef ? ` · after ${followsRef}` : ''}
+                </span>
+              )}
             </>
           )}
         </td>
@@ -999,36 +1029,39 @@ function WOTable({
 // ─── Unallocated works section ─────────────────────────────────────────────────
 
 function UnallocatedSection({
-  scopeItems,
+  unallocated,
   workOrders,
   quotes,
+  onPlaceScopeItems,
   onAddWorkOrderForTrade,
 }: {
-  scopeItems: ScopeItemRow[]
+  unallocated: ScopeItemRow[]
   workOrders: WorkOrderWithDetails[]
   quotes: QuoteRow[]
-  onAddWorkOrderForTrade: (quoteId: string, tradeName: string) => Promise<void>
+  onPlaceScopeItems: (scopeItemIds: string[], workOrderId: string) => Promise<void>
+  onAddWorkOrderForTrade: (tradeName: string, itemIds: string[]) => Promise<void>
 }) {
-  // Items with no owning work order — excludes anything explicitly claimed
-  // into a work order elsewhere, even if that item's own trade has no WO.
-  const unallocated = getUnallocatedScopeItems(scopeItems, workOrders)
+  const [busy, setBusy] = useState<string | null>(null)
 
-  // Group by (quoteId, trade) for display
-  const groups: { quoteId: string; trade: string; items: ScopeItemRow[] }[] = []
-
-  const seen = new Set<string>()
+  // Approved lines on no work order, by trade across all the job's quotes
+  const groups: { key: string; trade: string; items: ScopeItemRow[] }[] = []
   for (const si of unallocated) {
-    const key = `${si.quote_id}:${si.trade}`
-    if (seen.has(key)) continue
-    seen.add(key)
-
-    const items = unallocated.filter(s => s.quote_id === si.quote_id && s.trade === si.trade)
-    groups.push({ quoteId: si.quote_id, trade: si.trade!, items })
+    const key = si.trade!.trim().toLowerCase()
+    const group = groups.find(g => g.key === key)
+    if (group) group.items.push(si)
+    else groups.push({ key, trade: si.trade!.trim(), items: [si] })
   }
 
   if (groups.length === 0) return null
 
   const quoteMap = new Map(quotes.map(q => [q.id, q]))
+
+  async function run(key: string, action: () => Promise<void>) {
+    setBusy(key)
+    try { await action() } finally { setBusy(null) }
+  }
+
+  const BTN: React.CSSProperties = { fontSize: 10, padding: '2px 10px', borderRadius: 4, border: '1px solid var(--warning-soft)', background: 'var(--paper)', color: 'var(--warning-dark)', cursor: 'pointer', fontFamily: 'DM Sans, sans-serif' }
 
   return (
     <div>
@@ -1037,31 +1070,52 @@ function UnallocatedSection({
           Unallocated works
         </span>
         <span style={{ fontSize: 10, color: 'var(--warning-dark)' }}>
-          {groups.length} trade{groups.length !== 1 ? 's' : ''} without a work order
+          Approved lines on no work order · {groups.length} trade{groups.length !== 1 ? 's' : ''}
         </span>
       </div>
 
-      {groups.map(({ quoteId, trade, items }) => {
-        const quote = quoteMap.get(quoteId)
-        const quoteRef = quote?.quote_ref ?? `Q-${quoteId.slice(0, 8)}`
+      {groups.map(({ key, trade, items }) => {
+        const quoteRefs = [...new Set(items.map(i => quoteMap.get(i.quote_id)).filter((q): q is QuoteRow => !!q).map(quoteRefOf))]
         const subtotal = items.reduce((s, i) => s + (i.line_total ?? 0), 0)
+        const forTrade = workOrders.filter(wo => wo.work_type !== 'make_safe' && wo.tradeTypeLabel.trim().toLowerCase() === key)
+        const open = forTrade.filter(wo => isOpenForLines({ sent: woIsSent(wo), workType: wo.work_type, status: wo.status }))
+        const lastSent = forTrade.filter(wo => woIsSent(wo)).sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '')).at(-1)
+        const ids = items.map(i => i.id)
 
         return (
-          <div key={`${quoteId}:${trade}`} style={{ borderBottom: '1px solid var(--warning-soft)', padding: '10px 20px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+          <div key={key} style={{ borderBottom: '1px solid var(--warning-soft)', padding: '10px 20px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--warning-dark)' }}>{trade}</span>
-              <span style={{ fontSize: 9, color: 'var(--subtle-2)', fontFamily: 'DM Mono, monospace' }}>{quoteRef}</span>
+              <span style={{ fontSize: 9, color: 'var(--subtle-2)', fontFamily: 'DM Mono, monospace' }}>{quoteRefs.join(', ')}</span>
               <span style={{ fontSize: 9, color: 'var(--subtle-2)', fontFamily: 'DM Mono, monospace' }}>{aud.format(subtotal)} ex GST</span>
               <span style={{ fontSize: 9, color: 'var(--subtle-2)' }}>{items.length} item{items.length !== 1 ? 's' : ''}</span>
-              <button
-                onClick={() => onAddWorkOrderForTrade(quoteId, trade)}
-                style={{ marginLeft: 'auto', fontSize: 10, padding: '2px 10px', borderRadius: 4, border: '1px solid var(--warning-soft)', background: 'var(--paper)', color: 'var(--warning-dark)', cursor: 'pointer', fontFamily: 'DM Sans, sans-serif' }}
-                onMouseEnter={e => { const t = e.currentTarget; t.style.background = 'var(--warning-dark)'; t.style.color = 'var(--paper)' }}
-                onMouseLeave={e => { const t = e.currentTarget; t.style.background = 'var(--paper)'; t.style.color = 'var(--warning-dark)' }}
-              >
-                + Re-add work order
-              </button>
+              <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {open.map(wo => (
+                  <button
+                    key={wo.id}
+                    disabled={busy !== null}
+                    title={`Put these lines on ${wo.work_order_ref ?? 'this work order'} — not sent yet, so it can still take them`}
+                    onClick={() => run(key, () => onPlaceScopeItems(ids, wo.id))}
+                    style={{ ...BTN, background: 'var(--warning-dark)', color: 'var(--paper)' }}
+                  >
+                    Add to {wo.work_order_ref ?? 'unsent work order'}{wo.trade?.business_name ? ` (${wo.trade.business_name})` : ''}
+                  </button>
+                ))}
+                <button
+                  disabled={busy !== null}
+                  title={lastSent ? `${lastSent.work_order_ref ?? 'The last one'} has been sent and is locked — this makes a separate work order` : 'A new work order for these lines'}
+                  onClick={() => run(key, () => onAddWorkOrderForTrade(trade, ids))}
+                  style={BTN}
+                >
+                  + New work order{lastSent?.work_order_ref ? ` (after ${lastSent.work_order_ref})` : ''}
+                </button>
+              </div>
             </div>
+            {open.length > 1 && (
+              <div style={{ fontSize: 9, color: 'var(--warning-dark)', marginBottom: 4 }}>
+                {trade} has {open.length} unsent work orders — choose which one takes these lines.
+              </div>
+            )}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
               {items.slice(0, 5).map(item => (
                 <span key={item.id} style={{ fontSize: 9, padding: '2px 6px', borderRadius: 3, background: 'var(--warning-bg)', color: 'var(--warning-dark)', border: '1px solid var(--warning-soft)' }}>
@@ -1099,7 +1153,8 @@ export interface BottomPanelProps {
   onSoftDeleteScopeItem: (workOrderId: string, scopeItemId: string) => Promise<void>
   onCreateScopeItem: (quoteId: string, tradeLabel: string, workOrderId: string, data: ScopeItemData) => Promise<string | null>
   onClaimScopeItem: (scopeItemId: string, workOrderId: string) => Promise<void>
-  onAddWorkOrderForTrade: (quoteId: string, tradeName: string) => Promise<void>
+  onPlaceScopeItems: (scopeItemIds: string[], workOrderId: string) => Promise<void>
+  onAddWorkOrderForTrade: (tradeName: string, itemIds: string[]) => Promise<void>
   onRefresh: () => void
 }
 
@@ -1121,6 +1176,7 @@ export function BottomPanel({
   onSoftDeleteScopeItem,
   onCreateScopeItem,
   onClaimScopeItem,
+  onPlaceScopeItems,
   onAddWorkOrderForTrade,
   onRefresh,
 }: BottomPanelProps) {
@@ -1139,8 +1195,7 @@ export function BottomPanel({
       if (!res.ok) {
         alert(data.error ?? 'Failed to sync work orders')
       } else {
-        const created = data.workOrdersCreated?.length ?? 0
-        alert(created > 0 ? `${created} work order${created === 1 ? '' : 's'} created.` : (data.message ?? 'No new work orders created.'))
+        alert(`${data.message ?? 'Done'}.`)
       }
       onRefresh()
     } finally {
@@ -1148,15 +1203,26 @@ export function BottomPanel({
     }
   }
 
-  const quotedWOs     = workOrders.filter(wo => wo.quote_id !== null && wo.work_type !== 'make_safe')
+  // Work orders belong to the job: repair work orders are one list (by
+  // trade), whichever quotes their lines came from
+  const quotedWOs     = workOrders
+    .filter(wo => wo.quote_id !== null && wo.work_type !== 'make_safe')
+    .sort((a, b) => a.tradeTypeLabel.localeCompare(b.tradeTypeLabel) || (a.created_at ?? '').localeCompare(b.created_at ?? ''))
   const additionalWOs = workOrders.filter(wo => wo.quote_id === null  || wo.work_type === 'make_safe')
-  const unallocatedItems = getUnallocatedScopeItems(scopeItems, workOrders)
+  const unallocatedItems = getUnallocatedScopeItems(scopeItems)
+  const quoteRefs = new Map(quotes.map(q => [q.id, quoteRefOf(q)]))
+  const latestQuote = quotes.at(-1) ?? null
 
-  function quoteTotal(quoteId: string) {
-    return quotedWOs.filter(wo => wo.quote_id === quoteId).reduce((s, wo) => s + wo.quotedAllowance, 0)
+  // Per quote: what's on work orders, from the lines themselves
+  function placedTotal(quoteId: string) {
+    return scopeItems
+      .filter(si => si.quote_id === quoteId && si.assigned_work_order_id)
+      .reduce((s, si) => s + (si.line_total ?? 0), 0)
   }
 
   return (
+    <QuoteRefsContext.Provider value={quoteRefs}>
+    <AllWorkOrdersContext.Provider value={workOrders}>
     <div style={{ flexShrink: 0, borderTop: '1px solid var(--line-strong)', background: 'var(--paper)', display: 'flex', flexDirection: 'column', height: 'auto', transition: 'height .2s ease' }}>
       {/* Header */}
       <div
@@ -1174,67 +1240,68 @@ export function BottomPanel({
 
       {open && (
         <div style={{ overflowX: 'auto', paddingBottom: '24px' }}>
-          {/* Quote sections */}
-          {quotes.map(quote => {
-            const qWOs = quotedWOs.filter(wo => wo.quote_id === quote.id)
-            return (
-              <div key={quote.id}>
-                <div style={{ display: 'flex', alignItems: 'center', padding: '6px 20px', background: 'var(--surface)', borderBottom: '1px solid var(--line-4)', gap: 8, position: 'sticky', top: 0, zIndex: 4 }}>
-                  <span style={{ fontFamily: 'DM Mono, monospace', fontSize: 10, padding: '2px 8px', borderRadius: 4, background: 'var(--ink)', color: 'var(--paper)', letterSpacing: '.03em' }}>
-                    {quote.quote_ref ?? `Q-${quote.id.slice(0, 8)}`}
-                  </span>
-                  <span style={{ fontSize: 10, color: 'var(--subtle-2)' }}>
-                    {aud.format(quoteTotal(quote.id))} ex GST · {qWOs.length} orders
-                  </span>
-                  <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-                    <button
-                      onClick={handleSyncFromQuote}
-                      disabled={syncing}
-                      style={{ padding: '2px 9px', fontSize: 10, fontFamily: 'DM Sans, sans-serif', border: '1px solid var(--line-strong)', borderRadius: 4, background: 'var(--paper)', color: 'var(--subtle-2)', cursor: syncing ? 'not-allowed' : 'pointer', opacity: syncing ? 0.6 : 1 }}
-                      onMouseEnter={e => { if (syncing) return; const t = e.target as HTMLElement; t.style.background = 'var(--ink)'; t.style.color = 'var(--paper)'; t.style.borderColor = 'var(--ink)' }}
-                      onMouseLeave={e => { const t = e.target as HTMLElement; t.style.background = 'var(--paper)'; t.style.color = 'var(--subtle-2)'; t.style.borderColor = 'var(--line-strong)' }}
-                    >
-                      {syncing ? 'Syncing…' : '↻ Sync from quote'}
-                    </button>
-                    <button
-                      onClick={() => onAddToQuote(quote.id)}
-                      style={{ padding: '2px 9px', fontSize: 10, fontFamily: 'DM Sans, sans-serif', border: '1px solid var(--line-strong)', borderRadius: 4, background: 'var(--paper)', color: 'var(--subtle-2)', cursor: 'pointer' }}
-                      onMouseEnter={e => { const t = e.target as HTMLElement; t.style.background = 'var(--ink)'; t.style.color = 'var(--paper)'; t.style.borderColor = 'var(--ink)' }}
-                      onMouseLeave={e => { const t = e.target as HTMLElement; t.style.background = 'var(--paper)'; t.style.color = 'var(--subtle-2)'; t.style.borderColor = 'var(--line-strong)' }}
-                    >
-                      + Add to quote
-                    </button>
-                  </div>
-                </div>
-                {qWOs.length > 0 ? (
-                  <WOTable
-                    workOrders={qWOs}
-                    trades={trades}
-                    tradeTypes={tradeTypes}
-                    unallocatedItems={unallocatedItems}
-                    onUpdate={onUpdateWorkOrder}
-                    onDelete={onDeleteWorkOrder}
-                    onLock={onLockWorkOrder}
-                    onCancel={onCancelWorkOrder}
-                    onUpdateScopeItem={onUpdateScopeItem}
-                    onSoftDeleteScopeItem={onSoftDeleteScopeItem}
-                    onCreateScopeItem={onCreateScopeItem}
-                    onClaimScopeItem={onClaimScopeItem}
-                  />
-                ) : (
-                  <div style={{ padding: '10px 20px', fontSize: 11, color: 'var(--subtle-2)' }}>
-                    No work orders for this quote yet.
-                  </div>
+          {/* Repair work orders — all approved quotes */}
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', padding: '6px 20px', background: 'var(--surface)', borderBottom: '1px solid var(--line-4)', gap: 8, position: 'sticky', top: 0, zIndex: 4, flexWrap: 'wrap' }}>
+              {quotes.map(quote => (
+                <span key={quote.id} title={`On work orders: ${aud.format(placedTotal(quote.id))} ex GST`} style={{ fontFamily: 'DM Mono, monospace', fontSize: 10, padding: '2px 8px', borderRadius: 4, background: 'var(--ink)', color: 'var(--paper)', letterSpacing: '.03em' }}>
+                  {quoteRefOf(quote)} · {aud.format(placedTotal(quote.id))}
+                </span>
+              ))}
+              <span style={{ fontSize: 10, color: 'var(--subtle-2)' }}>
+                {quotedWOs.length} orders · a trade&apos;s unsent work order takes new lines; sent ones are locked
+              </span>
+              <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                <button
+                  onClick={handleSyncFromQuote}
+                  disabled={syncing || quotes.length === 0}
+                  title="Put every approved line that isn't on a work order onto one"
+                  style={{ padding: '2px 9px', fontSize: 10, fontFamily: 'DM Sans, sans-serif', border: '1px solid var(--line-strong)', borderRadius: 4, background: 'var(--paper)', color: 'var(--subtle-2)', cursor: syncing ? 'not-allowed' : 'pointer', opacity: syncing ? 0.6 : 1 }}
+                  onMouseEnter={e => { if (syncing) return; const t = e.target as HTMLElement; t.style.background = 'var(--ink)'; t.style.color = 'var(--paper)'; t.style.borderColor = 'var(--ink)' }}
+                  onMouseLeave={e => { const t = e.target as HTMLElement; t.style.background = 'var(--paper)'; t.style.color = 'var(--subtle-2)'; t.style.borderColor = 'var(--line-strong)' }}
+                >
+                  {syncing ? 'Syncing…' : '↻ Sync from quotes'}
+                </button>
+                {latestQuote && (
+                  <button
+                    onClick={() => onAddToQuote(latestQuote.id)}
+                    style={{ padding: '2px 9px', fontSize: 10, fontFamily: 'DM Sans, sans-serif', border: '1px solid var(--line-strong)', borderRadius: 4, background: 'var(--paper)', color: 'var(--subtle-2)', cursor: 'pointer' }}
+                    onMouseEnter={e => { const t = e.target as HTMLElement; t.style.background = 'var(--ink)'; t.style.color = 'var(--paper)'; t.style.borderColor = 'var(--ink)' }}
+                    onMouseLeave={e => { const t = e.target as HTMLElement; t.style.background = 'var(--paper)'; t.style.color = 'var(--subtle-2)'; t.style.borderColor = 'var(--line-strong)' }}
+                  >
+                    + Add work order
+                  </button>
                 )}
               </div>
-            )
-          })}
+            </div>
+            {quotedWOs.length > 0 ? (
+              <WOTable
+                workOrders={quotedWOs}
+                trades={trades}
+                tradeTypes={tradeTypes}
+                unallocatedItems={unallocatedItems}
+                onUpdate={onUpdateWorkOrder}
+                onDelete={onDeleteWorkOrder}
+                onLock={onLockWorkOrder}
+                onCancel={onCancelWorkOrder}
+                onUpdateScopeItem={onUpdateScopeItem}
+                onSoftDeleteScopeItem={onSoftDeleteScopeItem}
+                onCreateScopeItem={onCreateScopeItem}
+                onClaimScopeItem={onClaimScopeItem}
+              />
+            ) : (
+              <div style={{ padding: '10px 20px', fontSize: 11, color: 'var(--subtle-2)' }}>
+                {quotes.length ? 'No work orders from the approved quotes yet.' : 'No approved quotes yet.'}
+              </div>
+            )}
+          </div>
 
           {/* Unallocated works */}
           <UnallocatedSection
-            scopeItems={scopeItems}
+            unallocated={unallocatedItems}
             workOrders={workOrders}
             quotes={quotes}
+            onPlaceScopeItems={onPlaceScopeItems}
             onAddWorkOrderForTrade={onAddWorkOrderForTrade}
           />
 
@@ -1278,5 +1345,7 @@ export function BottomPanel({
         </div>
       )}
     </div>
+    </AllWorkOrdersContext.Provider>
+    </QuoteRefsContext.Provider>
   )
 }

@@ -10,7 +10,6 @@ type Job = Database['public']['Tables']['jobs']['Row']
 type Tenant = Database['public']['Tables']['tenants']['Row']
 type Trade = Database['public']['Tables']['trades']['Row']
 type ScopeItem = Database['public']['Tables']['scope_items']['Row']
-type Quote = Database['public']['Tables']['quotes']['Row']
 
 export default async function WorkOrderPrintPage({
   params,
@@ -79,41 +78,22 @@ export default async function WorkOrderPrintPage({
     }
   }
 
-  // Fetch quote to get scope items
-  let quote: Quote | null = null
-  if (workOrder.quote_id) {
-    const { data: quoteData, error: quoteError } = await supabase
-      .from('quotes')
-      .select('*')
-      .eq('id', workOrder.quote_id)
-      .eq('tenant_id', tenantId)
-      .single()
+  // Every work order on the job — needed to resolve which items *other*
+  // trades currently own (their own custom items, edits, reassignments) — and
+  // the quote lines placed on them, from any of the job's quotes.
+  const { data: jobWorkOrderRows } = await supabase
+    .from('work_orders')
+    .select('*')
+    .eq('job_id', workOrder.job_id)
+    .eq('tenant_id', tenantId)
+  const quoteWorkOrders: WorkOrder[] = (jobWorkOrderRows ?? []).filter(wo => wo.status !== 'cancelled')
 
-    if (!quoteError && quoteData) {
-      quote = quoteData
-    }
-  }
-
-  // Fetch every work order sharing this quote — needed to resolve which items
-  // *other* trades currently own (their own custom items, edits, reassignments),
-  // not just what the quote originally said.
-  let quoteWorkOrders: WorkOrder[] = []
-  if (quote) {
-    const { data } = await supabase
-      .from('work_orders')
-      .select('*')
-      .eq('quote_id', quote.id)
-      .eq('tenant_id', tenantId)
-    quoteWorkOrders = data ?? []
-  }
-
-  // Fetch all scope items for the quote
   let rawScopeItems: ScopeItem[] = []
-  if (quote) {
+  {
     const { data: scopeItems, error: scopeError } = await supabase
       .from('scope_items')
       .select('*')
-      .eq('quote_id', quote.id)
+      .in('assigned_work_order_id', [...new Set([workOrder.id, ...quoteWorkOrders.map(wo => wo.id)])])
       .eq('tenant_id', tenantId)
       .order('sort_order', { ascending: true })
 
@@ -192,11 +172,10 @@ export default async function WorkOrderPrintPage({
     }
   }
 
-  // Resolve the final item list a given work order owns: explicit assignment
-  // or trade match (never both a trade's original WO and a WO it was
-  // reassigned to — see resolveOwnedScopeItems), then that WO's own edits.
+  // Resolve the final item list a given work order owns: the quote lines
+  // placed on it (see resolveOwnedScopeItems), then that WO's own edits.
   function resolveItemsForWO(wo: WorkOrder): ScopeItem[] {
-    const owned = resolveOwnedScopeItems({ id: wo.id, tradeLabel: tradeLabelFor(wo) }, rawScopeItems)
+    const owned = resolveOwnedScopeItems(wo, rawScopeItems)
     const { overrides, addedItems, deletedIds } = parseWONotes(wo)
     const withOverrides = owned
       .filter(item => !deletedIds.has(item.id))
