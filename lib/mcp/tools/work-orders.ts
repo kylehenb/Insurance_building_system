@@ -52,14 +52,13 @@ export const spokenDate = (iso: string) =>
 async function summarise(wos: WorkOrder[], jobsById: Map<string, Job>, ctx: McpContext): Promise<WorkOrderSummary[]> {
   const { supabase, tenantId } = ctx
   const tradeIds = [...new Set(wos.map(w => w.trade_id).filter((id): id is string => !!id))]
-  const quoteIds = [...new Set(wos.map(w => w.quote_id).filter((id): id is string => !!id))]
 
   const [tradesRes, scopeRes, commsRes] = await Promise.all([
     tradeIds.length
       ? supabase.from('trades').select('*').eq('tenant_id', tenantId).in('id', tradeIds)
       : Promise.resolve({ data: [] as Trade[], error: null }),
-    quoteIds.length
-      ? supabase.from('scope_items').select('*').eq('tenant_id', tenantId).in('quote_id', quoteIds)
+    wos.length
+      ? supabase.from('scope_items').select('*').eq('tenant_id', tenantId).in('assigned_work_order_id', wos.map(w => w.id))
           .order('sort_order', { ascending: true })
       : Promise.resolve({ data: [] as ScopeItem[], error: null }),
     supabase.from('communications').select('work_order_id, created_at, to_email')
@@ -79,8 +78,7 @@ async function summarise(wos: WorkOrder[], jobsById: Map<string, Job>, ctx: McpC
   return wos.map(wo => {
     const trade = wo.trade_id ? tradesById.get(wo.trade_id) ?? null : null
     const job = jobsById.get(wo.job_id)
-    const quoteItems = (scopeRes.data ?? []).filter(si => si.quote_id === wo.quote_id)
-    const amount = workOrderAmountFor(wo, trade, quoteItems)
+    const amount = workOrderAmountFor(wo, scopeRes.data ?? [])
     const sent = woIsSent(wo)
     const recipient = trade?.contact_email?.trim() || null
     const last = lastSend.get(wo.id) ?? null

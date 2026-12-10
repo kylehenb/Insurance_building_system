@@ -81,7 +81,7 @@ export const getWorkOrder: McpTool = {
   name: 'get_work_order',
   title: 'Get work order',
   description: [
-    'Reads one work order\'s line items as the trade will see them (the quote\'s items for that trade with the work order\'s own changes, plus items added on the work order; removed ones are flagged),',
+    'Reads one work order\'s line items as the trade will see them (the quote lines placed on it, from any of the job\'s quotes, with the work order\'s own changes, plus items added on the work order; removed ones are flagged),',
     'the agreed amount, what the items add up to, the contractor and whether it has been sent. Get work_order_id from find_work_orders.',
     'Each item has an item_id for edit_work_order_items.',
   ].join(' '),
@@ -106,8 +106,10 @@ export const createWorkOrdersFromQuote: McpTool = {
   name: 'create_work_orders_from_quote',
   title: 'Create work orders from quote',
   description: [
-    'Sync from quote: creates a work order for each trade in the job\'s approved quote that doesn\'t have one yet (with their visits, matched to a contractor where one is on file), as the Work Orders tab\'s Sync button does.',
-    'Approving a quote already does this, so it\'s for trades added since. Nothing is sent. Read back the job and get a yes first.',
+    'Sync from quote: puts every approved line on the job (from all its approved quotes) that isn\'t on a work order yet onto one, as the Work Orders tab\'s Sync button does.',
+    'A trade\'s lines go on its work order if that hasn\'t been sent yet; once a work order is sent it\'s locked, so the lines go on a new work order for that trade (with its visits, the same contractor as before or one on file).',
+    'If a trade has more than one unsent work order the lines are left for the office to choose on the tab — say so.',
+    'Approving a quote already does this, so it\'s for lines added since. Nothing is sent. Read back the job and get a yes first.',
   ].join(' '),
   inputSchema: {
     type: 'object',
@@ -123,12 +125,15 @@ export const createWorkOrdersFromQuote: McpTool = {
     if (isToolResult(job)) return job
     try {
       const result = await syncWorkOrdersFromQuote(ctx.supabase, ctx.tenantId, job.id)
-      const made = result.workOrdersCreated.map(w => w.trade_name ?? 'unnamed trade')
       return {
-        text: made.length
-          ? `${job.job_number}: created ${made.length} work order${made.length === 1 ? '' : 's'} — ${made.join(', ')}. Use find_work_orders to check contractors and amounts before sending.`
-          : `${job.job_number}: ${result.message}.`,
-        data: { job_number: job.job_number, created: result.workOrdersCreated.map(w => ({ work_order_id: w.id, trade: w.trade_name })), trades_in_quote: result.tradesInQuote },
+        text: `${job.job_number}: ${result.message}.${result.workOrdersCreated.length || result.addedToExisting.length ? ' Use find_work_orders to check contractors and amounts before sending.' : ''}`,
+        data: {
+          job_number: job.job_number,
+          created: result.workOrdersCreated.map(w => ({ work_order_id: w.id, trade: w.trade_name })),
+          added_to_unsent: result.addedToExisting.map(a => ({ work_order_id: a.workOrder.id, trade: a.trade, items: a.itemCount })),
+          needs_choice: result.needsChoice,
+          trades_in_quotes: result.tradesInQuotes,
+        },
       }
     } catch (err) {
       return errorResult(err)
@@ -140,9 +145,9 @@ export const createWorkOrderTool: McpTool = {
   name: 'create_work_order',
   title: 'Create work order',
   description: [
-    'Adds a work order for one trade to a job, like adding a trade on the Work Orders tab. It picks up that trade\'s items from the job\'s approved quote (items whose trade matches trade_name), if there is one.',
+    'Adds a work order for one trade to a job, like adding a trade on the Work Orders tab. It picks up that trade\'s approved lines (whose trade matches trade_name) from the job\'s approved quotes that aren\'t on a work order yet.',
     'Optionally assign the contractor (by business or contact name) and an agreed amount, and add items of its own with edit_work_order_items.',
-    'Check find_work_orders first — the job may already have one for that trade. Read back what will be created and get a clear yes first. Nothing is sent.',
+    'Check find_work_orders first — the job may already have one for that trade, and if it hasn\'t been sent, extra work usually belongs on it. Read back what will be created and get a clear yes first. Nothing is sent.',
   ].join(' '),
   inputSchema: {
     type: 'object',
@@ -198,7 +203,7 @@ export const updateWorkOrderTool: McpTool = {
     properties: {
       work_order_id: { type: 'string' },
       contractor: { type: 'string', description: 'The contractor\'s business or contact name.' },
-      trade_name: { type: 'string', description: 'Trade type, e.g. Plasterer — this decides which quote items it has.' },
+      trade_name: { type: 'string', description: 'Trade type, e.g. Plasterer.' },
       agreed_amount: { type: 'number', description: 'Ex GST.' },
       clear_agreed_amount: { type: 'boolean', description: 'Go back to the items total.' },
       trade_cost: { type: 'number' },
@@ -258,6 +263,7 @@ export const editWorkOrderItems: McpTool = {
   title: 'Edit work order items',
   description: [
     'Adds, changes, removes and restores items on one work order, like its panel on the Work Orders tab. Changes apply to this work order only — the quote stays as it was.',
+    'Only before it\'s sent: a sent work order is locked, so extra work goes on a new work order for that trade (create_work_order).',
     'Removing a quote item hides it from this work order (restore brings it back); removing an item added on the work order deletes it.',
     'Get item_ids from get_work_order. If an agreed amount is set the trade is paid that, not the items total — mention it.',
     'Read back the changes and get a clear yes first.',
