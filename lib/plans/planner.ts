@@ -125,7 +125,7 @@ WHAT TO RECORD.
 - The other cards, waits and checks open on the job are listed: give each a verdict. What the job's card now does is covered. The office's own to-dos and reminders: keep (or done only if it clearly happened).
 - next_look_at: when to look again if nothing happens.
 - Use the read tools for anything you need that isn't shown (an email in full, the schedule, a work order, a trade's contact). Don't guess emails or numbers.
-- LESSONS and PAST CASES, if shown, are how the office has treated cards like these: follow them.
+- THE OFFICE MANUAL, LESSONS and PAST CASES, if shown, are how this office works and has treated cards like these: follow them (what was taught since the manual was written wins where they differ).
 - Then call finish_plan once.
 
 Times are Perth time (AWST). Today is given in the first message.`
@@ -204,7 +204,8 @@ export async function planJob(
     ])
     const open = (openRes.data as OpenCard[] | null) ?? []
     const situation = await cardSituation(db, tenantId, { kind: 'plan', subject: `Plan for ${job.job_number}`, jobId })
-    const learning = await cardLearning(db, tenantId, situation, '')
+    // The manual's page for the job's stage and the next (a plan looks ahead)
+    const learning = await cardLearning(db, tenantId, situation, '', { withNext: true })
 
     const tools = cardTools(opts.tools ?? MCP_TOOLS, 'plan', false)
     const toolDefs: Anthropic.Beta.BetaTool[] = [

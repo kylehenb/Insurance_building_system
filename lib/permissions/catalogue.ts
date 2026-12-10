@@ -67,6 +67,7 @@ export const PERMISSION_ACTIONS = [
   { key: 'settings.edit', group: 'Admin', label: 'Change company settings', description: 'Templates, automation, rates, integrations and company details', levels: ON_OFF, enforced: true },
   { key: 'users.manage', group: 'Admin', label: 'Manage users and permissions', description: 'Change roles and these permissions', levels: ON_OFF, enforced: true },
   { key: 'health.view', group: 'Admin', label: 'See and act on the health check', description: 'The System & business health panel on the dashboard: AI spend, failures, limits, how busy the office has been, the written reviews, and accepting or dismissing their suggestions', levels: ON_OFF, enforced: true },
+  { key: 'manual.view', group: 'Admin', label: 'Read the office manual', description: 'The pages IRC writes and keeps up to date about how the office works (Settings → Office manual, and by voice). The AI reads it whoever it works for', levels: ON_OFF, enforced: true },
 ] as const satisfies readonly PermissionAction[]
 
 export type PermissionKey = typeof PERMISSION_ACTIONS[number]['key']
@@ -107,6 +108,7 @@ export const BUILT_IN_DEFAULTS: Record<Role, Record<PermissionKey, PermissionLev
     'settings.edit': 'blocked',
     'users.manage': 'blocked',
     'health.view': 'blocked',
+    'manual.view': 'blocked',
   },
   inspector: {
     'jobs.notes': 'allowed',
@@ -129,6 +131,7 @@ export const BUILT_IN_DEFAULTS: Record<Role, Record<PermissionKey, PermissionLev
     'settings.edit': 'blocked',
     'users.manage': 'blocked',
     'health.view': 'blocked',
+    'manual.view': 'blocked',
   },
 }
 

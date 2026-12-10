@@ -28,6 +28,7 @@ import { addJobAppointment, bookInspection, getFieldAppLink } from '@/lib/mcp/to
 import { bookTradeVisit, getSchedule, listUnbooked } from '@/lib/mcp/tools/schedule'
 import { listDoneForYou, undoDoneForYou } from '@/lib/mcp/tools/auto-actions'
 import { getOfficeMemory, remember } from '@/lib/mcp/tools/memory'
+import { readManual } from '@/lib/mcp/tools/manual'
 import { closeJobTool, reopenJobTool } from '@/lib/mcp/tools/close-jobs'
 import { updateJobContactTool, updateJobDetailsTool } from '@/lib/mcp/tools/job-details'
 import { decideHealthSuggestion, getAiCosts, getHealthCheck, listHealthSuggestions } from '@/lib/mcp/tools/health'
@@ -49,6 +50,7 @@ export const MCP_TOOLS: McpTool[] = [
   undoDoneForYou,
   remember,
   getOfficeMemory,
+  readManual,
   closeJobTool,
   reopenJobTool,
   updateJobDetailsTool,

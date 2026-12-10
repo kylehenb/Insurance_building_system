@@ -114,6 +114,7 @@ describe('voice, chat and card actions', () => {
   const tool: McpTool = {
     name: 'add_job_note', title: 'Add job note', description: 'Adds a note', permission: 'jobs.notes',
     inputSchema: { type: 'object', properties: {} },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     run: async () => ({ text: 'Added the note to IRC1001.' }),
   }
 
@@ -135,7 +136,7 @@ describe('voice, chat and card actions', () => {
 // voice and from a card read the same (and a card can be compared with what
 // was done). Anything else must be a system event (SYSTEM_EVENTS) or a
 // deliberate non-tool event listed here.
-const NON_TOOL_EVENTS = new Set(['job.stage', 'signing.revoke', 'signing.confirm', 'signing.reminders'])
+const NON_TOOL_EVENTS = new Set(['job.stage', 'signing.revoke', 'signing.confirm', 'signing.reminders', 'manual.write'])
 
 function files(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

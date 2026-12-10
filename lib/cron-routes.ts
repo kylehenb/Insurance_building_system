@@ -7,6 +7,7 @@ export const CRON_ROUTES = new Set([
   '/api/reports/index-embeddings',
   '/api/signing/reminders',
   '/api/learning/review',
+  '/api/manual/nightly',
   '/api/calendar/sync',
   '/api/jobs/review',
   '/api/health/watch',

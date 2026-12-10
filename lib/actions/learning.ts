@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { activeLessons, formatLessons } from '@/lib/learning/lessons'
+import { manualLearning } from '@/lib/manual/read'
 import { formatCases, recordLearning, similarCases, type Likeness, type LearningOutcome, type Situation } from '@/lib/learning/events'
 import { decodeEntities } from '@/lib/mail/summary'
 import type { ActionCard, CardStep } from './cards'
@@ -21,11 +22,11 @@ export const CARD_LIKENESS: Likeness = {
   minScore: 3,
 }
 
-type JobFacts = { insurer: string | null; job_type: string | null; current_stage: string | null; loss_type: string | null }
+type JobFacts = { insurer: string | null; job_type: string | null; current_stage: string | null; loss_type: string | null; phase: string | null }
 
 async function jobFacts(db: SupabaseClient, tenantId: string, jobId: string | null): Promise<JobFacts | null> {
   if (!jobId) return null
-  const { data } = await db.from('jobs').select('insurer, job_type, current_stage, loss_type').eq('tenant_id', tenantId).eq('id', jobId).maybeSingle()
+  const { data } = await db.from('jobs').select('insurer, job_type, current_stage, loss_type, phase').eq('tenant_id', tenantId).eq('id', jobId).maybeSingle()
   return (data as JobFacts | null) ?? null
 }
 
@@ -49,6 +50,8 @@ export async function cardSituation(
     job_type: job?.job_type ?? null,
     stage: job?.current_stage ?? null,
     loss_type: job?.loss_type ?? null,
+    // The job's phase picks the office manual's stage page (not a likeness fact)
+    phase: job?.phase ?? null,
   }
 }
 
@@ -65,13 +68,24 @@ export function situationText(s: Situation): string {
   return `${head}${s.subject ? ` — "${s.subject}"` : ''} — ${job}`
 }
 
-/** What the AI reads before proposing: lessons, then the most alike past cards. '' when there's nothing yet */
-export async function cardLearning(db: SupabaseClient, tenantId: string, situation: Situation, cardId: string): Promise<string> {
-  const [lessons, cases] = await Promise.all([
-    activeLessons(db, tenantId, FEATURE),
+/**
+ * What the AI reads before proposing: the office manual's pages for this
+ * card's stage, insurer and people (and what's been taught since they were
+ * written), then the most alike past cards. A company with no manual yet
+ * reads the lessons instead. '' when there's nothing yet.
+ */
+export async function cardLearning(db: SupabaseClient, tenantId: string, situation: Situation, cardId: string, opts: { withNext?: boolean } = {}): Promise<string> {
+  // Cards made before the phase was kept have none: no stage page rather than the wrong one
+  const phase = 'phase' in situation ? situation.phase : situation.on_job === 'no' ? null : undefined
+  const [manual, cases] = await Promise.all([
+    manualLearning(db, tenantId, {
+      phase: situation.on_job === 'no' ? null : phase, insurer: situation.insurer, withNext: opts.withNext,
+      people: [situation.sender_name, situation.sender_email, situation.sender_domain],
+    }),
     similarCases(db, { tenantId, feature: FEATURE, situation, likeness: CARD_LIKENESS, excludeSourceId: cardId }),
   ])
-  return [formatLessons(lessons), formatCases(cases)].filter(Boolean).join('\n\n')
+  const guidance = manual ?? formatLessons(await activeLessons(db, tenantId, FEATURE))
+  return [guidance, formatCases(cases)].filter(Boolean).join('\n\n')
 }
 
 // ── What changed ──

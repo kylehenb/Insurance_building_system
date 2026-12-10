@@ -68,6 +68,16 @@ Not done, left for Phase 3 if the learning needs it: separate entries for single
 
 ## Phase 1: the office manual (the "files and folders")
 
+**Built (Dec 2026).** What was built, and where it differs from the design below:
+1. **`manual_pages` and `manual_page_versions`** (server only). The stage pages follow the job phases (`stages/1-new-order` … `stages/8-closing`), not the older stage list below. Evidence is kept by a watermark (`learning_reviews` feature `manual`), not per page.
+2. **First draft** from the last 3 months (activity log, up to 120 sent emails, top senders and recipients, insurers, and the job-plan workflow), in two parallel AI calls. Midcity left out.
+3. **Nightly update** (`/api/manual/nightly`, 2:43am Perth): merges only the lessons taught or retired since the last write; no call when nothing changed.
+4. **Cards, job plans and the voice tools read it**: the matching stage page (plus the next one for job plans), the insurer's and people's pages, and anything taught since the last write. With no manual yet they read lessons as before. The job-plan prompt's built-in workflow stays for now.
+5. **`get_office_memory`** reads the people, insurer and writing pages when there's a manual.
+6. **`read_manual`** voice tool and **Settings → Office manual** (pages, history, Tell IRC, Write it now / Update now), separate from "What the AI has learned".
+7. **Permission `manual.view`**: admins only by default.
+
+
 ### What it is
 
 A set of plain-English pages, organised like a staff handbook:
@@ -236,7 +246,7 @@ Today, learning events are only recorded when someone decides on an AI proposal.
 ## Build order
 
 1. **Phase 0 (built):** structured fields, quote decisions logged, events named after tools.
-2. **Phase 1:**
+2. **Phase 1 (built):**
    - `manual_pages` and versions;
    - seed run;
    - nightly page rewrite;

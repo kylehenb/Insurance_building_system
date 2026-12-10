@@ -37,6 +37,12 @@ export default async function SettingsPage() {
 
   const aiAutomationCards: SettingsCard[] = [
     {
+      name: 'Office manual',
+      route: '/dashboard/settings/manual',
+      description: 'How the office works — written and kept up to date by IRC from what you do and say. Admins only by default',
+      icon: <BookOpen className="w-4 h-4" />,
+    },
+    {
       name: 'What the AI has learned',
       route: '/dashboard/settings/learning',
       description: 'How often the AI gets action cards right, and the lessons it has learned from what the office does',

@@ -37,6 +37,10 @@
       "schedule": "13 18 * * *"
     },
     {
+      "path": "/api/manual/nightly",
+      "schedule": "43 18 * * *"
+    },
+    {
       "path": "/api/calendar/sync",
       "schedule": "*/5 * * * *"
     },

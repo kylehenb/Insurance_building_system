@@ -2670,7 +2670,8 @@ The floating chat and the dashboard chat (`POST /api/ai/assistant`, `lib/ai/assi
 | `list_done_for_you(days?)` | read | `listAutoActions` (`lib/automation/auto-bookings.ts`, §23.19) | What IRC did by itself from the office's own words (trades' days from sent emails), with the words it went on and whether it was undone |
 | `undo_done_for_you(id, reason?)` | change — permission `jobs.edit` | `undoAutoAction` (§23.19) | Puts the visit back to its earlier day(s), or off the schedule. The reason is recorded for the learning module |
 | `remember(what, about?)` | change (lessons) — permission `actions.review` | `debrief` (`lib/learning/debrief.ts`, §24.8) | Teaches IRC something to do from now on; turned into takeaways in the office memory and read back |
-| `get_office_memory(about?)` | read | `officeMemory` (§24.8) | What the office taught about people, companies and how it writes — read before writing anything in the office's voice |
+| `get_office_memory(about?)` | read | `officeMemory` (§24.8), or `pagesFor` (§27) once there's a manual | What the office taught about people, companies and how it writes — read before writing anything in the office's voice. With a manual: the matching people, insurer and writing pages, plus anything taught since it was last written |
+| `read_manual(page?)` | read — permission `manual.view` | `listPages`, `getPage`, `pagesFor` (`lib/manual/`, §27) | The office manual: the list of pages and recent changes, or one page found by path, title, person, insurer or a word |
 | `close_job(job_number, reason)` | change (`jobs.closed_by_hand`) — permission `jobs.change_stage` | `closeJobs` (`lib/jobs/close.ts`, §23.15) | Closes a job by hand as complete / declined / cancelled / no_decision; the phase shows Closed with that reason. Same as Jobs → Close Old Jobs |
 | `reopen_job(job_number)` | change (`jobs.closed_by_hand`) — permission `jobs.change_stage` | `reopenJob` (`lib/jobs/close.ts`) | Takes a hand close off (refuses a job that wasn't closed by hand); the phase comes from the records again. Same as the Reopen link on the job's banner |
 | `update_job_details(job_number, claim_number?, property_address?, adjuster?, adjuster_reference?, loss_type?, date_of_loss?, sum_insured?, excess?, claim_description?, special_instructions?, order_sender_name?, order_sender_email?, clear?)` | change (`jobs`) — permission `jobs.edit` | `updateJobDetails` (`lib/jobs/details.ts`) | The fields of the job's Overview → Job Details panel. Only fields given change; `clear` blanks fields. Every value is checked before anything is saved (loss type from `LOSS_TYPES` via `normaliseLossType`, date YYYY-MM-DD, amounts in dollars, email). Says each change from → to; nothing to change says so. Not the insurer, assigned to, overview notes or job number (panel-only fields, `voice: false` in `JOB_DETAIL_FIELDS`). The panel's Save goes through the same code: `PATCH /api/jobs/[jobId]/details` → `saveJobEdit`, permission `jobs.edit`, logged as `job.edit` |
@@ -4952,9 +4953,34 @@ Not held yet:
 
 ---
 
+## 27. Office manual (`lib/manual`)
+
+A staff handbook IRC writes and keeps up to date itself, from what the office does and what it's taught. It's the one place the AI reads for how the office works. Plan: `docs/self-improving-office-plan.md`.
+
+### 27.1 Pages
+- **`manual_pages`** (`tenant_id`, `path`, `title`, `body` markdown, `keys`, `version`, `updated_by`): server only (RLS on, no browser access). **`manual_page_versions`** keeps every earlier version with who wrote it and why.
+- Paths: `stages/1-new-order` … `stages/8-closing`, one per job phase (`STAGE_PAGES` in `lib/manual/pages.ts`); `standards`; `writing`; `people/<name>`; `insurers/<name>`. `keys` are lower-case names and email addresses a page is found by.
+- `savePage` writes a new version only when the text changed (body up to 8,000 characters).
+
+### 27.2 Who writes it (`lib/manual/writer.ts`)
+- **First draft:** the last 3 months of the activity log (done, minus views and Midcity), up to 120 sent emails, top senders and recipients, insurers, today's lessons and the job-plan workflow. Two AI calls in parallel (feature `manual-write`, streamed): stage and office pages; insurer and people pages. Timing is never taken from how slow things were.
+- **Nightly** (`/api/manual/nightly`, `43 18 * * *` UTC, tenants active in the last 14 days): merges the lessons taught, changed or retired since the last write (watermark: `learning_reviews` feature `manual`) into the pages they concern. Nothing changed means no AI call.
+- **Write it now / Update now** in Settings → Office manual (`settings.edit`), logged as `manual.write`.
+
+### 27.3 Who reads it (`lib/manual/read.ts`)
+- `manualLearning(db, tenant, about)` gives the stage page for the job's phase (and the next one with `withNext`), the insurer's and people's pages, plus `action_card` and `office` lessons taught since the last write. Action cards and job plans read it through `cardLearning`; with no manual they read `formatLessons(activeLessons(...))` as before. Similar past cases are still added.
+- `get_office_memory` reads the people, insurer and writing pages; `read_manual` reads any page.
+
+### 27.4 Settings → Office manual
+- Readable with **`manual.view`** (Admin group; blocked for Office and Inspector by default; `user_permission_level` matches).
+- Pages grouped by section, each page's history, what's been taught since the last write, and **Tell IRC** on a page (the debrief, feature `office`, needs `actions.review`).
+
+---
+
 *Spec version: 3.3 — May 3, 2026*
 *Built for: Windsurf / Cursor AI-assisted development*
 *Owner: Kyle Bindon — Insurance Repair Co, Perth WA*
+*Changes (Dec 2026): Added Section 27 (Office manual): `manual_pages` and versions, the first draft and nightly update, cards, job plans and `get_office_memory` reading it, the `read_manual` voice tool, Settings → Office manual and the `manual.view` permission. Activity log entries get structured fields (`event`, `facts`, trigger).*
 *Changes (Nov 2026): Action cards no longer propose job notes or filing (the card AI files a conversation itself, or as admin); quote decisions are never chased by IRC (waiting on, the job review, card reminders); the lapse warning was dropped. Added §23.16, the job ledger: system events (`recordSystemEvent`, `activity_log.via 'system'`) and the job's activity merged into its Comms feed, `get_job_history`, and "What happened lately" in `get_job_summary`.*
 *Changes (Nov 2026): Added §25.6: AI costs by feature and model (a collapsed section of the health panel, `/api/health/ai-costs`), and the voice tools `get_health_check`, `get_ai_costs`, `list_health_suggestions` and `decide_health_suggestion` (§10b).*
 *Changes (Nov 2026): Added §25.5, health check part 4: `health_suggestions` (accept, dismiss, mark done or reopen; repeats counted; recent dismissals not raised again), decisions recorded in the learning module as `health_suggestion`, the review reading past decisions and following up accepted changes, and repeated manual steps from the activity log.*
