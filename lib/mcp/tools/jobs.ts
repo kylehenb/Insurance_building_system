@@ -13,6 +13,7 @@ import { JobNoteError, addJobNote as saveJobNote, listJobNotes } from '@/lib/com
 import { searchJobs, type JobMatch } from '@/lib/jobs/search'
 import { jobLedger } from '@/lib/communications/ledger'
 import { describeContact, jobContacts } from '@/lib/jobs/details'
+import { fieldAppLink } from '@/lib/inspections/booking'
 
 // Finding a job, a job at a glance, and adding a note to it. The summary is assembled from
 // the job's phase and next step (lib/jobs/phase.ts), the dashboard's pending actions,
@@ -45,7 +46,7 @@ export const getJobSummary: McpTool = {
   name: 'get_job_summary',
   title: 'Job summary',
   description: [
-    'Everything about a job at a glance: who and where, its phase (Awaiting attendance, Report & quote, Awaiting decision, Awaiting signature, In repair, Invoicing or Closed) and next step, pending actions from the dashboard, appointments in the calendar, work orders, quotes/reports/invoices,',
+    'Everything about a job at a glance: who and where, the field app link for its open inspection, its phase (Awaiting attendance, Report & quote, Awaiting decision, Awaiting signature, In repair, Invoicing or Closed) and next step, pending actions from the dashboard, appointments in the calendar, work orders, quotes/reports/invoices,',
     'signing, excess, the latest emails, the job notes and what happened lately (sends, changes, payments — get_job_history has it all). Use it for "what\'s happening on IRC…" and summarise it for the user — lead with the stage, the next step and anything waiting on them.',
   ].join(' '),
   inputSchema: {
@@ -98,6 +99,13 @@ export const getJobSummary: McpTool = {
         const day = 86_400_000
         const events = await jobAppointments(ctx.supabase as unknown as RawClient, ctx.tenantId, job.id, { from: new Date(Date.now() - 14 * day), to: new Date(Date.now() + 60 * day) })
         return events.length ? events.map(e => `- ${spokenEventTime(e.start_at)}: ${e.summary ?? '(no title)'}${e.start_at && e.start_at < new Date().toISOString() ? ' (past)' : ''}`).join('\n') : null
+      }),
+      section('Field app', async () => {
+        const { data } = await (ctx.supabase as unknown as RawClient).from('inspections')
+          .select('id, inspection_ref, form_submitted_at').eq('tenant_id', ctx.tenantId).eq('job_id', job.id)
+          .order('created_at', { ascending: false })
+        const open = ((data as { id: string; inspection_ref: string | null; form_submitted_at: string | null }[] | null) ?? []).filter(i => !i.form_submitted_at)
+        return open.length ? open.map(i => `- ${i.inspection_ref ? `${i.inspection_ref}: ` : ''}${fieldAppLink(i.id, { insurer: full?.insurer })}`).join('\n') : null
       }),
       section('Recent job notes', async () => {
         const notes = await listJobNotes(ctx.supabase, { tenantId: ctx.tenantId, jobId: job.id, limit: RECENT_NOTES })

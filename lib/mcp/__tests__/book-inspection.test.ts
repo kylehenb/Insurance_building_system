@@ -116,3 +116,43 @@ describe('book_inspection', () => {
     expect(saveJobNote).not.toHaveBeenCalled()
   })
 })
+
+describe('get_field_app_link', () => {
+  it('gives the field app link and the event text without booking anything', async () => {
+    const { getFieldAppLink } = await import('../tools/calendar')
+    const out = await getFieldAppLink.run({ job_number: 'IRC1079', note: 'Dog in the yard' }, ctx())
+    expect(out.isError).toBeUndefined()
+    expect(out.text).toContain('Field app link for IRC1079: https://irc.test/field/i1')
+    expect(out.text).toContain('Title: Inspection — IRC1079 — 187C Leake Street, Belmont, WA 6104')
+    expect(out.text).toContain('Location: 187C Leake Street, Belmont, WA 6104')
+    expect(out.text).toContain('Booking: Dog in the yard')
+    expect(out.data).toMatchObject({ field_app_link: 'https://irc.test/field/i1', inspection_ref: 'BAR-IRC1079-1' })
+    expect(insert).not.toHaveBeenCalled()
+    expect(patch).not.toHaveBeenCalled()
+    expect(tables.inspections[0].status).toBe('unscheduled')
+    expect(getFieldAppLink.annotations?.readOnlyHint).toBe(true)
+    expect(getFieldAppLink.permission).toBeUndefined()
+  })
+
+  it('says so when the job has no open inspection', async () => {
+    const { getFieldAppLink } = await import('../tools/calendar')
+    tables.inspections = []
+    const out = await getFieldAppLink.run({ job_number: 'IRC1079' }, ctx())
+    expect(out.isError).toBeUndefined()
+    expect(out.text).toMatch(/no open inspection in IRC yet, so there's no field app link/)
+    expect((out.data as { field_app_link: string | null }).field_app_link).toBeNull()
+  })
+
+  it('opens Midcity\'s field app for a Midcity job', async () => {
+    const { getFieldAppLink } = await import('../tools/calendar')
+    tables.jobs = [{ ...JOB, insurer: 'Midcity' }]
+    const out = await getFieldAppLink.run({ job_number: 'IRC1079' }, ctx())
+    expect(out.text).toContain('https://irc.test/midcity/field/i1')
+  })
+
+  it('unknown job', async () => {
+    const { getFieldAppLink } = await import('../tools/calendar')
+    const out = await getFieldAppLink.run({ job_number: 'IRC9999' }, ctx())
+    expect(out.isError).toBe(true)
+  })
+})
