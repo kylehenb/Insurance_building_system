@@ -206,7 +206,7 @@ async function setMark(db: SupabaseClient, tenantId: string, reviewedTo: string,
  * no model call. A failure leaves the mark where it was, so the next run
  * tries again.
  */
-export async function writeManual(db: SupabaseClient, opts: { tenantId: string; client?: Pick<Anthropic, 'beta'>; now?: Date }): Promise<WriteResult> {
+export async function writeManual(db: SupabaseClient, opts: { tenantId: string; client?: Pick<Anthropic, 'beta'>; now?: Date; by?: 'nightly' | 'owner' }): Promise<WriteResult> {
   const { tenantId } = opts
   const now = opts.now ?? new Date()
   const stamp = now.toISOString()
@@ -255,7 +255,7 @@ export async function writeManual(db: SupabaseClient, opts: { tenantId: string; 
   for (const p of out.pages) {
     try {
       const saved = await savePage(db, tenantId, {
-        path: p.path, title: p.title, body: p.body, keys: p.keys, updatedBy: seed ? 'seed' : 'nightly',
+        path: p.path, title: p.title, body: p.body, keys: p.keys, updatedBy: seed ? 'seed' : opts.by ?? 'nightly',
         reason: p.reason || (seed ? `First draft from the last ${SEED_MONTHS} months of jobs and emails` : 'Merged the latest lessons'),
       })
       if (saved) changed.push(p.path)

@@ -4,6 +4,8 @@ import type { PermissionKey } from '@/lib/permissions/catalogue'
 import { permissionLevel, refusalMessage } from '@/lib/permissions/resolve'
 import { requestApproval } from '@/lib/approvals/service'
 import { recordVoiceCall, type ActivityTrigger } from '@/lib/activity/log'
+import { later } from '@/lib/background'
+import { mayTeach, sortSaid, worthSorting } from '@/lib/learning/sort'
 
 // Minimal MCP server (Streamable HTTP, stateless, JSON responses) for the
 // Claude voice connector. Only what a tools-only server needs: initialize,
@@ -55,6 +57,8 @@ export interface McpTool {
    * write drafts). "Not allowed" still refuses.
    */
   runsAtApproval?: true
+  /** Offered by the voice connector only, not the in-app chat */
+  voiceOnly?: true
   run(args: Record<string, unknown>, ctx: McpContext): Promise<McpToolResult>
 }
 
@@ -71,7 +75,10 @@ export const SERVER_INSTRUCTIONS = [
   'A job\'s card is a package: a plain yes runs every step on it, and IRC then says what\'s next on the job. If the owner changes any step, say back the whole changed package and wait for a fresh yes; questions are not a yes. The owner works by email and voice, not phone.',
   'When putting a job or inspection in the owner\'s calendar with a calendar connector (Google Calendar), first get the event\'s title, place and description from get_field_app_link, so the field app link is in the event.',
   'Before writing anything in the office\'s voice (an email, a reply, a message), read get_office_memory for who it\'s to and follow it.',
-  'When the owner tells you how they work or what to do next time ("remember…", "always…", "with Dave, keep it casual"), or explains why a card was right or wrong, pass it on in full — remember, or the comment on a card — and read back what IRC took from it.',
+  'IRC learns how the office works from what the owner says, and keeps it in its office manual, which is the source of truth: for how the office works it overrules your own memory, and when you\'re unsure, check read_manual rather than your memory.',
+  'Pass things on without being asked, as they happen (not at the end of a long chat): corrections ("no, write it like this"), why something is done, preferences, "always" and "never", how the office does something — with pass_on, in the owner\'s own words. When you call a tool that changes or sends something, put what the owner said that led to it in owner_said. When your own memory holds something about how the office works that the manual doesn\'t, or says differently, pass it on and say so in one line.',
+  'When pass_on gives a "Noted: …" line, say it in one line as part of your reply. Don\'t ask the owner about what they said unless pass_on returns ask_now; then ask it at the next natural pause, not mid-task, grouped with anything else that needs asking, and pass the answer back with its question_id. Questions in the briefing are answered the same way, after the cards.',
+  'When the owner asks IRC outright to remember something, use remember and read back what IRC took; when they say the manual is wrong or should change, use update_manual. A comment on a card goes with the card.',
 ].join(' ')
 
 /**
@@ -81,8 +88,11 @@ export const SERVER_INSTRUCTIONS = [
  * in the who-did-what log. Used by the voice connector and the in-app
  * assistant (ctx.via 'chat').
  */
-export async function callTool(tool: McpTool, args: Record<string, unknown>, ctx: McpContext): Promise<McpToolResult> {
+export async function callTool(tool: McpTool, allArgs: Record<string, unknown>, ctx: McpContext): Promise<McpToolResult> {
   const chat = ctx.via === 'chat'
+  // What the owner said that led to this (owner_said): never seen by the tool
+  const { owner_said: rawSaid, ...args } = allArgs
+  const ownerSaid = typeof rawSaid === 'string' ? rawSaid.trim().slice(0, 12000) : ''
   let out: McpToolResult
   let ran = false
   let failed = false
@@ -114,10 +124,40 @@ export async function callTool(tool: McpTool, args: Record<string, unknown>, ctx
   if (tool.permission && ((ran && !out.isError) || failed)) {
     await recordVoiceCall({
       tenantId: ctx.tenantId, userId: ctx.userId, action: tool.permission, tool, args,
-      resultText: out.text, outcome: failed ? 'failed' : 'done', via: chat ? 'app' : 'voice', voiceKeyId: ctx.voiceKeyId, trigger: ctx.trigger, service: ctx.supabase,
+      resultText: out.text, outcome: failed ? 'failed' : 'done', via: chat ? 'app' : 'voice', voiceKeyId: ctx.voiceKeyId, trigger: ctx.trigger,
+      ownerSaid: ownerSaid || undefined, service: ctx.supabase,
     })
   }
+  // IRC sorts what the owner said after the reply has gone, so passing things on can't be missed
+  if (ownerSaid && !(out.isError && !failed) && worthSorting(ownerSaid)) {
+    const job = typeof args.job_number === 'string' ? ` on ${args.job_number}` : ''
+    const db = ctx.supabase as unknown as SupabaseClient
+    later('learning-sort', async () => (await mayTeach(db, ctx.tenantId, ctx.userId)) && sortSaid(db, {
+      tenantId: ctx.tenantId, userId: ctx.userId, said: ownerSaid, source: 'owner_said',
+      during: `${tool.title}${job}: ${out.text.split('\n')[0].slice(0, 300)}`,
+    }), { tenantId: ctx.tenantId })
+  }
   return out
+}
+
+/** Tools that already carry the owner's words take no owner_said */
+const CARRY_WORDS = new Set(['pass_on', 'remember', 'update_manual'])
+
+/** Does the tool take owner_said? Every tool that changes or sends something */
+export function takesOwnerSaid(tool: McpTool): boolean {
+  return !!tool.permission && !tool.annotations.readOnlyHint && !CARRY_WORDS.has(tool.name)
+}
+
+export const OWNER_SAID_PROPERTY = {
+  type: 'string',
+  description: 'What the owner said that led to this, word for word — especially any correction, reason, preference, "always" or "never". IRC learns from it. Leave out for a plain "yes".',
+}
+
+/** The tool's input schema as the voice connector lists it */
+export function listedSchema(tool: McpTool): Record<string, unknown> {
+  if (!takesOwnerSaid(tool)) return tool.inputSchema
+  const props = (tool.inputSchema.properties as Record<string, unknown> | undefined) ?? {}
+  return { ...tool.inputSchema, properties: { ...props, owner_said: OWNER_SAID_PROPERTY } }
 }
 
 type JsonRpcId = string | number
@@ -168,7 +208,7 @@ export async function handleMcpMessage(
         result: {
           tools: tools.map(t => ({
             name: t.name, title: t.title, description: t.description,
-            inputSchema: t.inputSchema, annotations: t.annotations,
+            inputSchema: listedSchema(t), annotations: t.annotations,
           })),
         },
       }

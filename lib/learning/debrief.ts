@@ -19,11 +19,11 @@ export const DEBRIEF_MODEL = process.env.AI_DEBRIEF_MODEL || 'claude-haiku-5-5'
 export { OFFICE }
 /** Up to ~10 minutes of talking */
 export const MAX_SAID = 12000
-const MAX_POINTS = 4
+export const MAX_POINTS = 4
 
-export type DebriefPoint = { id: string; lesson: string; applies_when: string; shared: boolean; tone: 'positive' | 'neutral' | 'negative'; replaced?: boolean }
+export type DebriefPoint = { id: string; lesson: string; applies_when: string; shared: boolean; tone: 'positive' | 'neutral' | 'negative'; replaced?: boolean; provisional?: boolean }
 
-const TAKEAWAYS: Anthropic.Beta.BetaTool = {
+export const TAKEAWAYS: Anthropic.Beta.BetaTool = {
   name: 'record_takeaways',
   description: 'Record what to do differently (or keep doing) from now on. Call it once; an empty list when nothing general was said.',
   input_schema: {
@@ -94,7 +94,7 @@ export async function debrief(db: SupabaseClient, params: {
     const { data: lessonRows } = await db.from('learning_lessons').select('id, feature, applies_when, lesson')
       .eq('tenant_id', params.tenantId).eq('status', 'active').in('feature', [...new Set([params.feature, OFFICE])])
       .order('updated_at', { ascending: false }).limit(40)
-    const lessons = (lessonRows as { id: string; feature: string; applies_when: string; lesson: string }[] | null) ?? []
+    const lessons = (lessonRows as CurrentLesson[] | null) ?? []
     const refs = new Map(lessons.map((l, i) => [`L${i + 1}`, l]))
 
     const prompt = [
@@ -115,30 +115,45 @@ export async function debrief(db: SupabaseClient, params: {
     const call = response.content.find((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use' && b.name === TAKEAWAYS.name)
     const points = Array.isArray((call?.input as { points?: unknown } | undefined)?.points) ? (call!.input as { points: Record<string, unknown>[] }).points : []
 
-    const saved: DebriefPoint[] = []
-    const now = new Date().toISOString()
-    for (const p of points.slice(0, MAX_POINTS)) {
-      const lesson = str(p.lesson).slice(0, 600)
-      const applies = str(p.applies_when).slice(0, 300)
-      if (!lesson || !applies) continue
-      const shared = p.shared === true
-      const tone = (['positive', 'neutral', 'negative'] as const).find(t => t === p.tone) ?? 'neutral'
-      const old = refs.get(str(p.replaces))
-      if (old) {
-        await db.from('learning_lessons').update({ lesson, applies_when: applies, feature: shared ? OFFICE : old.feature, source: 'taught', updated_at: now }).eq('id', old.id).eq('tenant_id', params.tenantId)
-        saved.push({ id: old.id, lesson, applies_when: applies, shared, tone, replaced: true })
-      } else {
-        const { data } = await db.from('learning_lessons').insert({
-          tenant_id: params.tenantId, feature: shared ? OFFICE : params.feature, applies_when: applies, lesson, status: 'active', source: 'taught', support_count: 1,
-        }).select('id').single()
-        if (data) saved.push({ id: (data as { id: string }).id, lesson, applies_when: applies, shared, tone })
-      }
-    }
+    const saved = await saveTakeaways(db, params.tenantId, params.feature, points, refs)
     return saved
   } catch (err) {
     console.error('[learning] debrief failed:', err)
     return []
   }
+}
+
+export type CurrentLesson = { id: string; feature: string; applies_when: string; lesson: string; provisional?: boolean }
+
+/**
+ * Saves takeaways as lessons that work at once: a new lesson, or an update to
+ * the current lesson it names in replaces (L1, L2… from refs). shared ones go
+ * in the office memory. provisional: decided by IRC itself, not yet borne out.
+ */
+export async function saveTakeaways(db: SupabaseClient, tenantId: string, feature: string, points: Record<string, unknown>[], refs: Map<string, CurrentLesson>, opts: { provisional?: (p: Record<string, unknown>) => boolean } = {}): Promise<DebriefPoint[]> {
+  const saved: DebriefPoint[] = []
+  const now = new Date().toISOString()
+  for (const p of points.slice(0, MAX_POINTS)) {
+    const lesson = str(p.lesson).slice(0, 600)
+    const applies = str(p.applies_when).slice(0, 300)
+    if (!lesson || !applies) continue
+    const shared = p.shared === true
+    const tone = (['positive', 'neutral', 'negative'] as const).find(t => t === p.tone) ?? 'neutral'
+    const provisional = opts.provisional?.(p) ?? false
+    // Only written when set, so lessons save where the column isn't there yet
+    const flag = provisional ? { provisional: true } : opts.provisional ? { provisional: false } : {}
+    const old = refs.get(str(p.replaces))
+    if (old) {
+      await db.from('learning_lessons').update({ lesson, applies_when: applies, feature: shared ? OFFICE : old.feature, source: 'taught', updated_at: now, ...flag }).eq('id', old.id).eq('tenant_id', tenantId)
+      saved.push({ id: old.id, lesson, applies_when: applies, shared, tone, replaced: true, ...(provisional ? { provisional } : {}) })
+    } else {
+      const { data } = await db.from('learning_lessons').insert({
+        tenant_id: tenantId, feature: shared ? OFFICE : feature, applies_when: applies, lesson, status: 'active', source: 'taught', support_count: 1, ...flag,
+      }).select('id').single()
+      if (data) saved.push({ id: (data as { id: string }).id, lesson, applies_when: applies, shared, tone, ...(provisional ? { provisional } : {}) })
+    }
+  }
+  return saved
 }
 
 /** "Got it: • … • …" for a voice reply; '' when nothing was taken away */

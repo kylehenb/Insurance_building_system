@@ -95,7 +95,7 @@ function caseLine(ref: string, e: LearningEvent): string {
 }
 
 function lessonLine(ref: string, l: LessonRow): string {
-  const record = `${l.support_count} for, ${l.contradict_count} against${l.source === 'taught' ? ', TAUGHT by the office' : ''}${(l as { feature?: string }).feature === 'office' ? ', office memory' : ''}`
+  const record = `${l.support_count} for, ${l.contradict_count} against${(l as { provisional?: boolean }).provisional ? ', PROVISIONAL — IRC\'s own reading of something the owner said, not their words: let the cases confirm or retire it' : l.source === 'taught' ? ', TAUGHT by the office' : ''}${(l as { feature?: string }).feature === 'office' ? ', office memory' : ''}`
   return l.status === 'active'
     ? `${ref} [${record}] When: ${l.applies_when}\n   ${l.lesson.replace(/\n/g, '\n   ')}`
     : `${ref} [RETIRED: ${l.retired_reason ?? 'no reason'}] When: ${l.applies_when}\n   ${l.lesson.replace(/\n/g, '\n   ')}`
@@ -161,7 +161,7 @@ export async function reviewFeature(
   }
 
   const { data: lessonRows, error: lessonErr } = await db.from('learning_lessons')
-    .select('id, feature, applies_when, lesson, status, source, support_count, contradict_count, evidence_ids, retired_reason')
+    .select('id, feature, applies_when, lesson, status, source, support_count, contradict_count, evidence_ids, retired_reason, provisional')
     // The office memory (§24.8) is kept with each feature's own lessons
     .eq('tenant_id', tenantId).in('feature', [...new Set([feature, 'office'])]).order('created_at', { ascending: true })
   if (lessonErr) throw new Error(lessonErr.message)

@@ -31,6 +31,8 @@ export const AI_FEATURES: Record<string, { label: string; what: string }> = {
   'field-roof-report': { label: 'Field roof report', what: 'writes the roof report on field submit' },
   'field-ai-review': { label: 'Field AI review', what: 'checks a field inspection before it\'s submitted' },
   'learning-review': { label: 'Nightly learning review', what: 'turns the office\'s decisions into lessons (a stronger model, once a night)' },
+  'learning-sort': { label: 'Sorting what the owner says', what: 'reads what Claude passes on (or what\'s typed in the chat) beside the office manual and keeps what matters as lessons' },
+  'manual-write': { label: 'Office manual', what: 'writes the office manual\'s first draft, and merges new lessons into its pages each night' },
   'health-review': { label: 'Health reviews', what: 'writes the weekly, monthly, quarterly and yearly health reviews' },
 }
 

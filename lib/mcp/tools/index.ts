@@ -27,8 +27,8 @@ import { addTodo, changeFollowUp, listFollowUps, listWaitingOn, setFollowUp } fr
 import { addJobAppointment, bookInspection, getFieldAppLink } from '@/lib/mcp/tools/calendar'
 import { bookTradeVisit, getSchedule, listUnbooked } from '@/lib/mcp/tools/schedule'
 import { listDoneForYou, undoDoneForYou } from '@/lib/mcp/tools/auto-actions'
-import { getOfficeMemory, remember } from '@/lib/mcp/tools/memory'
-import { readManual } from '@/lib/mcp/tools/manual'
+import { getOfficeMemory, passOn, remember } from '@/lib/mcp/tools/memory'
+import { readManual, updateManual } from '@/lib/mcp/tools/manual'
 import { closeJobTool, reopenJobTool } from '@/lib/mcp/tools/close-jobs'
 import { updateJobContactTool, updateJobDetailsTool } from '@/lib/mcp/tools/job-details'
 import { decideHealthSuggestion, getAiCosts, getHealthCheck, listHealthSuggestions } from '@/lib/mcp/tools/health'
@@ -49,8 +49,10 @@ export const MCP_TOOLS: McpTool[] = [
   listDoneForYou,
   undoDoneForYou,
   remember,
+  passOn,
   getOfficeMemory,
   readManual,
+  updateManual,
   closeJobTool,
   reopenJobTool,
   updateJobDetailsTool,

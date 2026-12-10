@@ -264,6 +264,8 @@ export async function recordVoiceCall(params: {
   voiceKeyId?: string
   /** A card's step (the card), or nothing when asked for directly */
   trigger?: ActivityTrigger | null
+  /** What the owner said that led to it (owner_said), kept with the facts */
+  ownerSaid?: string
   service: Service
 }): Promise<void> {
   const { service, tenantId } = params
@@ -281,6 +283,6 @@ export async function recordVoiceCall(params: {
   await recordActivity({
     tenantId, userId: params.userId, action: params.action, via: params.via ?? 'voice', outcome: params.outcome, jobId,
     summary: `${params.tool.title}: ${firstLine}`, detail: params.resultText, voiceKeyId: params.voiceKeyId,
-    event: params.tool.name, facts: params.args, trigger: params.trigger, service,
+    event: params.tool.name, facts: params.ownerSaid ? { ...params.args, owner_said: params.ownerSaid } : params.args, trigger: params.trigger, service,
   })
 }

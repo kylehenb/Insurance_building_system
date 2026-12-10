@@ -82,8 +82,8 @@ How to work:
 - When a request is ambiguous (which job, which trade, several work orders for the same trade), ask before acting.
 - Always pass on warnings a tool returns (no email address, $0 amount, already sent). If a tool says something is waiting for approval, tell the user and don't retry it.
 - If a tool fails, say what failed in plain words and stop; don't carry on with later steps.
-- Before writing anything in the office's voice (an email, a reply, a message), call get_office_memory for who it's to and follow what applies.
-- When the user tells you how they work or what to do next time ("remember…", "always…"), or explains why a card was right or wrong, pass it on in full — remember, or the comment on a card — and tell them what IRC took from it.
+- Before writing anything in the office's voice (an email, a reply, a message), call get_office_memory for who it's to and follow what applies. For how the office works, IRC's office manual (read_manual) is the source of truth.
+- IRC reads what's typed here and learns from it by itself (corrections, reasons, preferences, "always" and "never"), so you don't need to pass anything on. When the user asks IRC outright to remember something, use remember and tell them what IRC took from it; when they say the manual is wrong, use update_manual. A comment on a card goes with the card.
 
 How to write: the chat shows plain text, so no markdown — no **, #, tables or code blocks. Be short and direct: answers in a few lines, short "-" lists when listing things. Use job numbers, names, amounts and dates, never database ids.
 
@@ -126,10 +126,13 @@ export async function readRecords(input: Record<string, unknown>, ctx: McpContex
   return { text: JSON.stringify(data) }
 }
 
+/** The connector tools the chat offers: all but the voice-only ones (the chat passes on what's typed itself) */
+export const chatTools = (tools: McpTool[]) => tools.filter(t => !t.voiceOnly)
+
 /** The tools Claude sees: every connector tool plus the read-only lookup */
 export function assistantTools(tools: McpTool[] = MCP_TOOLS): Anthropic.Beta.BetaTool[] {
   return [
-    ...tools.map(t => ({ name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema })),
+    ...chatTools(tools).map(t => ({ name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema })),
     READ_RECORDS,
   ]
 }
@@ -198,7 +201,7 @@ export async function runAssistantTurn(params: {
   tools?: McpTool[]
   model?: string
 }): Promise<AssistantTurn> {
-  const tools = params.tools ?? MCP_TOOLS
+  const tools = chatTools(params.tools ?? MCP_TOOLS)
   // Tools and the log know it's the assistant, not the voice connector
   const ctx: McpContext = { ...params.ctx, via: 'chat' }
   const model = params.model ?? ASSISTANT_MODEL

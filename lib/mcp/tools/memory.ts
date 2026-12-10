@@ -3,6 +3,7 @@ import type { McpContext, McpTool, McpToolResult } from '@/lib/mcp/server'
 import { debrief, MAX_SAID, OFFICE, officeMemory, spokenTakeaways } from '@/lib/learning/debrief'
 import { formatManual, listPages, OFFICE_PAGES, pagesFor } from '@/lib/manual/pages'
 import { manualMark, unmergedLessons } from '@/lib/manual/read'
+import { CLAUDE_READS, sortSaid, type ClaudeRead } from '@/lib/learning/sort'
 
 // The office memory by voice and chat (tech spec §24.8): "remember, Dave at
 // Brush Bros likes it casual" teaches IRC anywhere, not just on a card; and
@@ -47,6 +48,51 @@ export const remember: McpTool = {
     })
     if (!points.length) return { text: 'I didn\'t take anything general from that to remember — say it as something to do from now on, e.g. "always…" or "with Dave, …".', data: { takeaways: [] } }
     return { text: spokenTakeaways(points), data: { takeaways: points } }
+  },
+}
+
+export const passOn: McpTool = {
+  name: 'pass_on',
+  title: 'Pass on what the owner said',
+  description: [
+    'Passes on to IRC something the owner said that matters for next time, so IRC learns it and keeps the office manual right. Call it without being asked, as it happens (not at the end of a long chat), whenever the owner corrects something ("no, write it like this"), explains why, states a preference, says "always" or "never", or describes how the office does something. Also when your own memory has something about how the office works that isn\'t in IRC\'s manual or says it differently: pass that on too (and say so in one line) — IRC\'s manual is the source of truth and wins.',
+    'said: the owner\'s own words, word for word, not a summary. claude_read: your first call on it. about: who or what it\'s about, if clear. during: what was going on.',
+    'What comes back: usually nothing to say, or one short "Noted: …" line to say as part of your normal reply. If it returns ask_now, ask that question at the next natural pause (not mid-task), then call pass_on again with the owner\'s answer as said and the question_id. Questions from the briefing are answered the same way. "remember" is still there for when the owner asks IRC outright to remember something.',
+  ].join(' '),
+  inputSchema: {
+    type: 'object',
+    properties: {
+      said: { type: 'string', description: 'The owner\'s words, word for word.' },
+      claude_read: { type: 'string', enum: [...CLAUDE_READS], description: 'one_off: this time only. situation: a rule for a person, company, insurer or kind of job. workflow: how the office does something. big: changes several things at once. feedback: about what IRC or you did.' },
+      about: { type: 'string', description: 'A person, company, insurer, job number or stage, if clear.' },
+      during: { type: 'string', description: 'What was going on, e.g. "replying to Dave\'s email on IRC1068".' },
+      question_id: { type: 'string', description: 'When this answers a question IRC asked (ask_now, or the briefing): its question_id.' },
+    },
+    required: ['said'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  // The same as remember, and teaching from an action card
+  permission: 'actions.review',
+  // The chat passes on what's typed itself (lib/ai/assistant.ts)
+  voiceOnly: true,
+
+  async run(args, ctx): Promise<McpToolResult> {
+    const said = str(args.said).slice(0, MAX_SAID)
+    if (!said) return { text: 'Pass on what the owner said, in their words.', isError: true }
+    const read = CLAUDE_READS.find(r => r === args.claude_read) as ClaudeRead | undefined
+    const out = await sortSaid(db(ctx), {
+      tenantId: ctx.tenantId, userId: ctx.userId, said, source: 'pass_on', claudeRead: read ?? null,
+      about: str(args.about) || null, during: str(args.during) || null, questionId: str(args.question_id) || null,
+    })
+    const data = { decision: out.decision, stakes: out.stakes, saved: out.saved, dropped: out.dropped, noted: out.noted, ask_now: out.ask_now, pages: out.pages }
+    if (out.ask_now) {
+      return { text: `Nothing kept yet — IRC needs to check first. At the next natural pause (not mid-task), ask the owner: "${out.ask_now.question}" Then pass on their answer with question_id ${out.ask_now.question_id}.`, data }
+    }
+    if (out.noted) {
+      return { text: `${out.noted}\nSay that in one line as part of your reply; don't ask about it.${out.later_question ? ' (IRC will check one thing about it in a later briefing.)' : ''}`, data }
+    }
+    return { text: 'Recorded — nothing to change. No need to mention it.', data }
   },
 }
 

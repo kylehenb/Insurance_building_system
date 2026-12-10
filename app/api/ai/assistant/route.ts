@@ -1,8 +1,11 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient, createServiceClient } from '@/lib/supabase/server'
 import { sessionUser, unauthorized } from '@/lib/auth/session'
 import { runAssistantTurn } from '@/lib/ai/assistant'
+import { later } from '@/lib/background'
+import { mayTeach, sortSaid, worthSorting } from '@/lib/learning/sort'
 
 // The in-app assistant (floating chat and dashboard chat): Claude with the
 // voice connector's tools, acting as the signed-in user — lib/ai/assistant.ts.
@@ -223,6 +226,14 @@ export async function POST(req: NextRequest) {
       userContent: userContent(last.content, context, file),
       ctx: { supabase: createServiceClient(), tenantId: user.tenantId, userId: user.userId },
     })
+    // IRC learns from what's typed, after the reply has gone (plan Phase 2; tech spec §24.9)
+    if (worthSorting(last.content)) {
+      const db = createServiceClient() as unknown as SupabaseClient
+      later('learning-sort', async () => (await mayTeach(db, user.tenantId, user.userId)) && sortSaid(db, {
+        tenantId: user.tenantId, userId: user.userId, said: last.content, source: 'chat',
+        during: `In IRC's chat (${context.split('\n')[0].slice(0, 200)}). The reply: ${turn.text.slice(0, 300)}`,
+      }), { tenantId: user.tenantId })
+    }
     return NextResponse.json(turn)
   } catch (err) {
     console.error('[assistant] turn failed:', err)

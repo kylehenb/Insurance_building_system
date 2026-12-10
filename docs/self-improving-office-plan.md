@@ -149,6 +149,13 @@ The rule is to read only the pages that apply:
 
 ## Phase 2: Claude passes on what the owner says, and IRC sorts it
 
+**Built (Dec 2026).** Where it differs from the design below:
+1. **`pass_on` sorts while Claude waits** (a few seconds on the small model), so it can return the "Noted" line or `ask_now`. `owner_said` and the chat are sorted after the reply.
+2. **The chat** doesn't offer `pass_on`: it sorts every typed message worth sorting itself.
+3. **`update_manual`** (owner's decision): changes a page by voice or chat, or brings the manual up to date now.
+4. **Provisional lessons** are a flag on the lesson (`provisional`), confirmed or retired by later things said or an answer. Unanswered briefing questions are asked again after two days and dropped after two weeks.
+5. **The briefing** brings the questions, the `standards` page and the owner's standing rules (for people allowed to read the manual).
+
 IRC never hears the conversation in the Claude app. It only receives tool calls. So Claude does the listening, and this is free on the owner's subscription.
 
 ### 2a. `pass_on`: a new connector tool
@@ -254,7 +261,7 @@ Today, learning events are only recorded when someone decides on an AI proposal.
    - office memory merged;
    - `read_manual`;
    - the settings page.
-3. **Phase 2:**
+3. **Phase 2 (built):**
    - `pass_on`;
    - `owner_said` in `callTool`;
    - reworded connector and chat instructions;

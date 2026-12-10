@@ -5,6 +5,10 @@ import { buildBriefing, type BriefingGroup } from '@/lib/plans/briefing'
 import { planText, type JobPlan } from '@/lib/plans/plan'
 import { plansOn } from '@/lib/plans/settings'
 import { planNow } from '@/lib/plans/run'
+import { briefingQuestions, mayTeach } from '@/lib/learning/sort'
+import { getPage } from '@/lib/manual/pages'
+import { permissionLevel } from '@/lib/permissions/resolve'
+import { OFFICE } from '@/lib/learning/lessons'
 
 // Job plans by voice (tech spec §26): the briefing — what needs the owner,
 // job by job, soonest to break first, each job's card a package of steps
@@ -24,6 +28,38 @@ export function nextOnJob(card: PlannedCard, job: string): string {
 const DEFAULT_JOBS = 3
 const MAX_JOBS = 10
 const db = (ctx: Parameters<McpTool['run']>[1]) => ctx.supabase as unknown as SupabaseClient
+
+/** A fresh chat starts ready (plan 2d): the manual's standards, and the office-wide rules the owner gave */
+async function howTheOfficeWorks(ctx: Parameters<McpTool['run']>[1]): Promise<string> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    if ((await permissionLevel(ctx.tenantId, ctx.userId, 'manual.view', ctx.supabase as any)) !== 'allowed') return ''
+    const standards = await getPage(db(ctx), ctx.tenantId, 'standards')
+    const { data } = await db(ctx).from('learning_lessons').select('applies_when, lesson')
+      .eq('tenant_id', ctx.tenantId).eq('feature', OFFICE).eq('status', 'active')
+      .order('support_count', { ascending: false }).order('updated_at', { ascending: false }).limit(40)
+    const general = ((data as { applies_when: string; lesson: string }[] | null) ?? [])
+      .filter(l => /\b(any|all|every|always|everyone|anyone|never)\b/i.test(l.applies_when)).slice(0, 8)
+    const parts = [
+      standards ? standards.body.slice(0, 2500) : '',
+      general.length ? `The owner's standing rules:\n${general.map(l => `- ${l.lesson}`).join('\n')}` : '',
+    ].filter(Boolean)
+    return parts.length ? `\n\nHOW THE OFFICE WORKS (IRC's office manual — follow it over your own memory; don't read this out):\n${parts.join('\n\n')}` : ''
+  } catch {
+    return ''
+  }
+}
+
+/** What IRC wasn't sure about, held for the briefing (plan 2c) */
+async function questionsText(ctx: Parameters<McpTool['run']>[1]): Promise<{ text: string; questions: { id: string; question: string }[] }> {
+  if (!(await mayTeach(db(ctx), ctx.tenantId, ctx.userId).catch(() => false))) return { text: '', questions: [] }
+  const questions = await briefingQuestions(db(ctx), ctx.tenantId)
+  if (!questions.length) return { text: '', questions: [] }
+  return {
+    text: `\n\nFrom earlier, IRC wasn't sure about ${questions.length === 1 ? 'one thing' : `${questions.length} things`} — ask after the cards, at a natural pause, together ("${questions.length === 1 ? 'One thing' : `${questions.length} things`} from earlier I wasn't sure about"); pass each answer on with pass_on and its question_id:\n${questions.map(q => `- ${q.question} (question_id ${q.id})`).join('\n')}`,
+    questions: questions.map(({ id, question }) => ({ id, question })),
+  }
+}
 
 const HEALTH: Record<string, string> = { calm: 'going smoothly', friction: 'some friction', pressure: 'under pressure' }
 
@@ -65,11 +101,13 @@ export const getBriefing: McpTool = {
       const { data: behind } = await db(ctx).from('job_plan_signals').select('job_id').eq('tenant_id', ctx.tenantId).eq('job_id', first).maybeSingle()
       if (behind && (await planNow(db(ctx), ctx.tenantId, first))) briefing = await buildBriefing(db(ctx), ctx.tenantId, { limit })
     }
-    if (!briefing.groups.length) return { text: 'Nothing needs you right now.', data: { ...briefing } }
+    const [asks, office] = await Promise.all([questionsText(ctx), howTheOfficeWorks(ctx)])
+    const data = { ...briefing, ...(asks.questions.length ? { learning_questions: asks.questions } : {}) }
+    if (!briefing.groups.length) return { text: `Nothing needs you right now.${asks.text}${office}`, data }
     const more = briefing.more_groups ? `\n…and ${briefing.more_groups} more after these.` : ''
     return {
-      text: `${briefing.cards} card${briefing.cards === 1 ? '' : 's'} on the list. Soonest to break first:\n${briefing.groups.map(groupText).join('\n')}${more}`,
-      data: { ...briefing },
+      text: `${briefing.cards} card${briefing.cards === 1 ? '' : 's'} on the list. Soonest to break first:\n${briefing.groups.map(groupText).join('\n')}${more}${asks.text}${office}`,
+      data,
     }
   },
 }
