@@ -57,7 +57,7 @@ export function ApprovalsPanel() {
       {items.length > 0 && (
         <div style={{ background: 'var(--paper)', border: '0.5px solid var(--line-2)', borderRadius: 10, overflow: 'hidden' }}>
           {items.map((a, i) => (
-            <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '12px 18px', borderTop: i ? '0.5px solid var(--line-faint)' : undefined }}>
+            <div key={a.id} className="ap-row" style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '12px 18px', borderTop: i ? '0.5px solid var(--line-faint)' : undefined }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 13, color: 'var(--ink)' }}>{a.summary}</div>
                 <div style={{ fontSize: 11, color: 'var(--faint)', marginTop: 3 }}>

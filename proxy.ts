@@ -95,6 +95,22 @@ export async function proxy(request: NextRequest) {
     return redirectResponse;
   }
 
+  // Phones opening the dashboard home (the action cards) get the phone
+  // version of the cards. Any query string, "?desktop=1" included, keeps
+  // the full view (a conversation link, a folder).
+  if (
+    user &&
+    pathname === "/dashboard" &&
+    !request.nextUrl.search &&
+    userAgent(request).device.type === "mobile"
+  ) {
+    const redirectResponse = NextResponse.redirect(new URL("/m/actions", request.url));
+    supabaseResponse.cookies.getAll().forEach((cookie) => {
+      redirectResponse.cookies.set(cookie);
+    });
+    return redirectResponse;
+  }
+
   return supabaseResponse;
 }
 
