@@ -5,6 +5,7 @@ import { refreshAutoConfirmSuggestions } from './auto-confirm'
 import type { LearningEvent } from './events'
 import { trackAi } from '@/lib/health/ai-usage'
 import { replayCheck, type Candidate, type ReplayFn } from './replay'
+import { askAboutSilentEdits, tidyJobLessons } from './tidy'
 
 // The nightly review (tech spec §24.5): a stronger model reads a feature's
 // new decisions — the untouched ones too — beside the earlier ones and the
@@ -363,6 +364,11 @@ export async function reviewAll(db: SupabaseClient, opts: { client?: Pick<Anthro
       console.error(`[learning] auto-confirm check of ${p.feature} for ${p.tenant_id} failed:`, err)
     }
     out.push(result)
+  }
+  // The tidy (tidy.ts): lessons about closed jobs retire, and silent edits are asked about once
+  for (const tenantId of new Set([...pairs.values()].map(p => p.tenant_id))) {
+    await tidyJobLessons(db, tenantId, now)
+    await askAboutSilentEdits(db, tenantId, now)
   }
   return out
 }
