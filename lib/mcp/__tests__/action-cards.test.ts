@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // voice-run steps as voice.
 
 const CARD_ID = '11111111-2222-3333-4444-555555555555'
+type Step = { id: string; tool: string; kind: string; summary: string; args: Record<string, unknown>; status?: string; result?: string }
 const card = (o: Record<string, unknown> = {}) => ({
   id: CARD_ID, tenant_id: 't1', job_id: 'j1', source: 'email', source_ref: 'abc1', trigger_ref: 'm1',
   title: 'Reply to Casey — confirm Thursday access', description: 'Casey asks about Thursday.', reasoning: 'Inspection is booked Thursday.',
@@ -13,7 +14,7 @@ const card = (o: Record<string, unknown> = {}) => ({
   steps: [
     { id: 's1', tool: 'send_email', kind: 'email', summary: 'Reply to casey@gmail.com', args: { mode: 'reply', conversation_id: 'abc1', to: 'casey@gmail.com', subject: 'Re: Access', body: 'Hi Casey, Thursday works.' } },
     { id: 's2', tool: 'add_job_note', kind: 'change', summary: 'Add job note — Access Thursday', args: { job_number: 'IRC1001', note: 'Access Thursday' } },
-  ],
+  ] as Step[],
   job: { id: 'j1', job_number: 'IRC1001', insured_name: 'Casey Smith' },
   conversation: { subject: 'Access Thursday?', from: 'Casey Smith', last_message_at: '2026-10-23T00:00:00Z', unread: true },
   ...o,
