@@ -71,8 +71,8 @@ async function doneByItself(ctx: Parameters<McpTool['run']>[1]): Promise<string>
   const { autoRunsSince } = await import('@/lib/actions/undo-auto')
   const runs = await autoRunsSince(db(ctx), ctx.tenantId, new Date(Date.now() - 86_400_000).toISOString())
   if (!runs.length) return ''
-  const lines = runs.map(r => `- ${r.title}${r.held.length ? ` (still held, can be stopped: ${r.held.join('; ')})` : ''}`)
-  return `\n\nDone by IRC by itself in the last day (say this briefly, once, after the cards; any it shouldn't have done can be undone from the card in the app, which also turns that off):\n${lines.join('\n')}`
+  const lines = runs.map(r => `- ${r.title}${r.held.length ? ` (still held, can be stopped: ${r.held.join('; ')})` : ''} (card ${r.card_id})`)
+  return `\n\nDone by IRC by itself in the last day (say this briefly, once, after the cards; if the owner says one shouldn't have happened, undo_auto_card undoes it and turns that off):\n${lines.join('\n')}`
 }
 
 /** What IRC wasn't sure about, held for the briefing (plan 2c) */

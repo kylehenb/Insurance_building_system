@@ -20,7 +20,7 @@ import { findContact } from '@/lib/mcp/tools/contacts'
 import { decideApprovalTool, listApprovalsTool } from '@/lib/mcp/tools/approvals'
 import { listActivityTool } from '@/lib/mcp/tools/activity'
 import { getBriefing, getJobPlan, planJobTool } from '@/lib/mcp/tools/plans'
-import { confirmActionCard, listActionCards, readActionCard, skipActionCard, starEmail, updateActionCard } from '@/lib/mcp/tools/action-cards'
+import { confirmActionCard, listActionCards, readActionCard, skipActionCard, starEmail, undoAutoActionCard, updateActionCard } from '@/lib/mcp/tools/action-cards'
 import { fileConversation, listJobFiles, listMailbox, organiseEmails, readConversation, saveDraftTool, sendEmailTool } from '@/lib/mcp/tools/mailbox'
 import { getJobPhoto } from '@/lib/mcp/tools/job-attachments'
 import { addTodo, changeFollowUp, listFollowUps, listWaitingOn, setFollowUp } from '@/lib/mcp/tools/follow-ups'
@@ -118,6 +118,7 @@ export const MCP_TOOLS: McpTool[] = [
   readActionCard,
   confirmActionCard,
   skipActionCard,
+  undoAutoActionCard,
   updateActionCard,
   starEmail,
   setFollowUp,

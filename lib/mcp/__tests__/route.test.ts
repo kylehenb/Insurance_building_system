@@ -109,6 +109,7 @@ describe('mcp route', () => {
       'read_action_card',
       'confirm_action_card',
       'clear_action_card',
+      'undo_auto_card',
       'update_action_card',
       'star_email',
       'set_follow_up',

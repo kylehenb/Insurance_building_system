@@ -71,12 +71,16 @@ vi.mock('@/lib/actions/confirm', () => {
   return { CardError, confirmCard: (...a: unknown[]) => (confirmCard as (...x: unknown[]) => unknown)(...a) }
 })
 
+// Undoing what IRC did by itself (§24.7): the same function as the card's Undo button
+const undoAutoCard = vi.fn(async (..._a: unknown[]): Promise<unknown> => ({ card: stored, stopped: ['Reply to casey@gmail.com'], alreadyDone: ['Add job note — Access Thursday'], switchedOff: [{ feature: 'action_step', kind: 'send_email:other' }] }))
+vi.mock('@/lib/actions/undo-auto', () => ({ undoAutoCard: (...a: unknown[]) => undoAutoCard(...a) }))
+
 // Job cards (§26): off unless a test turns them on
 const planNow = vi.fn(async (..._a: unknown[]): Promise<unknown> => null)
 vi.mock('@/lib/plans/run', () => ({ planNow: (...a: unknown[]) => planNow(...a) }))
 
 const ctx = { supabase: {} as never, tenantId: 't1', userId: 'u1', voiceKeyId: 'k9' }
-const { listActionCards, readActionCard, confirmActionCard, skipActionCard, starEmail, updateActionCard } = await import('../tools/action-cards')
+const { listActionCards, readActionCard, confirmActionCard, skipActionCard, starEmail, undoAutoActionCard, updateActionCard } = await import('../tools/action-cards')
 
 beforeEach(() => {
   stored = card()
@@ -177,6 +181,27 @@ describe('clear_action_card', () => {
     expect(skipCard).toHaveBeenLastCalledWith(ctx.supabase, 't1', CARD_ID, 'u1', 'done_elsewhere')
     stored = card({ status: 'done' })
     expect(await skipActionCard.run({ card_id: CARD_ID }, ctx)).toMatchObject({ isError: true, text: "That card is done — it can't be cleared now." })
+  })
+})
+
+describe('undo_auto_card', () => {
+  it('undoes a card IRC ran by itself with the app\'s own function, without logging it twice, and reads back what happened', async () => {
+    stored = card({ status: 'done', outcome: 'Auto-confirmed: 2 steps done' })
+    const out = await undoAutoActionCard.run({ card_id: CARD_ID }, ctx)
+    expect(undoAutoCard).toHaveBeenLastCalledWith(ctx.supabase, 't1', 'u1', CARD_ID, null, { log: false })
+    expect(out.text).toBe([
+      'Undone "Reply to Casey — confirm Thursday access".',
+      'Stopped before it went: Reply to casey@gmail.com — it\'s in Drafts.',
+      'Already done, so not undone: Add job note — Access Thursday.',
+      'IRC will ask first for this kind again.',
+    ].join('\n'))
+    expect(undoAutoActionCard.permission).toBe('actions.review')
+  })
+
+  it('says why when the card can\'t be undone', async () => {
+    const { CardError } = await import('@/lib/actions/confirm')
+    undoAutoCard.mockImplementationOnce(async () => { throw new CardError('Only a card IRC ran by itself can be undone', 409) })
+    expect(await undoAutoActionCard.run({ card_id: CARD_ID }, ctx)).toMatchObject({ isError: true, text: 'Only a card IRC ran by itself can be undone' })
   })
 })
 

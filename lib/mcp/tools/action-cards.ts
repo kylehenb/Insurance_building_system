@@ -286,6 +286,48 @@ export const skipActionCard: McpTool = {
   },
 }
 
+export const undoAutoActionCard: McpTool = {
+  name: 'undo_auto_card',
+  title: 'Undo what IRC did by itself',
+  description: [
+    'Undoes an action card IRC ran by itself (auto-confirmed) that it shouldn\'t have — "undo that", "that shouldn\'t have gone", "stop that email". Only for cards IRC did by itself: the briefing lists them, and list_action_cards with view done shows them ("Auto-confirmed: …").',
+    'Any email from it still held (they wait 15 minutes) is stopped and stays in Drafts; what already happened is read back, not reversed. The card counts as wrong, and IRC goes back to asking first for that kind of card or step until it earns it again.',
+    'Confirm which card first and read back what will happen. reason: why, in the user\'s words, if they say — IRC learns from it.',
+  ].join(' '),
+  inputSchema: {
+    type: 'object',
+    properties: {
+      card_id: { type: 'string', description: 'card_id from get_briefing or list_action_cards.' },
+      reason: { type: 'string', description: 'Why it shouldn\'t have run, in the user\'s words, in full.' },
+    },
+    required: ['card_id'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  permission: 'actions.review',
+
+  async run(args, ctx): Promise<McpToolResult> {
+    const card = await findCard({ card_id: args.card_id }, ctx)
+    if (isResult(card)) return card
+    const { undoAutoCard } = await import('@/lib/actions/undo-auto')
+    try {
+      const out = await undoAutoCard(db(ctx), ctx.tenantId, ctx.userId, card.id, str(args.reason) || null, { log: false })
+      const learned = str(args.reason) ? spokenTakeaways(await teachFromCard(db(ctx), ctx.tenantId, ctx.userId, card.id, str(args.reason))) : ''
+      const lines = [
+        `Undone "${card.title}".`,
+        out.stopped.length ? `Stopped before it went: ${out.stopped.join('; ')} — it's in Drafts.` : null,
+        out.alreadyDone.length ? `Already done, so not undone: ${out.alreadyDone.join('; ')}.` : null,
+        out.switchedOff.length ? 'IRC will ask first for this kind again.' : null,
+        learned || null,
+      ].filter(Boolean)
+      return { text: lines.join('\n'), data: { card_id: card.id, stopped: out.stopped, already_done: out.alreadyDone, switched_off: out.switchedOff } }
+    } catch (err) {
+      if (err instanceof CardError) return { text: err.message, isError: true }
+      throw err
+    }
+  },
+}
+
 const SET_STATUSES = ['pending', 'done', 'skipped'] as const
 // Up to ~10 minutes of talking (debriefed into takeaways, §24.8)
 const MAX_REDO = MAX_SAID

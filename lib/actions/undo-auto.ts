@@ -61,7 +61,11 @@ export type UndoResult = {
  * (they stay in Drafts), the card and each of its steps count as wrong, and
  * every switch that ran it is turned off. Logged in the who-did-what log.
  */
-export async function undoAutoCard(db: SupabaseClient, tenantId: string, userId: string, cardId: string, reason?: string | null): Promise<UndoResult> {
+export async function undoAutoCard(
+  db: SupabaseClient, tenantId: string, userId: string, cardId: string, reason?: string | null,
+  /** log: false when the caller logs it (the voice connector logs its tools centrally) */
+  { log = true }: { log?: boolean } = {},
+): Promise<UndoResult> {
   const card = await getCard(db, tenantId, cardId)
   if (!card) throw new CardError('Card not found', 404)
   if (!ranByItself(card)) throw new CardError('Only a card IRC ran by itself can be undone', 409)
@@ -118,7 +122,7 @@ export async function undoAutoCard(db: SupabaseClient, tenantId: string, userId:
     .eq('tenant_id', tenantId).eq('id', card.id).select('*').single()
   if (error) throw new Error(error.message)
 
-  await recordActivity({
+  if (log) await recordActivity({
     tenantId, userId, action: 'actions.review', event: 'undo_auto_card', via: 'app', jobId: card.job_id,
     summary: `Undid "${card.title}", which IRC ran by itself${stopped.length ? ` — stopped ${stopped.join('; ')}` : ''}${switchedOff.length ? ` — turned off running by itself for ${switchedOff.map(sw => sw.kind).join(', ')}` : ''}`,
     detail: why, service: db as never,
