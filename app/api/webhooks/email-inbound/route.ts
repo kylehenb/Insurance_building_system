@@ -44,6 +44,7 @@ import { insertLinkedCommunication, uploadAttachments, type StoredAttachment } f
 import { getMailboxByEmail, mailDb, syncMailbox } from '@/lib/mail/sync'
 import { onMailArrivals } from '@/lib/actions/cards'
 import { drainCardQueue } from '@/lib/actions/propose'
+import { secretMatches } from '@/lib/security/secrets'
 
 export const maxDuration = 300
 
@@ -199,7 +200,7 @@ type PubSubBody = {
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const token = req.nextUrl.searchParams.get('token')
-  if (token !== process.env.GMAIL_WEBHOOK_SECRET) {
+  if (!secretMatches(token, process.env.GMAIL_WEBHOOK_SECRET)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 

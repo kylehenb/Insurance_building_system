@@ -1,18 +1,26 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
+import { createHash } from 'node:crypto'
 
 // The connector key is the only thing standing between the internet and the
-// app's data: anything but the exact key in the Authorization header is a 401.
+// app's data: anything but an active personal key in the Authorization header
+// is a 401.
 
-const SECRET = 'a'.repeat(40)
-const users = [{ id: 'u1', tenant_id: 't1' }]
+const SECRET = 'irc_vk_' + 'a'.repeat(48)
+const sha = (k: string) => createHash('sha256').update(k).digest('hex')
+const tables: Record<string, Record<string, unknown>[]> = {
+  users: [{ id: 'u1', tenant_id: 't1' }],
+  voice_keys: [{ id: 'k1', tenant_id: 't1', user_id: 'u1', key_hash: sha(SECRET), revoked_at: null, last_used_at: new Date().toISOString() }],
+}
 const client = {
-  from: () => {
-    let id: unknown
+  from: (table: string) => {
+    const filters: [string, unknown][] = []
     const b = {
       select: () => b,
-      eq: (_c: string, v: unknown) => { id = v; return b },
-      maybeSingle: async () => ({ data: users.find(u => u.id === id) ?? null, error: null }),
+      update: () => b,
+      eq: (c: string, v: unknown) => { filters.push([c, v]); return b },
+      is: (c: string, v: unknown) => { filters.push([c, v]); return b },
+      maybeSingle: async () => ({ data: (tables[table] ?? []).find(r => filters.every(([c, v]) => r[c] === v)) ?? null, error: null }),
     }
     return b
   },
@@ -30,8 +38,6 @@ const post = (authorization: string | null, body: unknown) =>
   }))
 
 beforeEach(() => {
-  vi.stubEnv('MCP_CONNECTOR_SECRET', SECRET)
-  vi.stubEnv('MCP_USER_ID', 'u1')
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
@@ -46,25 +52,19 @@ describe('mcp auth', () => {
     expect(keyFromAuthorization(null)).toBe('')
   })
 
-  it('accepts only the exact key, and resolves the tenant from MCP_USER_ID', async () => {
-    expect(await mcpContextFor(`Bearer ${SECRET}`)).toMatchObject({ tenantId: 't1', userId: 'u1' })
+  it('accepts only an active personal key, acting as its owner', async () => {
+    expect(await mcpContextFor(`Bearer ${SECRET}`)).toMatchObject({ tenantId: 't1', userId: 'u1', voiceKeyId: 'k1' })
     expect(await mcpContextFor(`Bearer ${SECRET}x`)).toBeNull()
     expect(await mcpContextFor(null)).toBeNull()
     expect(await mcpContextFor('Bearer ')).toBeNull()
   })
 
-  it('ignores whitespace pasted into the env vars', async () => {
-    vi.stubEnv('MCP_CONNECTOR_SECRET', ` ${SECRET}\n`)
-    vi.stubEnv('MCP_USER_ID', 'u1\n')
-    expect(await mcpContextFor(`Bearer ${SECRET}`)).toMatchObject({ tenantId: 't1', userId: 'u1' })
-  })
-
-  it('stays off when the secret is too short or the user is unknown', async () => {
-    vi.stubEnv('MCP_CONNECTOR_SECRET', 'short')
-    expect(await mcpContextFor('Bearer short')).toBeNull()
-    vi.stubEnv('MCP_CONNECTOR_SECRET', SECRET)
-    vi.stubEnv('MCP_USER_ID', 'nobody')
-    expect(await mcpContextFor(`Bearer ${SECRET}`)).toBeNull()
+  it('no longer accepts the retired shared key', async () => {
+    const shared = 's'.repeat(40)
+    vi.stubEnv('MCP_CONNECTOR_SECRET', shared)
+    vi.stubEnv('MCP_USER_ID', 'u1')
+    expect(await mcpContextFor(`Bearer ${shared}`)).toBeNull()
+    vi.unstubAllEnvs()
   })
 })
 

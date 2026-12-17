@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { runReviews } from '@/lib/health/review'
 import { healthDb } from '@/lib/health/db'
 import { withCronRun } from '@/lib/health/cron'
+import { hasCronSecret } from '@/lib/security/secrets'
 
 // The health check's written reviews (lib/health/review.ts, tech spec
 // §25.4): each finished week, month, quarter and year not yet reviewed (the
@@ -11,8 +12,7 @@ import { withCronRun } from '@/lib/health/cron'
 export const maxDuration = 300
 
 function checkCronAuth(req: NextRequest): boolean {
-  const cronSecret = process.env.CRON_SECRET
-  return !!cronSecret && req.headers.get('authorization') === `Bearer ${cronSecret}`
+  return hasCronSecret(req)
 }
 
 async function run(req: NextRequest): Promise<NextResponse> {

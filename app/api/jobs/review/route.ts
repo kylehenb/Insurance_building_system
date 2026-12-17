@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { reviewAllJobs } from '@/lib/jobs/review'
 import { mailDb } from '@/lib/mail/sync'
 import { withCronRun } from '@/lib/health/cron'
+import { hasCronSecret } from '@/lib/security/secrets'
 
 // The morning job review (lib/jobs/review.ts, tech spec §23.14): open jobs
 // changed since last read (and weekly, those gone quiet) are read and their
@@ -11,8 +12,7 @@ import { withCronRun } from '@/lib/health/cron'
 export const maxDuration = 300
 
 function checkCronAuth(req: NextRequest): boolean {
-  const cronSecret = process.env.CRON_SECRET
-  return !!cronSecret && req.headers.get('authorization') === `Bearer ${cronSecret}`
+  return hasCronSecret(req)
 }
 
 async function runGet(req: NextRequest): Promise<NextResponse> {

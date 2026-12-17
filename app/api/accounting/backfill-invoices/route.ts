@@ -4,6 +4,7 @@ import { permissionDenied } from '@/lib/permissions/http'
 import { createServiceClient } from '@/lib/supabase/server'
 import { createClient as createRawClient } from '@supabase/supabase-js'
 import { syncInvoiceToAccounting } from '@/lib/accounting/sync'
+import { hasCronSecret } from '@/lib/security/secrets'
 
 export const maxDuration = 300
 
@@ -29,9 +30,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!me) return unauthorized()
   const denied = await permissionDenied(me.tenantId, me.userId, 'invoices.manage')
   if (denied) return denied
-  const authHeader = req.headers.get('authorization')
-  const cronSecret = process.env.CRON_SECRET
-  if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+  if (!hasCronSecret(req)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 

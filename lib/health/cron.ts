@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { healthDb, clip, errorMessage } from './db'
 import { logError } from './errors'
+import { hasCronSecret } from '@/lib/security/secrets'
 
 // Every scheduled job (vercel.json crons) is wrapped in withCronRun (tech
 // spec §25): a cron_runs row is opened when it starts and closed with how it
@@ -20,10 +21,6 @@ import { logError } from './errors'
 
 export type CronStatus = 'ok' | 'partial' | 'failed'
 
-function hasCronSecret(req: NextRequest): boolean {
-  const secret = process.env.CRON_SECRET
-  return !!secret && req.headers.get('authorization') === `Bearer ${secret}`
-}
 
 export function judgeRun(httpStatus: number, body: unknown): { status: CronStatus; error: string | null } {
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>

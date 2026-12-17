@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sendSigningReminders } from '@/lib/signing/reminders'
 import { withCronRun } from '@/lib/health/cron'
+import { hasCronSecret } from '@/lib/security/secrets'
 
 // Daily Vercel Cron (vercel.json): reminds signers who haven't signed after
 // 7 days, up to 3 reminders, skipping requests with reminders turned off.
@@ -10,8 +11,7 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
 function checkCronAuth(req: NextRequest): boolean {
-  const cronSecret = process.env.CRON_SECRET
-  return !!cronSecret && req.headers.get('authorization') === `Bearer ${cronSecret}`
+  return hasCronSecret(req)
 }
 
 async function runGet(req: NextRequest): Promise<NextResponse> {

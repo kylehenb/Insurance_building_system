@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { writeAllManuals } from '@/lib/manual/writer'
 import { withCronRun } from '@/lib/health/cron'
+import { hasCronSecret } from '@/lib/security/secrets'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -12,8 +13,7 @@ export const maxDuration = 300
 // pages. Nothing changed: no model call.
 
 function checkCronAuth(req: NextRequest): boolean {
-  const cronSecret = process.env.CRON_SECRET
-  return !!cronSecret && req.headers.get('authorization') === `Bearer ${cronSecret}`
+  return hasCronSecret(req)
 }
 
 async function runGet(req: NextRequest): Promise<NextResponse> {

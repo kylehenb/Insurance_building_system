@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient as createRawClient } from '@supabase/supabase-js'
 import { startGmailWatch } from '@/lib/gmail/watch'
 import { withCronRun } from '@/lib/health/cron'
+import { hasCronSecret } from '@/lib/security/secrets'
 
 const WATCHED_EMAIL = 'office@insurancerepairco.com.au'
 
 function checkCronAuth(req: NextRequest): boolean {
-  const cronSecret = process.env.CRON_SECRET
-  return !!cronSecret && req.headers.get('authorization') === `Bearer ${cronSecret}`
+  return hasCronSecret(req)
 }
 
 async function renewWatch(): Promise<NextResponse> {

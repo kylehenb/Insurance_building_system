@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { runHealthWatch } from '@/lib/health/watch'
 import { healthDb } from '@/lib/health/db'
 import { withCronRun } from '@/lib/health/cron'
+import { hasCronSecret } from '@/lib/security/secrets'
 
 // The health watcher (lib/health/watch.ts, tech spec §25): scheduled jobs
 // that stopped or keep failing, AI failing, error spikes, AI spend — emailed
@@ -11,8 +12,7 @@ import { withCronRun } from '@/lib/health/cron'
 export const maxDuration = 60
 
 function checkCronAuth(req: NextRequest): boolean {
-  const cronSecret = process.env.CRON_SECRET
-  return !!cronSecret && req.headers.get('authorization') === `Bearer ${cronSecret}`
+  return hasCronSecret(req)
 }
 
 async function run(req: NextRequest): Promise<NextResponse> {

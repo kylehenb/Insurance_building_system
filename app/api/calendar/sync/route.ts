@@ -3,6 +3,7 @@ import { getCalendarClient } from '@/lib/calendar/client'
 import { syncCalendars } from '@/lib/calendar/sync'
 import { mailDb } from '@/lib/mail/sync'
 import { withCronRun } from '@/lib/health/cron'
+import { hasCronSecret } from '@/lib/security/secrets'
 
 // Copies the watched calendars into calendar_events and links new or changed
 // events to their jobs (lib/calendar/sync.ts, tech spec §23.13). Vercel cron,
@@ -11,8 +12,7 @@ import { withCronRun } from '@/lib/health/cron'
 export const maxDuration = 120
 
 function checkCronAuth(req: NextRequest): boolean {
-  const cronSecret = process.env.CRON_SECRET
-  return !!cronSecret && req.headers.get('authorization') === `Bearer ${cronSecret}`
+  return hasCronSecret(req)
 }
 
 async function runGet(req: NextRequest): Promise<NextResponse> {

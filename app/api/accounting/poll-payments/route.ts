@@ -4,6 +4,7 @@ import { createClient as createRawClient } from '@supabase/supabase-js'
 import { getAccountingProvider } from '@/lib/accounting/client'
 import { withCronRun } from '@/lib/health/cron'
 import { recordSystemEvent } from '@/lib/activity/log'
+import { hasCronSecret } from '@/lib/security/secrets'
 
 const PAID_COLUMNS = 'job_id, direction, invoice_ref, trade_invoice_number, amount_inc_gst'
 type PaidRow = { job_id: string | null; direction: string | null; invoice_ref: string | null; trade_invoice_number: string | null; amount_inc_gst: number | null }
@@ -43,8 +44,7 @@ interface PollSummary {
 }
 
 function checkCronAuth(req: NextRequest): boolean {
-  const cronSecret = process.env.CRON_SECRET
-  return !!cronSecret && req.headers.get('authorization') === `Bearer ${cronSecret}`
+  return hasCronSecret(req)
 }
 
 // Vercel cron calls with GET

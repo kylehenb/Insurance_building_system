@@ -9,6 +9,7 @@ import { applyChangedKpis } from '@/lib/kpi/client-kpis'
 import { recomputeStalePhases } from '@/lib/jobs/phase'
 import { mailDb } from '@/lib/mail/sync'
 import { withCronRun } from '@/lib/health/cron'
+import { hasCronSecret } from '@/lib/security/secrets'
 
 // Sends scheduled emails that are due (lib/mail/scheduled.ts), puts
 // follow-ups that are due on the list (lib/actions/followups.ts), makes
@@ -23,8 +24,7 @@ import { withCronRun } from '@/lib/health/cron'
 export const maxDuration = 300
 
 function checkCronAuth(req: NextRequest): boolean {
-  const cronSecret = process.env.CRON_SECRET
-  return !!cronSecret && req.headers.get('authorization') === `Bearer ${cronSecret}`
+  return hasCronSecret(req)
 }
 
 async function runGet(req: NextRequest): Promise<NextResponse> {

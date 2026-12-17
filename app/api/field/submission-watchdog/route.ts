@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { notifySubmissionFailure } from '@/lib/email/notify-submission-failure'
 import { withCronRun } from '@/lib/health/cron'
+import { hasCronSecret } from '@/lib/security/secrets'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,8 +13,7 @@ export const dynamic = 'force-dynamic'
 const STUCK_AFTER_MS = 10 * 60 * 1000
 
 function checkCronAuth(req: NextRequest): boolean {
-  const cronSecret = process.env.CRON_SECRET
-  return !!cronSecret && req.headers.get('authorization') === `Bearer ${cronSecret}`
+  return hasCronSecret(req)
 }
 
 async function checkStuckSubmissions(): Promise<NextResponse> {

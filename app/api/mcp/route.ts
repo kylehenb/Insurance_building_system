@@ -5,7 +5,7 @@ import { MCP_TOOLS } from '@/lib/mcp/tools'
 
 // Claude voice connector (MCP over Streamable HTTP, stateless). Added in
 // claude.ai → Settings → Connectors as https://<app>/api/mcp with "No sign-in"
-// and the header Authorization: Bearer <MCP_CONNECTOR_SECRET>.
+// and the header Authorization: Bearer <personal voice key, irc_vk_…>.
 // POST carries one JSON-RPC message; there is no server-to-client stream, so
 // GET and DELETE are 405 as the spec allows. A missing or wrong key is 401.
 export const runtime = 'nodejs'

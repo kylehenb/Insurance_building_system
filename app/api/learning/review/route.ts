@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { reviewAll } from '@/lib/learning/review'
 import { withCronRun } from '@/lib/health/cron'
+import { hasCronSecret } from '@/lib/security/secrets'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -11,8 +12,7 @@ export const maxDuration = 300
 // adds, backs, narrows and retires them from what the office actually did.
 
 function checkCronAuth(req: NextRequest): boolean {
-  const cronSecret = process.env.CRON_SECRET
-  return !!cronSecret && req.headers.get('authorization') === `Bearer ${cronSecret}`
+  return hasCronSecret(req)
 }
 
 // Vercel Cron triggers via GET — guard is the same CRON_SECRET Bearer check used by the other crons

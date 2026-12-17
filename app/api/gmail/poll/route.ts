@@ -20,6 +20,7 @@ import { parseInsurerOrder } from '@/lib/email/order-parser'
 import { saveOrderUpdate, writeInsurerOrder } from '@/lib/email/order-writer'
 import { sendOrderNotification } from '@/lib/email/order-notifier'
 import { withCronRun } from '@/lib/health/cron'
+import { hasCronSecret } from '@/lib/security/secrets'
 
 const WATCHED_EMAIL = 'office@insurancerepairco.com.au'
 
@@ -81,8 +82,7 @@ async function swapLabel(
 
 
 function checkCronAuth(req: NextRequest): boolean {
-  const cronSecret = process.env.CRON_SECRET
-  return !!cronSecret && req.headers.get('authorization') === `Bearer ${cronSecret}`
+  return hasCronSecret(req)
 }
 
 async function runPoll(): Promise<NextResponse> {

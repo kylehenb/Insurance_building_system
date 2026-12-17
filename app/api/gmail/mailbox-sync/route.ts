@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getMailbox, mailDb, syncMailbox } from '@/lib/mail/sync'
 import { onMailArrivals } from '@/lib/actions/cards'
 import { withCronRun } from '@/lib/health/cron'
+import { hasCronSecret } from '@/lib/security/secrets'
 
 // Backstop for the mail client's mirror of the office mailbox (lib/mail/sync.ts).
 // The Gmail push webhook normally syncs within seconds; this catches anything
@@ -13,8 +14,7 @@ export const maxDuration = 300
 const WATCHED_EMAIL = 'office@insurancerepairco.com.au'
 
 function checkCronAuth(req: NextRequest): boolean {
-  const cronSecret = process.env.CRON_SECRET
-  return !!cronSecret && req.headers.get('authorization') === `Bearer ${cronSecret}`
+  return hasCronSecret(req)
 }
 
 async function run(): Promise<NextResponse> {

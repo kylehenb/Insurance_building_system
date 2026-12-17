@@ -50,8 +50,6 @@ const { listActivityTool } = await import('@/lib/mcp/tools/activity')
 
 beforeEach(() => {
   failInserts = false
-  vi.stubEnv('MCP_CONNECTOR_SECRET', '')
-  vi.stubEnv('MCP_USER_ID', '')
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   db.users = [
@@ -109,10 +107,11 @@ describe('personal voice keys', () => {
     await expect(createVoiceKey({ tenantId: 't1', userId: 'kyle', createdBy: 'kyle', label: 'one more' })).rejects.toThrow(/revoke one first/)
   })
 
-  it('still accepts the shared key while it is configured', async () => {
+  it('refuses the retired shared key even if it is still configured', async () => {
     vi.stubEnv('MCP_CONNECTOR_SECRET', 's'.repeat(40))
     vi.stubEnv('MCP_USER_ID', 'kyle')
-    expect(await ctxFor('s'.repeat(40))).toEqual({ supabase: service, tenantId: 't1', userId: 'kyle' })
+    expect(await ctxFor('s'.repeat(40))).toBeNull()
+    vi.unstubAllEnvs()
   })
 })
 
