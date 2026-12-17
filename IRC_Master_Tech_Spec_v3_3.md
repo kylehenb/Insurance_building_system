@@ -4682,7 +4682,16 @@ Plan: `docs/self-improving-office-plan.md` Phase 4.
   - `get_briefing`, which says once, after the cards, what's waiting past its standard (for someone with `health.view`).
 - **What already held:** only an explicit no teaches IRC to stop suggesting something (Clear → Not needed / Wrong; Next and Later never). Auto-confirm counts Phase 3's done-by-hand confirmations (§24.10), so a kind reaches its bar sooner, and the existing banner offers to switch it on.
 
-### 24.12 Next
+### 24.12 Automation board (`/dashboard/settings/automation-board`, `lib/learning/board.ts`, `GET /api/learning/board`)
+
+One page answering "how close are we to IRC doing the work itself". Read straight from `learning_events`, `learning_auto_confirm`, `learning_reviews` and `learning_questions`; no AI, no table of its own. Midcity's events are left out.
+
+- **The share done by itself, week by week** (last 8 weeks, Monday to Sunday Perth). Done by itself = cards that ran on a switch (`outcome 'auto'`) plus what already acts by itself (to-dos from promises, trades' days on the schedule, chase dates). By a person = the owner's decisions on cards. Wrong = undos (a skipped `action_card` whose instruction starts "Undone") and self-acting work the office corrected. Share = (by itself − wrong) ÷ (by itself + by a person). The headline is this week's share and its change on 4 weeks ago.
+- **Each kind on its way** (`action_step` kinds, by audience for emails): running (switch on), ready (clears its risk bar — "turn on" goes to the Learning page), earning (how many more untouched decisions in a row it needs, `toGo`), or turned off (with the reason the switch gave). Ordered running, ready, then fewest to go.
+- **What already acts by itself:** last 30 days per self-acting feature, how many were right and how many corrected.
+- **What went wrong lately:** undos in the last 30 days with the card and why, lessons the replay check held back (§24.5), and how many questions are open for the briefing.
+
+### 24.13 Next
 
 - **More features:** order parsing (§24.4), then reports, quotes and scope, each recording their edits. They can use the same auto-confirm once they have kinds and a "confirm".
 

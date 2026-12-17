@@ -18,6 +18,7 @@ import {
   Mic,
   History,
   GraduationCap,
+  Gauge,
 } from 'lucide-react'
 
 interface SettingsCard {
@@ -47,6 +48,12 @@ export default async function SettingsPage() {
       route: '/dashboard/settings/learning',
       description: 'How often the AI gets action cards right, and the lessons it has learned from what the office does',
       icon: <GraduationCap className="w-4 h-4" />,
+    },
+    {
+      name: 'Automation board',
+      route: '/dashboard/settings/automation-board',
+      description: 'How much of the work IRC does by itself, and how close each kind of decision is to running by itself',
+      icon: <Gauge className="w-4 h-4" />,
     },
     {
       name: 'AI Prompt Library',

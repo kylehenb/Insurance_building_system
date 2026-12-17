@@ -16,6 +16,8 @@ import { recordAutoRun, type Switch } from './undo-auto'
 
 /** The kinds an action card can be auto-confirmed by: its category */
 export const CARD_KINDS: string[] = CATEGORIES.map(c => c.key)
+/** Card kinds in words */
+export const KIND_LABELS: Record<string, string> = Object.fromEntries(CATEGORIES.map(c => [c.key, c.label]))
 
 /** Kinds of step (each an action tool a card can carry; a general-purpose email by who it goes to), by name, with what the office reads */
 export async function stepKinds(): Promise<{ kind: string; label: string }[]> {
