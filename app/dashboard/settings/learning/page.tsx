@@ -184,7 +184,7 @@ export default function LearningPage() {
         <h2 className="text-sm font-semibold text-ink">Lessons in use ({active.length})</h2>
         <div className="text-xs text-subtle">
           {data.reviews.length
-            ? data.reviews.map(r => `${featureName(r.feature)} last checked ${when(r.ran_at)}${r.summary ? ` (${r.summary.reviewed} new, ${r.summary.added} added, ${r.summary.retired} retired)` : ''}`).join(' · ')
+            ? data.reviews.map(r => `${featureName(r.feature)} last checked ${when(r.ran_at)}${r.summary ? ` (${r.summary.reviewed} new, ${r.summary.added} added, ${r.summary.retired} retired${r.summary.blocked ? `, ${r.summary.blocked} held back — they went against a past decision` : ''})` : ''}`).join(' · ')
             : 'Checked every night at 2am'}
         </div>
       </div>

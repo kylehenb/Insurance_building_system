@@ -4571,7 +4571,9 @@ A cron every night at 2:13am Perth (`13 18 * * *` UTC, `CRON_SECRET`) runs `revi
 - **Refining restarts the record:** a refined lesson's record starts again from the cases that show it.
 - **Contradicted lessons go:** an active lesson contradicted at least twice, and more often than borne out, is retired.
 
-**Failures.** If the model declines or the run fails, the watermark stays put and the next night retries. The watermark only moves to the newest case reviewed. The run's counts, model and token use are kept on `learning_reviews`. No one approves anything.
+**Tested before it's used** (`lib/learning/replay.ts`). Every lesson the review would add or rewrite is first tested against the office's own recent decisions on the feature: the last `REPLAY_CASES` (60) from 90 days — corrections, skips, instructions, misses and proposals confirmed untouched, never runs IRC did by itself. A second model (`LEARNING_REPLAY_MODEL`, default `claude-sonnet-5-5`, effort medium, feature `learning-replay`) reads each past case where the lesson's "when" truly matches and says whether following it would have gone against what the office did. **One conflict and it's held back**: not added, or the old wording kept. A lesson the check gives no answer for is held back too. What was held back, and the decisions it went against (up to 3), are kept on the review's `summary.held_back`, and the settings page says how many. No past decisions: nothing to go against. Nothing proposed: no call. Taught lessons (§24.8) aren't tested — the office's own words are the test.
+
+**Failures.** If the model declines or the run fails (the replay check included), the watermark stays put and the next night retries. The watermark only moves to the newest case reviewed. The run's counts, model and token use are kept on `learning_reviews`. No one approves anything.
 
 ### 24.6 What the AI has learned (`/dashboard/settings/learning`, `lib/learning/stats.ts`)
 

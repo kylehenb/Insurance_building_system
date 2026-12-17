@@ -4,6 +4,7 @@ import { formatPatterns, officePatterns } from './patterns'
 import { refreshAutoConfirmSuggestions } from './auto-confirm'
 import type { LearningEvent } from './events'
 import { trackAi } from '@/lib/health/ai-usage'
+import { replayCheck, type Candidate, type ReplayFn } from './replay'
 
 // The nightly review (tech spec §24.5): a stronger model reads a feature's
 // new decisions — the untouched ones too — beside the earlier ones and the
@@ -31,6 +32,8 @@ export type ReviewResult = {
   contradicted: number
   refined: number
   retired: number
+  /** New or rewritten lessons held back because they went against a past decision (replay.ts) */
+  blocked?: number
   skipped?: string
 }
 
@@ -136,7 +139,7 @@ const EVENT_COLUMNS = 'id, tenant_id, feature, source_table, source_id, situatio
  */
 export async function reviewFeature(
   db: SupabaseClient,
-  opts: { tenantId: string; feature: string; client?: Pick<Anthropic, 'beta'>; now?: Date },
+  opts: { tenantId: string; feature: string; client?: Pick<Anthropic, 'beta'>; now?: Date; replay?: ReplayFn },
 ): Promise<ReviewResult> {
   const { tenantId, feature } = opts
   const result: ReviewResult = { feature, reviewed: 0, added: 0, supported: 0, contradicted: 0, refined: 0, retired: 0 }
@@ -233,9 +236,33 @@ export async function reviewFeature(
     changed.add(l)
     result.contradicted++
   }
-  for (const r of decisions.refine) {
+  // Lessons to add or rewrite are tested against the office's recent decisions first (replay.ts)
+  const refines = decisions.refine.flatMap(r => {
     const l = active(r.lesson)
-    if (!l || !cases(r.cases).length) continue
+    return l && cases(r.cases).length ? [{ r, l }] : []
+  })
+  const known = new Set(lessons.filter(l => l.status === 'active').map(l => `${l.applies_when}\n${l.lesson}`.toLowerCase()))
+  const adds: { a: Decisions['add'][number]; evidence: LearningEvent[] }[] = []
+  for (const a of decisions.add) {
+    // New lessons need a pattern: two cases, or one general instruction
+    const evidence = cases(a.cases)
+    const enough = evidence.length >= 2 || evidence.some(e => e.outcome === 'instructed' && e.instruction)
+    const key = `${a.applies_when}\n${a.lesson}`.toLowerCase()
+    if (!enough || known.has(key)) continue
+    known.add(key)
+    adds.push({ a, evidence })
+  }
+  const candidates: Candidate[] = [
+    ...refines.map(({ r }) => ({ applies_when: r.applies_when, lesson: r.lesson_text })),
+    ...adds.map(({ a }) => ({ applies_when: a.applies_when, lesson: a.lesson })),
+  ]
+  const verdicts = await (opts.replay ?? replayCheck)(db, { tenantId, feature, candidates, client: opts.client, now })
+  const blocked = verdicts.filter(v => v.conflicts.length)
+  const passes = (c: Candidate) => !blocked.some(b => b.candidate.applies_when === c.applies_when && b.candidate.lesson === c.lesson)
+  result.blocked = blocked.length
+
+  for (const { r, l } of refines) {
+    if (!passes({ applies_when: r.applies_when, lesson: r.lesson_text })) continue
     // A narrower (or truer) situation starts its record again from the cases that show it
     const shown = cases(r.cases)
     l.applies_when = r.applies_when
@@ -272,14 +299,8 @@ export async function reviewFeature(
     }).eq('id', l.id).eq('tenant_id', tenantId)
   }
 
-  // New lessons need a pattern: two cases, or one general instruction
-  const known = new Set(lessons.filter(l => l.status === 'active').map(l => `${l.applies_when}\n${l.lesson}`.toLowerCase()))
-  for (const a of decisions.add) {
-    const evidence = cases(a.cases)
-    const enough = evidence.length >= 2 || evidence.some(e => e.outcome === 'instructed' && e.instruction)
-    const key = `${a.applies_when}\n${a.lesson}`.toLowerCase()
-    if (!enough || known.has(key)) continue
-    known.add(key)
+  for (const { a, evidence } of adds) {
+    if (!passes({ applies_when: a.applies_when, lesson: a.lesson })) continue
     await db.from('learning_lessons').insert({
       tenant_id: tenantId, feature, applies_when: a.applies_when, lesson: a.lesson, status: 'active', source: 'learned',
       support_count: evidence.length, contradict_count: 0, evidence_ids: evidence.map(e => e.id),
@@ -289,7 +310,8 @@ export async function reviewFeature(
 
   result.reviewed = fresh.length
   const usage = { input_tokens: response.usage.input_tokens, output_tokens: response.usage.output_tokens }
-  const summary = { ...result }
+  // What was held back, and the decision each went against, for the record
+  const summary = { ...result, ...(blocked.length ? { held_back: blocked.map(b => ({ ...b.candidate, conflicts: b.conflicts.slice(0, 3) })) } : {}) }
   const reviewed_to = fresh[fresh.length - 1].created_at
   if (mark) {
     await db.from('learning_reviews').update({ reviewed_to, ran_at: stamp, model: response.model, usage, summary }).eq('tenant_id', tenantId).eq('feature', feature)
@@ -308,7 +330,7 @@ const RECORD_ONLY = new Set(['office_action'])
 const ACTIVE_DAYS = 14
 
 /** Reviews every company's features that have new decisions (the nightly cron). One failing doesn't stop the rest */
-export async function reviewAll(db: SupabaseClient, opts: { client?: Pick<Anthropic, 'beta'>; now?: Date } = {}): Promise<(ReviewResult & { tenantId: string; error?: string; askAutoConfirm?: string[] })[]> {
+export async function reviewAll(db: SupabaseClient, opts: { client?: Pick<Anthropic, 'beta'>; now?: Date; replay?: ReplayFn } = {}): Promise<(ReviewResult & { tenantId: string; error?: string; askAutoConfirm?: string[] })[]> {
   const now = opts.now ?? new Date()
   const { data, error } = await db.from('learning_events').select('tenant_id, feature, kind')
     .gte('created_at', new Date(now.getTime() - ACTIVE_DAYS * 86_400_000).toISOString()).limit(10_000)
@@ -328,7 +350,7 @@ export async function reviewAll(db: SupabaseClient, opts: { client?: Pick<Anthro
       // Step records are counts for auto-confirm only: no lessons, no model call
       result = STATS_ONLY.has(p.feature)
         ? { tenantId: p.tenant_id, feature: p.feature, reviewed: 0, added: 0, supported: 0, contradicted: 0, refined: 0, retired: 0 }
-        : { tenantId: p.tenant_id, ...(await reviewFeature(db, { tenantId: p.tenant_id, feature: p.feature, client: opts.client, now })) }
+        : { tenantId: p.tenant_id, ...(await reviewFeature(db, { tenantId: p.tenant_id, feature: p.feature, client: opts.client, now, replay: opts.replay })) }
     } catch (err) {
       console.error(`[learning] review of ${p.feature} for ${p.tenant_id} failed:`, err)
       result = { tenantId: p.tenant_id, feature: p.feature, reviewed: 0, added: 0, supported: 0, contradicted: 0, refined: 0, retired: 0, error: err instanceof Error ? err.message : String(err) }

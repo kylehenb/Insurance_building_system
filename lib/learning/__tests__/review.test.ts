@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { fakeSupabase, type Row } from '@/lib/mcp/__tests__/fake-supabase'
 import { parseDecisions, reviewAll, reviewFeature } from '../review'
+import { REPLAY_SYSTEM_PROMPT } from '../replay'
 
 // The nightly review keeps the lessons from what the office did. The model
 // suggests; the code holds the rules: new lessons need a pattern (two cases
@@ -11,10 +12,21 @@ const tables: Record<string, Row[]> = {}
 const db = fakeSupabase(tables)
 
 let answer: Record<string, unknown> = {}
-const create = vi.fn(async () => ({
-  model: 'claude-opus-5-5', stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 },
-  content: [{ type: 'text', text: JSON.stringify({ support: [], contradict: [], refine: [], add: [], retire: [], ...answer }) }],
-}))
+/** The replay check's conflicts, by proposed lesson reference (C1…): none unless a test says */
+let replayConflicts: Record<string, { case: string; why: string }[]> = {}
+const create = vi.fn(async (args: { system: string; messages: { content: string }[] }) => {
+  if (args.system === REPLAY_SYSTEM_PROMPT) {
+    const refs = [...args.messages[0].content.matchAll(/^(C\d+) When:/gm)].map(m => m[1])
+    return {
+      model: 'claude-sonnet-5-5', stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 },
+      content: [{ type: 'text', text: JSON.stringify({ results: refs.map(r => ({ lesson: r, conflicts: replayConflicts[r] ?? [] })) }) }],
+    }
+  }
+  return {
+    model: 'claude-opus-5-5', stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 },
+    content: [{ type: 'text', text: JSON.stringify({ support: [], contradict: [], refine: [], add: [], retire: [], ...answer }) }],
+  }
+})
 const client = { beta: { messages: { create } } }
 
 const NOW = new Date('2026-10-29T10:00:00Z')
@@ -29,6 +41,7 @@ const lesson = (id: string, extra: Row = {}): Row => ({
 beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k]
   answer = {}
+  replayConflicts = {}
   create.mockClear()
 })
 
@@ -74,6 +87,51 @@ describe('reviewFeature', () => {
     expect(tables.learning_lessons.map(l => l.applies_when)).toEqual(['Allianz make safes', 'Allianz make safes (said)'])
     expect(tables.learning_lessons[0]).toMatchObject({ source: 'learned', status: 'active', support_count: 2, evidence_ids: ['a', 'b'] })
     expect(tables.learning_reviews[0]).toMatchObject({ tenant_id: 't1', feature: 'action_card', reviewed_to: '2026-10-27T00:00:00Z' })
+  })
+
+  it('holds back a new or rewritten lesson that goes against a past decision, and says which', async () => {
+    tables.learning_events = [
+      event('a', '2026-10-25T00:00:00Z', { situation_text: 'Email from Castle' }),
+      event('b', '2026-10-26T00:00:00Z'),
+      event('ok', '2026-10-27T00:00:00Z', { outcome: 'accepted', situation_text: 'Email from Castle — confirmed as proposed' }),
+    ]
+    tables.learning_lessons = [lesson('L1')]
+    answer = {
+      add: [
+        { applies_when: 'Castle emails', lesson: 'Always cc the broker', cases: ['N1', 'N2'] },
+        { applies_when: 'Trade quotes', lesson: 'Chase in 4 days', cases: ['N1', 'N2'] },
+      ],
+      refine: [{ lesson: 'L1', applies_when: 'narrower', lesson_text: 'do it narrower', cases: ['N1'] }],
+    }
+    // C1 is the rewrite, C2 and C3 the new lessons; the replay check finds C2 goes against R3 (the untouched one)
+    replayConflicts = { C2: [{ case: 'R3', why: 'The office sent it without the broker' }] }
+    const out = await reviewFeature(db as never, { tenantId: 't1', feature: 'action_card', client: client as never, now: NOW })
+    expect(out).toMatchObject({ added: 1, refined: 1, blocked: 1 })
+    expect(tables.learning_lessons.map(l => l.applies_when)).toEqual(['narrower', 'Trade quotes'])
+    const replayed = (create.mock.calls[1] as unknown as [{ system: string; messages: { content: string }[] }])[0]
+    expect(replayed.system).toBe(REPLAY_SYSTEM_PROMPT)
+    expect(replayed.messages[0].content).toContain('R3 (2026-10-27, accepted) Email from Castle — confirmed as proposed')
+    expect(tables.learning_reviews[0].summary).toMatchObject({
+      blocked: 1,
+      held_back: [{ applies_when: 'Castle emails', lesson: 'Always cc the broker', conflicts: [{ case_id: 'ok', why: 'The office sent it without the broker' }] }],
+    })
+  })
+
+  it('uses nothing it couldn\'t test: a lesson the check gives no answer for is held back', async () => {
+    tables.learning_events = [event('a', '2026-10-25T00:00:00Z'), event('b', '2026-10-26T00:00:00Z')]
+    answer = { add: [{ applies_when: 'X', lesson: 'Y', cases: ['N1', 'N2'] }] }
+    const out = await reviewFeature(db as never, {
+      tenantId: 't1', feature: 'action_card', client: client as never, now: NOW,
+      replay: async (_db, { candidates }) => candidates.map(candidate => ({ candidate, conflicts: [{ case_id: '', situation: '', why: 'The replay check gave no answer for it' }] })),
+    })
+    expect(out).toMatchObject({ added: 0, blocked: 1 })
+    expect(tables.learning_lessons ?? []).toEqual([])
+  })
+
+  it('makes no replay call when nothing is proposed', async () => {
+    tables.learning_events = [event('a', '2026-10-25T00:00:00Z')]
+    await reviewFeature(db as never, { tenantId: 't1', feature: 'action_card', client: client as never, now: NOW })
+    expect(create).toHaveBeenCalledTimes(1)
   })
 
   it('counts new cases once on a lesson\'s record, and retires one contradicted more than borne out', async () => {
