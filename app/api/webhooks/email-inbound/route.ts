@@ -36,6 +36,7 @@ import { getGmailClient } from '@/lib/gmail/client'
 import { getFullMessage, extractMessageParts } from '@/lib/gmail/messages'
 import { parseInsurerOrder } from '@/lib/email/order-parser'
 import type { ClientEmailConfig } from '@/lib/email/order-parser'
+import { flagUnverifiedSender, senderMatchesPattern } from '@/lib/email/sender-auth'
 import { saveOrderUpdate, writeInsurerOrder } from '@/lib/email/order-writer'
 import { sendOrderNotification } from '@/lib/email/order-notifier'
 import { threadExists } from '@/lib/communications/thread-link'
@@ -127,24 +128,13 @@ async function getRoutingConfig(tenantId: string): Promise<RoutingConfig> {
 
 function matchClientConfig(
   fromEmail: string,
-  fromName: string,
   clientConfigs: ClientEmailConfigRow[]
 ): ClientEmailConfigRow | null {
-  const emailLower = fromEmail.toLowerCase()
-  const nameLower = fromName.toLowerCase()
-  const domainPart = emailLower.split('@')[1] ?? ''
-
   for (const config of clientConfigs) {
     const patterns: SenderPattern[] = Array.isArray(config.sender_patterns)
       ? config.sender_patterns
       : []
-    for (const pattern of patterns) {
-      if (!pattern.active) continue
-      const val = pattern.value.toLowerCase()
-      if (pattern.type === 'domain' && domainPart.includes(val)) return config
-      if (pattern.type === 'email' && emailLower === val) return config
-      if (pattern.type === 'display_name' && nameLower.includes(val)) return config
-    }
+    if (patterns.some(p => senderMatchesPattern(fromEmail, p))) return config
   }
   return null
 }
@@ -412,7 +402,6 @@ async function processWebhook(body: PubSubBody): Promise<void> {
       // Match sender against client email configs
       const matchedClientConfig = matchClientConfig(
         msg.fromEmail,
-        msg.fromName,
         routingConfig.clientConfigs
       )
 
@@ -438,7 +427,7 @@ async function processWebhook(body: PubSubBody): Promise<void> {
           ? (matchedClientConfig as unknown as ClientEmailConfig)
           : null
         try {
-          const parsed = await parseInsurerOrder(msg, clientConfig, tenantId)
+          const parsed = flagUnverifiedSender(await parseInsurerOrder(msg, clientConfig, tenantId), msg)
 
           // Log the classification decision alongside the Castle-specific claim
           // token check (corroborating signal — informational only, not a gate).

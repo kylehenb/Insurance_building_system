@@ -2991,6 +2991,10 @@ The e-signing module needs no new environment variables (it uses the Supabase se
 
 **Prompt injection:** See WF-9 for the two-layer defence model applied to all inbound email and SMS parsing.
 
+**Shared secrets:** the cron secret (`Authorization: Bearer <CRON_SECRET>`) and the Gmail webhook token are checked with `hasCronSecret()` / `secretMatches()` (`lib/security/secrets.ts`): a constant-time compare that refuses when the env var is unset. Every cron route calls `hasCronSecret(req)` (a test checks).
+
+**Inbound order senders:** anyone can write any name and address in From, so the order pipeline (`/api/webhooks/email-inbound`) trusts Gmail's own SPF/DKIM/DMARC verdict, the topmost `Authentication-Results` header written by mx.google.com (`lib/email/sender-auth.ts`; `ExtractedMessage.senderVerified`). A client's sender rules (Clients → email config) match only a domain (the domain itself or a subdomain, never a lookalike such as `notcrawco.com.au`) or an exact address; display-name rules are ignored, can't be added, and can't be switched on. An order from an unverified sender still comes through, so a real one from a badly set-up mail server isn't lost, but it's always `needs_review` and its notes start with "⚠ Sender not verified … Check with the insurer before lodging." The email-config route only accepts its own fields (never `tenant_id` / `client_id`).
+
 ---
 
 ## 15. Data Migration Plan

@@ -21,6 +21,29 @@ type ClientEmailConfig = {
   updated_at: string
 }
 
+/**
+ * Domain and email rules only. A display-name rule already saved may stay
+ * (switched off) so the screen still shows it, but can't be switched on:
+ * the order pipeline ignores them (lib/email/sender-auth.ts).
+ */
+function cleanPatterns(raw: unknown): SenderPattern[] | null {
+  if (!Array.isArray(raw)) return null
+  const out: SenderPattern[] = []
+  for (const p of raw) {
+    if (!p || typeof p !== 'object') return null
+    const { type, value, active } = p as Record<string, unknown>
+    if (typeof value !== 'string' || !value.trim()) return null
+    if (type === 'display_name') {
+      if (active) return null
+      out.push({ type, value: value.trim(), active: false })
+      continue
+    }
+    if (type !== 'domain' && type !== 'email') return null
+    out.push({ type, value: value.trim().toLowerCase(), active: active !== false })
+  }
+  return out
+}
+
 function getRawClient() {
   return createRawClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -81,13 +104,38 @@ export async function PATCH(
   const tenantId = userSession.tenant_id
   const { clientId } = await params
 
-  const body = await req.json() as Partial<Omit<ClientEmailConfig, 'id' | 'tenant_id' | 'client_id' | 'created_at' | 'updated_at'>>
+  const body = await req.json().catch(() => null) as Record<string, unknown> | null
+  if (!body || typeof body !== 'object') {
+    return NextResponse.json({ error: 'Invalid body' }, { status: 400 })
+  }
+
+  // Only these fields can be changed — never tenant_id, client_id or id, which
+  // would let a request move the row to another company or client.
+  const update: Record<string, unknown> = { updated_at: new Date().toISOString() }
+  if ('sender_patterns' in body) {
+    const patterns = cleanPatterns(body.sender_patterns)
+    if (!patterns) {
+      return NextResponse.json({ error: 'Sender rules must be a domain or an email address. Display-name rules are no longer accepted: anyone can type any name.' }, { status: 400 })
+    }
+    update.sender_patterns = patterns
+  }
+  for (const key of ['insurer_hint', 'custom_parsing_notes', 'default_work_order_type'] as const) {
+    if (key in body) {
+      const v = body[key]
+      if (v !== null && typeof v !== 'string') return NextResponse.json({ error: `${key} must be text` }, { status: 400 })
+      update[key] = v
+    }
+  }
+  if ('active' in body) {
+    if (typeof body.active !== 'boolean') return NextResponse.json({ error: 'active must be true or false' }, { status: 400 })
+    update.active = body.active
+  }
 
   const supabase = getRawClient()
 
   const { data, error } = await supabase
     .from('client_email_config')
-    .update({ ...body, updated_at: new Date().toISOString() })
+    .update(update)
     .eq('tenant_id', tenantId)
     .eq('client_id', clientId)
     .select('*')

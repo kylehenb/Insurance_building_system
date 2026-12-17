@@ -1,5 +1,6 @@
 import { getGmailClient } from './client'
 import { gmail_v1 } from 'googleapis'
+import { senderAuth } from '@/lib/email/sender-auth'
 
 export type GmailMessage = gmail_v1.Schema$Message
 
@@ -24,6 +25,10 @@ export type ExtractedMessage = {
   /** RFC 822 Message-ID header value, e.g. <CABcd1234@mail.gmail.com> */
   gmailMessageId: string
   receivedAt: string
+  /** Gmail's SPF/DKIM/DMARC verdict says the From domain is genuine (lib/email/sender-auth.ts). Absent = not checked = not verified. */
+  senderVerified?: boolean
+  /** e.g. "dmarc=pass, dkim=pass, spf=pass" */
+  senderAuth?: string
 }
 
 export async function getFullMessage(messageId: string): Promise<GmailMessage> {
@@ -138,6 +143,7 @@ export async function extractMessageParts(message: GmailMessage): Promise<Extrac
   const to = getHeader(message, 'To')
   const subject = getHeader(message, 'Subject')
   const gmailMessageId = getHeader(message, 'Message-ID')
+  const auth = senderAuth(message.payload?.headers, fromEmail)
 
   const internalDate = message.internalDate
     ? new Date(parseInt(message.internalDate, 10)).toISOString()
@@ -174,5 +180,7 @@ export async function extractMessageParts(message: GmailMessage): Promise<Extrac
     messageId: msgId,
     gmailMessageId,
     receivedAt: internalDate,
+    senderVerified: auth.verified,
+    senderAuth: auth.summary,
   }
 }

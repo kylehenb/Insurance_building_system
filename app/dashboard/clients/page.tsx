@@ -70,7 +70,7 @@ export default function ClientsPage() {
   const [emailConfig, setEmailConfig] = useState<ClientEmailConfig | null>(null);
   const [emailConfigLoading, setEmailConfigLoading] = useState(false);
   const [emailConfigSaving, setEmailConfigSaving] = useState(false);
-  const [newPatternType, setNewPatternType] = useState<'domain' | 'email' | 'display_name'>('domain');
+  const [newPatternType, setNewPatternType] = useState<'domain' | 'email'>('domain');
   const [newPatternValue, setNewPatternValue] = useState('');
 
   // Form state
@@ -1399,12 +1399,11 @@ export default function ClientsPage() {
                             <div className="flex items-center gap-2">
                               <select
                                 value={newPatternType}
-                                onChange={(e) => setNewPatternType(e.target.value as 'domain' | 'email' | 'display_name')}
+                                onChange={(e) => setNewPatternType(e.target.value as 'domain' | 'email')}
                                 className="border border-line-3 rounded px-2 py-1.5 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-gold"
                               >
                                 <option value="domain">Domain</option>
                                 <option value="email">Email</option>
-                                <option value="display_name">Display Name</option>
                               </select>
                               <input
                                 type="text"
