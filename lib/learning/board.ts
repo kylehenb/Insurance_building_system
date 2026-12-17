@@ -4,6 +4,7 @@ import { DECISION_OUTCOMES } from './events'
 import { SWITCH_FEATURES } from './auto-confirm'
 import { FIELD_APP_INSURER } from '@/lib/jobs/field-app'
 import { logError } from '@/lib/health/errors'
+import { settledLessons, type SettledLesson } from './settled'
 
 // The automation board (tech spec §24.12): how much of the work IRC now does
 // by itself, week by week, and where each kind of decision stands on its way
@@ -43,6 +44,8 @@ export type AutomationBoard = {
   undos: { card_id: string | null; title: string; at: string; why: string | null }[]
   held_back: { feature: string; applies_when: string; lesson: string; why: string | null }[]
   open_questions: number
+  /** Lessons followed again and again and never contradicted: ready to become plain code (settled.ts) */
+  settled: SettledLesson[]
 }
 
 /**
@@ -72,7 +75,7 @@ const isUndo = (e: Ev) => e.feature === 'action_card' && e.outcome === 'skipped'
 
 /** The board's figures for a company. Never throws: an empty board if it can't be read */
 export async function automationBoard(db: SupabaseClient, tenantId: string, now = new Date()): Promise<AutomationBoard> {
-  const empty: AutomationBoard = { weeks: [], kinds: [], self_acting: [], undos: [], held_back: [], open_questions: 0 }
+  const empty: AutomationBoard = { weeks: [], kinds: [], self_acting: [], undos: [], held_back: [], open_questions: 0, settled: [] }
   try {
     const since = new Date(now.getTime() - Math.max(BOARD_WEEKS * 7, KIND_LOOK_BACK_DAYS) * 86_400_000).toISOString()
     const { data, error } = await db.from('learning_events').select('feature, kind, outcome, instruction, source_id, created_at, situation')
@@ -156,7 +159,9 @@ export async function automationBoard(db: SupabaseClient, tenantId: string, now 
 
     const { data: questions } = await db.from('learning_questions').select('id').eq('tenant_id', tenantId).eq('status', 'open').limit(100)
 
-    return { weeks: [...weeks.values()], kinds, self_acting, undos, held_back, open_questions: (questions ?? []).length }
+    const settled = await settledLessons(db, tenantId, now).catch(() => [])
+
+    return { weeks: [...weeks.values()], kinds, self_acting, undos, held_back, open_questions: (questions ?? []).length, settled }
   } catch (err) {
     await logError('learning-board', err, { tenantId })
     return empty

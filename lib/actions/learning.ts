@@ -233,11 +233,17 @@ export async function cardStepKind(db: SupabaseClient, card: Pick<ActionCard, 't
  * How each step the AI proposed went: run unchanged (accepted), changed
  * (edited) or not run (skipped). Readiness for a step type is counted from these.
  */
-async function recordStepDecisions(db: SupabaseClient, card: ActionCard, userId: string | null, ended: 'confirmed' | 'skipped'): Promise<void> {
+export function stepOutcomes(card: Pick<ActionCard, 'ai_steps' | 'steps'>, ended: 'confirmed' | 'skipped'): { step: CardStep; outcome: LearningOutcome }[] {
   const now = new Map(card.steps.map(s => [s.id, s]))
-  for (const p of card.ai_steps ?? []) {
+  return (card.ai_steps ?? []).map(p => {
     const s = now.get(p.id)
     const outcome: LearningOutcome = ended === 'skipped' || !s || !ran(s) ? 'skipped' : stepChanges(asProposed(p), asDone(s)).length ? 'edited' : 'accepted'
+    return { step: p, outcome }
+  })
+}
+
+async function recordStepDecisions(db: SupabaseClient, card: ActionCard, userId: string | null, ended: 'confirmed' | 'skipped'): Promise<void> {
+  for (const { step: p, outcome } of stepOutcomes(card, ended)) {
     await recordLearning(db, {
       tenantId: card.tenant_id, feature: STEP_FEATURE, sourceTable: 'action_queue', sourceId: card.id,
       situation: card.situation ?? {}, situationText: p.summary, outcome, kind: await cardStepKind(db, card, p), userId,

@@ -10,6 +10,7 @@ import type { AutomationBoard, BoardKind, BoardWeek } from '@/lib/learning/board
 type BoardData = AutomationBoard & { labels: Record<string, string> }
 
 const RISK: Record<string, string> = { low: 'Stays in the office', medium: 'Trades and job changes', high: 'Insurers, homeowners, money' }
+const SETTLED_STATUS: Record<string, string> = { open: 'Waiting for your yes', accepted: 'Accepted — to be built', done: 'Built', dismissed: 'Kept as a lesson' }
 const weekLabel = (w: string) => new Date(`${w}T00:00:00+08:00`).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })
 const date = (iso: string) => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })
 
@@ -144,6 +145,24 @@ export default function AutomationBoardPage() {
           </div>
         ))}
       </div>
+
+      {data.settled.length > 0 && (
+        <>
+          <h2 className="text-sm font-semibold text-ink mb-1">Settled — ready to become plain code</h2>
+          <p className="text-xs text-subtle mb-2">Followed again and again, never contradicted. As code they&rsquo;re cheaper, tested and can&rsquo;t drift. Each is put to you once in the health check on Today.</p>
+          <div className="bg-white border border-line-3 rounded-lg divide-y divide-line-3 mb-6">
+            {data.settled.map(l => (
+              <div key={l.id} className="p-3 flex items-start gap-3 text-sm text-ink">
+                <div className="flex-1 min-w-0">
+                  <div>{l.lesson}</div>
+                  <div className="text-xs text-subtle mt-0.5">When {l.applies_when} · followed {l.support_count} times since {date(l.created_at)}</div>
+                </div>
+                <span className="text-[11px] rounded-full px-2 py-0.5 border border-line-3 text-subtle whitespace-nowrap">{SETTLED_STATUS[l.suggestion?.status ?? ''] ?? 'Put to you tonight'}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
 
       <h2 className="text-sm font-semibold text-ink mb-2">What went wrong lately</h2>
       <div className="bg-white border border-line-3 rounded-lg p-4 text-sm text-ink space-y-3">

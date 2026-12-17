@@ -50,6 +50,8 @@ export type NewLearningEvent = {
   instruction?: string
   kind?: string | null
   userId?: string | null
+  /** When it was decided, for a decision recorded later from the record (backfill.ts); now when left out */
+  at?: string
 }
 
 /** Records one decision. Never throws: learning must not get in the way of the work */
@@ -69,6 +71,7 @@ export async function recordLearning(db: SupabaseClient, e: NewLearningEvent): P
       instruction: e.instruction?.trim() || null,
       kind: e.kind ?? null,
       user_id: e.userId || null,
+      ...(e.at ? { created_at: e.at } : {}),
     })
     if (error) console.error(`[learning] ${e.feature} event not recorded:`, error.message)
   } catch (err) {

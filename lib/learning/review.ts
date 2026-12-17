@@ -6,6 +6,8 @@ import type { LearningEvent } from './events'
 import { trackAi } from '@/lib/health/ai-usage'
 import { replayCheck, type Candidate, type ReplayFn } from './replay'
 import { askAboutSilentEdits, tidyJobLessons } from './tidy'
+import { backfillStepRecords } from './backfill'
+import { nominateSettledRules } from './settled'
 
 // The nightly review (tech spec §24.5): a stronger model reads a feature's
 // new decisions — the untouched ones too — beside the earlier ones and the
@@ -343,6 +345,15 @@ export async function reviewAll(db: SupabaseClient, opts: { client?: Pick<Anthro
     if (!pairs.has(key)) pairs.set(key, { tenant_id: r.tenant_id, feature: r.feature, kinds: new Set() })
     if (r.kind) pairs.get(key)!.kinds.add(r.kind)
   }
+  // A head start from history (backfill.ts): past card decisions broken into step records. Only finds
+  // anything the first night; their kinds are checked for a switch with the rest
+  for (const tenantId of new Set([...pairs.values()].map(p => p.tenant_id))) {
+    const filled = await backfillStepRecords(db, tenantId)
+    if (!filled.kinds.length) continue
+    const key = `${tenantId}:action_step`
+    if (!pairs.has(key)) pairs.set(key, { tenant_id: tenantId, feature: 'action_step', kinds: new Set() })
+    for (const k of filled.kinds) pairs.get(key)!.kinds.add(k)
+  }
   const out: (ReviewResult & { tenantId: string; error?: string; askAutoConfirm?: string[] })[] = []
   for (const p of pairs.values()) {
     if (RECORD_ONLY.has(p.feature)) continue
@@ -369,6 +380,8 @@ export async function reviewAll(db: SupabaseClient, opts: { client?: Pick<Anthro
   for (const tenantId of new Set([...pairs.values()].map(p => p.tenant_id))) {
     await tidyJobLessons(db, tenantId, now)
     await askAboutSilentEdits(db, tenantId, now)
+    // Lessons that have settled are put to the owner to become code (settled.ts)
+    await nominateSettledRules(db, tenantId, now)
   }
   return out
 }
