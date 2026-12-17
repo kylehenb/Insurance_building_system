@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ActionCard, CardStep } from '@/lib/actions/cards'
 import { CARD_COLUMNS } from '@/lib/actions/cards'
-import { recordCardDecision } from '@/lib/actions/learning'
+import { cardStepKind, recordCardDecision } from '@/lib/actions/learning'
 import { FIELD_APP_INSURER } from '@/lib/jobs/field-app'
 import { recordLearning } from './events'
 
@@ -154,7 +154,7 @@ export async function observeAction(db: SupabaseClient, a: ObservedAction): Prom
         const p = card.ai_steps.find(x => x.id === m.stepId)!
         await recordLearning(db, {
           tenantId: a.tenantId, feature: 'action_step', sourceTable: 'action_queue', sourceId: card.id, situation: card.situation ?? {},
-          situationText: p.summary, outcome: 'accepted', kind: p.tool, userId: a.userId, changes: ['Done by the office outside the card'],
+          situationText: p.summary, outcome: 'accepted', kind: await cardStepKind(db, card, p), userId: a.userId, changes: ['Done by the office outside the card'],
         })
       }
       const left = steps.filter(open)

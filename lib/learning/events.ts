@@ -11,7 +11,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 /** A feature's situation: flat facts it chooses (sender, insurer, job stage…); null when not known */
 export type Situation = Record<string, string | null>
 
-export type LearningOutcome = 'accepted' | 'edited' | 'skipped' | 'instructed' | 'observed' | 'missed'
+/** auto: run by itself under auto-confirm (§24.7) — kept so it can be undone and counted, never learned from as a decision or a case */
+export type LearningOutcome = 'accepted' | 'edited' | 'skipped' | 'instructed' | 'observed' | 'missed' | 'auto'
 
 /** Decisions on a proposal: what auto-confirm and accuracy count (an instruction, something the office did by itself, or what a card missed aren't) */
 export const DECISION_OUTCOMES: LearningOutcome[] = ['accepted', 'edited', 'skipped']
@@ -119,7 +120,7 @@ export async function similarCases(
   try {
     const { data, error } = await db.from('learning_events')
       .select('id, tenant_id, feature, source_table, source_id, situation, situation_text, proposed, final, changes, outcome, instruction, kind, user_id, created_at')
-      .eq('tenant_id', opts.tenantId).eq('feature', opts.feature)
+      .eq('tenant_id', opts.tenantId).eq('feature', opts.feature).neq('outcome', 'auto')
       .order('created_at', { ascending: false }).limit(LOOK_BACK)
     if (error) throw new Error(error.message)
     return ((data ?? []) as LearningEvent[])
@@ -142,6 +143,7 @@ const OUTCOME_WORDS: Record<LearningOutcome, string> = {
   instructed: 'Sent back with instructions',
   observed: 'Done by the office by itself (no proposal)',
   missed: 'Done by the office — the card hadn\'t suggested it',
+  auto: 'Done by IRC by itself',
 }
 
 const day = (iso: string) => new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Perth', day: 'numeric', month: 'short' }).format(new Date(iso))

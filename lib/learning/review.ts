@@ -147,7 +147,8 @@ export async function reviewFeature(
   const reviewedTo = (mark as { reviewed_to: string } | null)?.reviewed_to ?? null
 
   // New: after the watermark (or the whole look-back the first time), oldest first
-  let q = db.from('learning_events').select(EVENT_COLUMNS).eq('tenant_id', tenantId).eq('feature', feature)
+  // What IRC ran by itself isn't a decision to learn from (§24.7)
+  let q = db.from('learning_events').select(EVENT_COLUMNS).eq('tenant_id', tenantId).eq('feature', feature).neq('outcome', 'auto')
     .gte('created_at', since).order('created_at', { ascending: true }).limit(MAX_NEW + 1)
   if (reviewedTo) q = q.gt('created_at', reviewedTo)
   const { data: newRows, error: newErr } = await q
@@ -158,7 +159,7 @@ export async function reviewFeature(
   // Earlier: the look-back up to the watermark, newest first
   let earlier: LearningEvent[] = []
   if (reviewedTo) {
-    const { data } = await db.from('learning_events').select(EVENT_COLUMNS).eq('tenant_id', tenantId).eq('feature', feature)
+    const { data } = await db.from('learning_events').select(EVENT_COLUMNS).eq('tenant_id', tenantId).eq('feature', feature).neq('outcome', 'auto')
       .gte('created_at', since).lte('created_at', reviewedTo).order('created_at', { ascending: false }).limit(MAX_EARLIER)
     earlier = ((data ?? []) as LearningEvent[]).filter(e => e.created_at <= reviewedTo).reverse()
   }

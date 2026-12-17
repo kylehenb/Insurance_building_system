@@ -3,7 +3,9 @@ import { autoConfirmFor } from '@/lib/learning/auto-confirm'
 import { permissionLevel } from '@/lib/permissions/resolve'
 import { CATEGORIES, getCard, type ActionCard } from './cards'
 import { confirmCard } from './confirm'
-import { FEATURE, STEP_FEATURE } from './learning'
+import { cardStepKind, FEATURE, STEP_FEATURE } from './learning'
+import { AUDIENCE_LABEL, AUDIENCE_TOOLS, stepKind, type Audience } from '@/lib/learning/autonomy'
+import { recordAutoRun, type Switch } from './undo-auto'
 
 // Auto-confirm for action cards (tech spec §24.7): when the office has turned
 // it on for a card's category, a newly made card's steps run straight away —
@@ -15,11 +17,23 @@ import { FEATURE, STEP_FEATURE } from './learning'
 /** The kinds an action card can be auto-confirmed by: its category */
 export const CARD_KINDS: string[] = CATEGORIES.map(c => c.key)
 
-/** Kinds of step (each an action tool a card can carry), by name, with what the office reads */
+/** Kinds of step (each an action tool a card can carry; a general-purpose email by who it goes to), by name, with what the office reads */
 export async function stepKinds(): Promise<{ kind: string; label: string }[]> {
   const { MCP_TOOLS } = await import('@/lib/mcp/tools')
   const { isStepTool } = await import('./propose')
-  return MCP_TOOLS.filter(isStepTool).map(t => ({ kind: t.name, label: t.title }))
+  return MCP_TOOLS.filter(isStepTool).flatMap(t => AUDIENCE_TOOLS.has(t.name)
+    ? (Object.keys(AUDIENCE_LABEL) as Audience[]).map(a => ({ kind: stepKind(t.name, a), label: `${t.title} ${AUDIENCE_LABEL[a]}` }))
+    : [{ kind: t.name, label: t.title }])
+}
+
+/** One card in SPOT_CHECK that could run by itself is left for a person, so its record keeps being tested */
+export const SPOT_CHECK = 10
+
+/** Whether this card is the one in SPOT_CHECK held back (steady for a card: the same answer every time it's asked) */
+export function isSpotCheck(cardId: string): boolean {
+  let h = 0
+  for (const ch of cardId) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  return h % SPOT_CHECK === 0
 }
 
 /** Whether this card may run by itself, whatever the switch says */
@@ -35,14 +49,21 @@ export async function autoConfirmCard(db: SupabaseClient, tenantId: string, card
     if (!card || !mayAutoConfirm(card)) return null
     // On for its category, or for every kind of step on it (§24.7)
     let on = await autoConfirmFor(db, tenantId, FEATURE, card.category)
+    let switches: Switch[] = [{ feature: FEATURE, kind: card.category }]
     if (!on) {
-      const perStep = await Promise.all([...new Set(card.steps.map(st => st.tool))].map(tool => autoConfirmFor(db, tenantId, STEP_FEATURE, tool)))
+      const kinds = [...new Set(await Promise.all(card.steps.map(st => cardStepKind(db, card, st))))]
+      const perStep = await Promise.all(kinds.map(kind => autoConfirmFor(db, tenantId, STEP_FEATURE, kind)))
       on = perStep.length && perStep.every(Boolean) ? perStep[0] : null
+      switches = kinds.map(kind => ({ feature: STEP_FEATURE, kind }))
     }
     if (!on) return null
+    // A spot check: left for a person, whose decision keeps the record honest
+    if (isSpotCheck(card.id)) return null
     // The person it runs as must still be allowed to confirm cards
     if ((await permissionLevel(tenantId, on.userId, 'actions.review')) !== 'allowed') return null
-    return await confirmCard(tenantId, on.userId, card.id, card.steps.map(s => ({ id: s.id })), { db, auto: true })
+    const done = await confirmCard(tenantId, on.userId, card.id, card.steps.map(s => ({ id: s.id })), { db, auto: true })
+    await recordAutoRun(db, done, switches, on.userId)
+    return done
   } catch (err) {
     console.error(`[action-cards] auto-confirm of ${cardId} failed:`, err)
     return null

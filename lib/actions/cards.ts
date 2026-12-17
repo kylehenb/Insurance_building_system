@@ -46,6 +46,8 @@ export type CardStep = {
   ran_at?: string
   /** An email step edited in the composer: sending sends this draft */
   draft?: StepDraft
+  /** An email a card that ran by itself scheduled a little later, so it can still be undone (lib/actions/undo-auto.ts) */
+  held?: { draft_id: string; until: string }
 }
 
 /** scheduled: a follow-up waiting for its date (due_at) */

@@ -3,6 +3,7 @@ import { activeLessons, formatLessons } from '@/lib/learning/lessons'
 import { manualLearning } from '@/lib/manual/read'
 import { formatCases, recordLearning, similarCases, type Likeness, type LearningOutcome, type Situation } from '@/lib/learning/events'
 import { decodeEntities } from '@/lib/mail/summary'
+import { AUDIENCE_TOOLS, audienceOf, stepKind } from '@/lib/learning/autonomy'
 import type { ActionCard, CardStep } from './cards'
 
 // Action cards on the learning module (tech spec §24): the situation a card
@@ -217,6 +218,18 @@ export async function recordCardDecision(db: SupabaseClient, card: ActionCard, u
 export const STEP_FEATURE = 'action_step'
 
 /**
+ * A step's kind for its track record and switch: its tool, and for a
+ * general-purpose email who it goes to ("send_email:insurer") — so emails to
+ * trades can earn their independence without emails to insurers (§24.7).
+ */
+export async function cardStepKind(db: SupabaseClient, card: Pick<ActionCard, 'tenant_id' | 'job_id' | 'situation'>, step: CardStep): Promise<string> {
+  if (!AUDIENCE_TOOLS.has(step.tool)) return step.tool
+  const args = step.draft ? { to: step.draft.to, cc: step.draft.cc } : step.args
+  const about = card.situation?.sender_email
+  return stepKind(step.tool, await audienceOf(db, card.tenant_id, card.job_id, args, typeof about === 'string' ? about : null))
+}
+
+/**
  * How each step the AI proposed went: run unchanged (accepted), changed
  * (edited) or not run (skipped). Readiness for a step type is counted from these.
  */
@@ -227,7 +240,7 @@ async function recordStepDecisions(db: SupabaseClient, card: ActionCard, userId:
     const outcome: LearningOutcome = ended === 'skipped' || !s || !ran(s) ? 'skipped' : stepChanges(asProposed(p), asDone(s)).length ? 'edited' : 'accepted'
     await recordLearning(db, {
       tenantId: card.tenant_id, feature: STEP_FEATURE, sourceTable: 'action_queue', sourceId: card.id,
-      situation: card.situation ?? {}, situationText: p.summary, outcome, kind: p.tool, userId,
+      situation: card.situation ?? {}, situationText: p.summary, outcome, kind: await cardStepKind(db, card, p), userId,
     })
   }
 }

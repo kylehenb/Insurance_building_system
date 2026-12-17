@@ -66,6 +66,15 @@ async function slipping(ctx: Parameters<McpTool['run']>[1]): Promise<string> {
   }
 }
 
+/** The daily digest: what IRC did by itself in the last day, so nothing it does alone goes unseen (§24.7) */
+async function doneByItself(ctx: Parameters<McpTool['run']>[1]): Promise<string> {
+  const { autoRunsSince } = await import('@/lib/actions/undo-auto')
+  const runs = await autoRunsSince(db(ctx), ctx.tenantId, new Date(Date.now() - 86_400_000).toISOString())
+  if (!runs.length) return ''
+  const lines = runs.map(r => `- ${r.title}${r.held.length ? ` (still held, can be stopped: ${r.held.join('; ')})` : ''}`)
+  return `\n\nDone by IRC by itself in the last day (say this briefly, once, after the cards; any it shouldn't have done can be undone from the card in the app, which also turns that off):\n${lines.join('\n')}`
+}
+
 /** What IRC wasn't sure about, held for the briefing (plan 2c) */
 async function questionsText(ctx: Parameters<McpTool['run']>[1]): Promise<{ text: string; questions: { id: string; question: string }[] }> {
   if (!(await mayTeach(db(ctx), ctx.tenantId, ctx.userId).catch(() => false))) return { text: '', questions: [] }
@@ -97,7 +106,7 @@ export const getBriefing: McpTool = {
     'What needs the owner now, job by job, soonest to break first — use it for "what\'s on my action cards", "what needs me", "brief me", "what\'s next".',
     'Each job comes with where it stands; each of its cards says what happened, what it means and what IRC suggests, with the steps that would go out (the reply, the other trades, the homeowner, the insurer) as one package.',
     'Go job by job: say the job and its card short and sharp, then ask "Do all that?". A plain yes runs every step: confirm_action_card with the card_id — it then says what\'s next on that job, if anything; read that out the same way. If the owner asks about a step, answer; if they change or hold any step, say back the whole changed package and wait for a fresh yes before anything goes. "Next" moves on and changes nothing.',
-    'Cards not on a job (new orders, admin) come in the same order. jobs: how many jobs to give (default 3).',
+    'Cards not on a job (new orders, admin) come in the same order. After the cards it lists what IRC did by itself in the last day (say it briefly, once). jobs: how many jobs to give (default 3).',
   ].join(' '),
   inputSchema: {
     type: 'object',
@@ -117,12 +126,12 @@ export const getBriefing: McpTool = {
       const { data: behind } = await db(ctx).from('job_plan_signals').select('job_id').eq('tenant_id', ctx.tenantId).eq('job_id', first).maybeSingle()
       if (behind && (await planNow(db(ctx), ctx.tenantId, first))) briefing = await buildBriefing(db(ctx), ctx.tenantId, { limit })
     }
-    const [asks, office, slips] = await Promise.all([questionsText(ctx), howTheOfficeWorks(ctx), slipping(ctx)])
+    const [asks, office, slips, alone] = await Promise.all([questionsText(ctx), howTheOfficeWorks(ctx), slipping(ctx), doneByItself(ctx)])
     const data = { ...briefing, ...(asks.questions.length ? { learning_questions: asks.questions } : {}) }
-    if (!briefing.groups.length) return { text: `Nothing needs you right now.${slips}${asks.text}${office}`, data }
+    if (!briefing.groups.length) return { text: `Nothing needs you right now.${alone}${slips}${asks.text}${office}`, data }
     const more = briefing.more_groups ? `\n…and ${briefing.more_groups} more after these.` : ''
     return {
-      text: `${briefing.cards} card${briefing.cards === 1 ? '' : 's'} on the list. Soonest to break first:\n${briefing.groups.map(groupText).join('\n')}${more}${slips}${asks.text}${office}`,
+      text: `${briefing.cards} card${briefing.cards === 1 ? '' : 's'} on the list. Soonest to break first:\n${briefing.groups.map(groupText).join('\n')}${more}${alone}${slips}${asks.text}${office}`,
       data,
     }
   },

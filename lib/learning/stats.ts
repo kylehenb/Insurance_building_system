@@ -20,7 +20,8 @@ export type FeatureStats = {
 const empty = (): Tally => ({ decided: 0, accepted: 0, edited: 0, skipped: 0, instructed: 0, observed: 0, missed: 0 })
 
 function add(t: Tally, outcome: LearningOutcome) {
-  if (!(outcome in t)) return
+  // Runs IRC did by itself (auto) aren't tallied here
+  if (outcome === 'auto' || !(outcome in t)) return
   t[outcome]++
   if (DECISION_OUTCOMES.includes(outcome)) t.decided++
 }

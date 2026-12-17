@@ -160,6 +160,17 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
     setTakeaways(points)
     return points.length ? ` Got it — ${points.map(p => p.lesson).join(' · ')}` : ''
   }
+  // A card IRC ran by itself that shouldn't have: stop its held emails, count it as wrong, turn its switch off (§24.7)
+  const ranAlone = card.status === 'done' && !!card.outcome?.startsWith('Auto-confirmed') && !card.outcome.includes('then undone')
+  const undoAuto = () => run('undo', async () => {
+    const out = await post(`/api/actions/${card.id}/undo-auto`) as { card: CardWithContext; stopped: string[]; alreadyDone: string[]; switchedOff: unknown[] }
+    const parts = [
+      out.stopped.length ? `Stopped before sending: ${out.stopped.join('; ')} (it's in Drafts).` : null,
+      out.alreadyDone.length ? `Already done, so not undone: ${out.alreadyDone.join('; ')}.` : null,
+      out.switchedOff.length ? 'IRC will propose these again instead of doing them by itself.' : null,
+    ].filter(Boolean)
+    onChanged({ ...card, ...out.card }, `Undone. ${parts.join(' ')}`)
+  })
   const putBack = () => run('reopen', async () => {
     const { card: updated } = await post(`/api/actions/${card.id}/reopen`)
     onChanged(updated, 'Back on the list.')
@@ -399,6 +410,11 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
           )}
 
           <footer className="ac-foot">
+            {ranAlone && (
+              <button className="ac-btn" disabled={!!busy} onClick={undoAuto} title="IRC shouldn't have done this by itself: stop any email still waiting to go, and go back to asking first">
+                {busy === 'undo' ? 'Undoing…' : 'Undo — shouldn\'t have run'}
+              </button>
+            )}
             {(card.status === 'done' || card.status === 'skipped' || card.status === 'no_action') && (
               <button className="ac-btn" disabled={!!busy} onClick={putBack} title="It still needs doing: put it back on the to-do list">
                 {busy === 'reopen' ? 'Putting back…' : 'Put back on the list'}

@@ -68,6 +68,8 @@ export async function confirmCard(
   }
   const steps: CardStep[] = card.steps.map(s => ({ ...s }))
   let stopped = false
+  // Run by itself: its emails wait a little before they go, so it can be undone (§24.7)
+  const holdUntil = auto ? await (await import('./undo-auto')).autoHoldUntil(db, tenantId) : null
 
   for (const step of steps) {
     if (step.status === 'done') continue
@@ -93,7 +95,11 @@ export async function confirmCard(
       if (EMAIL_TEXT.some(k => k in edits)) delete step.draft
       else runArgs = { draft_id: step.draft.id, ...(args.send_at ? { send_at: args.send_at } : {}) }
     }
+    const holding = holdUntil && step.tool === 'send_email' && !runArgs.send_at
+    if (holding) runArgs = { ...runArgs, send_at: holdUntil }
     const out = await callTool(tool, runArgs, ctx)
+    const draftId = (out.data as { draft_id?: unknown } | undefined)?.draft_id
+    if (holding && !out.isError && typeof draftId === 'string') step.held = { draft_id: draftId, until: holdUntil }
     step.args = args
     step.ran_at = new Date().toISOString()
     step.result = out.text
