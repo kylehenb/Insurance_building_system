@@ -4,7 +4,7 @@ import { applyPlan } from '../apply'
 import { isPersonsOwn } from '@/lib/actions/cards'
 
 // The job's card and other open cards (tech spec §26.4): IRC closes what it made itself when the
-// plan says it's done or covered; what a person set or starred only gets a note
+// plan says it's done or covered — the office's own to-dos too; only starred cards (or ones with steps run) just get a note
 
 const todo = (id: string, follow_up: Row, extra: Row = {}): Row => ({
   id, tenant_id: 't1', job_id: 'j1', source: 'followup', source_ref: null, status: 'pending', title: `To-do ${id}`, description: null,
@@ -21,7 +21,7 @@ describe('isPersonsOwn', () => {
 })
 
 describe('applyPlan on a job\'s other cards', () => {
-  it('closes promise to-dos the plan says are done or covered, and only notes the office\'s own', async () => {
+  it('closes to-dos the plan says are done or covered — promises and the office\'s own — and only notes starred ones', async () => {
     const promise = { kind: 'todo', todo: { mode: 'do' }, promise: { evidence: 'I\'ll send the quote', message_id: 'm1' } }
     const cards = [
       todo('p1', promise),
@@ -45,9 +45,9 @@ describe('applyPlan on a job\'s other cards', () => {
     const row = (id: string) => tables.action_queue.find(c => c.id === id)!
     expect(row('p1')).toMatchObject({ status: 'done', outcome: 'Looks done: the quote went on 6 Dec' })
     expect(row('p2')).toMatchObject({ status: 'no_action', outcome: 'Same as another card: "Send the completion check"' })
-    expect(row('own').status).toBe('pending')
-    expect(String(row('own').description)).toContain('IRC\'s plan thinks this may be done')
+    expect(row('own')).toMatchObject({ status: 'done', outcome: 'Looks done: the call happened' })
     expect(row('starred').status).toBe('pending')
-    expect(result).toMatchObject({ closed: 2, noted: 2 })
+    expect(String(row('starred').description)).toContain('IRC\'s plan thinks this may be done')
+    expect(result).toMatchObject({ closed: 3, noted: 1 })
   })
 })

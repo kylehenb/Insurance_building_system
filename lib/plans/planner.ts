@@ -69,8 +69,8 @@ const FINISH: Anthropic.Beta.BetaTool = {
         type: 'object',
         description: 'The job\'s one card: what the owner needs to know and decide now, with the steps you recorded (and kept). Leave it out when there is nothing for the owner to do on the job right now.',
         properties: {
-          title: { type: 'string', description: 'What to do, a few words: "Move the plasterer to Fri 11th".' },
-          brief: { type: 'string', description: 'At most three short spoken sentences: what happened, what it means for the job, what you suggest — with the reason for pushing back or accepting.' },
+          title: { type: 'string', description: 'What needs doing, a few words: "Move the plasterer to Fri 11th".' },
+          brief: { type: 'string', description: 'What\'s going on, short — one or two spoken sentences: what happened and what it means for the job, with the reason for what you suggest. The title and steps say what to do; the card already shows the address and job number.' },
           desk: { type: 'array', items: { type: 'string' }, description: 'Work only the owner does, nothing to send (finish a report or quote). Usually none.' },
           breaks_at: { type: 'string', description: 'Perth date or date-time when leaving it undone starts to cost: a trade arriving, an insurer KPI, a promised date.' },
           why_then: { type: 'string', description: 'What breaks then, in a line.' },
@@ -119,10 +119,11 @@ WHAT TO RECORD.
 - The job's card: one decision for the owner with every step that goes out. Record a step by calling the action tool (send_email, send_work_order, book_trade_visit, set_follow_up…). Steps are NOT run — they are recorded for the owner to confirm. Usually 1-4 steps.
 - If the job already has a card (shown with its steps), rewrite it for the job as it is now: keep_steps lists the steps still right exactly as they are (don't record them again); record only new or changed ones.
 - Before writing an email, read get_office_memory for who it's to and follow it. Emails are short and plain, in the office's voice, signed off as the office. Reply in the existing conversation when there is one.
-- Work only the owner does (finish a report or quote after a visit) goes in the card's desk lines, with no step.
+- Work only the owner does (finish a report or quote after a visit) goes in the card's desk lines, with no step. When rewriting the card, keep the desk lines that are still to do.
 - No card when there is nothing for the owner to do: the job is waiting on someone with a follow-up set, or what came in was a thank-you or a bare acknowledgement. Never "check progress" or "see how it's going".
 - breaks_at: when leaving it undone starts to cost. Be concrete: the floorer arrives Monday 7am, so the lockbox code must be sent by Sunday.
-- The other cards, waits and checks open on the job are listed: give each a verdict. What the job's card now does is covered. The office's own to-dos and reminders: keep (or done only if it clearly happened).
+- The other cards, waits and checks open on the job are listed: give each a verdict. What the job's card now does is covered.
+- THE OFFICE'S OWN TO-DOS AND REMINDERS belong on the job's card, in context with the rest — not beside it. Work each one in where it fits: a step if IRC can do it (an email, a booking), or a desk line if only the owner can (a call, finishing a quote), worded with what's going on now, and say covered. A to-do still to do means there IS something for the owner: make the card. Say done when it has clearly happened, or the job has moved on so it no longer makes sense (stale, overtaken, irrelevant) — the reason says which, plainly. Keep only when it truly can't go on the card yet.
 - next_look_at: when to look again if nothing happens.
 - Use the read tools for anything you need that isn't shown (an email in full, the schedule, a work order, a trade's contact). Don't guess emails or numbers.
 - THE OFFICE MANUAL, LESSONS and PAST CASES, if shown, are how this office works and has treated cards like these: follow them (what was taught since the manual was written wins where they differ).
@@ -156,7 +157,7 @@ export function openLine(c: OpenCard): string {
 
 type Signal = { at: string; kind: string; text: string }
 
-const SIGNAL_KIND: Record<string, string> = { email_in: 'Email in', email_out: 'Email sent', note: 'Note', done: 'Done', due: 'Due', look: 'Time to look' }
+const SIGNAL_KIND: Record<string, string> = { email_in: 'Email in', email_out: 'Email sent', note: 'Note', done: 'Done', due: 'Due', look: 'Time to look', todo: 'The office\'s to-do came due' }
 
 export function signalLines(signals: Signal[]): string {
   return signals.length

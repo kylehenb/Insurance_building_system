@@ -171,6 +171,7 @@ export async function handToPlan(db: SupabaseClient, card: ActionCard): Promise<
     let jobId = card.job_id
     let kind = 'due'
     let text = ''
+    let folded = false
     if (card.source === 'email') {
       const on = card.source_ref ? await threadJob(db, card.tenant_id, card.source_ref) : null
       if (!on) return false
@@ -180,6 +181,12 @@ export async function handToPlan(db: SupabaseClient, card: ActionCard): Promise<
     } else if (card.source === 'followup' && ['waiting_on', 'watch'].includes(card.follow_up?.kind ?? '') || (card.source === 'followup' && card.follow_up?.promise) || card.source === 'appointment') {
       if (!jobId) return false
       text = dueText(card)
+    } else if (card.source === 'followup' && jobId && (!card.follow_up?.kind || card.follow_up.kind === 'todo')) {
+      // The office's own to-do or reminder: taken into the job's card, in context with the rest. It stays
+      // open (shown on that card) until the plan works it in, finds it done or no longer needed, or the office clears it
+      kind = 'todo'
+      text = `The office's own ${card.follow_up?.kind === 'todo' ? 'to-do' : 'reminder'}: ${card.title}${card.follow_up?.note && card.follow_up.note !== card.title ? ` — ${card.follow_up.note}` : ''}`
+      folded = true
     } else {
       return false
     }
@@ -190,6 +197,12 @@ export async function handToPlan(db: SupabaseClient, card: ActionCard): Promise<
     const { data: marked } = await db.from('job_plan_signals').select('job_id').eq('job_id', jobId!).maybeSingle()
     if (kind !== 'email_in' || !marked) {
       await db.rpc('add_job_plan_signal', { p_job: jobId, p_tenant: card.tenant_id, p_kind: kind, p_text: text.slice(0, 200) })
+    }
+    if (folded) {
+      await db.from('action_queue').update({
+        status: 'pending', follow_up: { ...card.follow_up, in_job_card: true }, error_log: null, updated_at: new Date().toISOString(),
+      }).eq('id', card.id)
+      return true
     }
     await db.from('action_queue').update({
       status: 'no_action', outcome: 'In the job plan', job_id: jobId, error_log: null, updated_at: new Date().toISOString(),

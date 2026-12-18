@@ -89,6 +89,8 @@ export type FollowUp = {
   watch?: { why: string; planned_at: string }
   /** A to-do IRC made from the office's own promise in an email it sent (lib/actions/promises.ts): the words, and the email */
   promise?: { evidence: string | null; message_id: string }
+  /** The office's own to-do or reminder taken into its job's card when it came due (lib/plans/run.ts): shown on that card, not on its own */
+  in_job_card?: boolean
 }
 
 export type TodoMode = 'remind' | 'do'
@@ -490,7 +492,7 @@ export const cardThreadId = (c: Pick<ActionCard, 'source' | 'source_ref' | 'foll
   c.source === 'email' ? c.source_ref : c.follow_up?.thread_id ?? null
 
 export type CardWithContext = ActionCard & {
-  job: { id: string; job_number: string; insured_name: string | null } | null
+  job: { id: string; job_number: string; insured_name: string | null; property_address: string | null } | null
   conversation: { subject: string | null; from: string | null; last_message_at: string | null; unread: boolean } | null
   /** A follow-up: who it's for, by name */
   follow_up_for: string | null
@@ -505,7 +507,7 @@ export async function withContext(db: SupabaseClient, tenantId: string, cards: A
   const userIds = [...new Set(cards.map(c => c.follow_up?.created_by).filter((id): id is string => !!id))]
   const { cardChanges, changeLine } = await import('./recheck-rules')
   const [{ data: jobs }, { data: threads }, { data: users }, changes] = await Promise.all([
-    jobIds.length ? db.from('jobs').select('id, job_number, insured_name').eq('tenant_id', tenantId).in('id', jobIds) : Promise.resolve({ data: [] }),
+    jobIds.length ? db.from('jobs').select('id, job_number, insured_name, property_address').eq('tenant_id', tenantId).in('id', jobIds) : Promise.resolve({ data: [] }),
     threadIds.length ? db.from('mail_threads').select('gmail_thread_id, subject, participants, last_message_at, unread').eq('tenant_id', tenantId).in('gmail_thread_id', threadIds) : Promise.resolve({ data: [] }),
     userIds.length ? db.from('users').select('id, name').eq('tenant_id', tenantId).in('id', userIds) : Promise.resolve({ data: [] }),
     cardChanges(db, tenantId, cards).catch((): Awaited<ReturnType<typeof cardChanges>> => new Map()),

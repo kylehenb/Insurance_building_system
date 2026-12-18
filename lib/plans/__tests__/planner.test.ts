@@ -3,7 +3,7 @@ import { fakeSupabase, type Row } from '@/lib/mcp/__tests__/fake-supabase'
 
 // A job's plan (tech spec §26): the AI reads the job, records the steps for
 // each thing to do, and the plan owns the job's cards — one card per thing,
-// rewritten in place, what's done or covered closed, the office's own kept.
+// rewritten in place, what's done or covered closed, starred cards only noted.
 
 const tables: Record<string, Row[]> = {}
 const db = fakeSupabase(tables)
@@ -92,7 +92,7 @@ describe('planning a job', () => {
   it('writes the job\'s one card with every step, closes what it covers, notes the office\'s own, and keeps the plan', async () => {
     const c = client(...planning())
     const out = await planJob(db as never, 't1', 'j1', { client: c, at: AT, signals: [{ at: AT.toISOString(), kind: 'email_in', text: 'Sparky Bros: can\'t make Monday' }], tools: TOOLS })
-    expect(out).toMatchObject({ job: 'IRC1068', made: true, model: PLAN_MODEL, applied: { card: 'made', closed: 1, noted: 1 } })
+    expect(out).toMatchObject({ job: 'IRC1068', made: true, model: PLAN_MODEL, applied: { card: 'made', closed: 2, noted: 0 } })
     expect(aiCalls).toHaveLength(3)
     expect(aiCalls[0]).toMatchObject({ feature: 'job-plan', tenantId: 't1', jobId: 'j1', model: PLAN_MODEL })
     // Read-only tools run; action tools are only recorded
@@ -106,13 +106,14 @@ describe('planning a job', () => {
     expect(jobCards()[0]).toMatchObject({ source_ref: 'j1:job', rule_key: 'job_plan', job_id: 'j1', breaks_at: '2026-12-05T00:00:00.000Z', priority: 90, category: 'other' })
     expect((jobCards()[0].steps as Row[]).map(s => (s.args as Row).to)).toEqual(['wall@co.au', 'home@owner.au'])
     expect(tables.action_queue.find(r => r.id === 'old-email')).toMatchObject({ status: 'no_action', outcome: 'Same as another card: "Move the plasterer to Fri 11 Dec"' })
-    const todo = tables.action_queue.find(r => r.id === 'todo')!
-    expect(todo.status).toBe('pending')
-    expect(todo.description).toBe('IRC\'s plan thinks this may be done: Rang already\n\nFrom Kyle')
+    // The office's own to-do is closed when the plan finds it done, as any card is (§26.4)
+    expect(tables.action_queue.find(r => r.id === 'todo')).toMatchObject({ status: 'done', outcome: 'Looks done: Rang already' })
     expect(tables.jobs[0]).toMatchObject({ plan_due_at: '2026-12-08T00:00:00.000Z', review_note: 'Electrician moved Mon to Thu; plasterer has to follow.', plan: { health: 'friction' } })
   })
 
   it('rewrites the same card next time, keeping the steps it says are still right', async () => {
+    // Starred: the office's now, so only noted — and only once
+    tables.action_queue.find(r => r.id === 'todo')!.starred_by = 'u1'
     await planJob(db as never, 't1', 'j1', { client: client(...planning()), at: AT, tools: TOOLS })
     const [keep] = jobCards()[0].steps as Row[]
     const c = client([email('x', 'insurer@castle.au')], finish({ keep_steps: [keep.id] }))
@@ -226,11 +227,25 @@ describe('handing cards to the plan', () => {
     expect(tables.action_queue[0].status).toBe('queued')
   })
 
-  it('sends a due wait on a job to the plan, but not the office\'s own to-do', async () => {
+  it('sends a due wait on a job to the plan, and takes the office\'s own to-do into the job\'s card', async () => {
     const wait = { id: 'q1', tenant_id: 't1', job_id: 'j1', source: 'followup', status: 'queued', steps: [], starred_by: null, title: 'Chase', follow_up: { kind: 'waiting_on', note: 'n', waiting: { name: 'Wall Co', asked: 'a date', sent_at: '2026-12-01T00:00:00Z' } } }
     expect(await handToPlan(db as never, wait as never)).toBe(true)
-    tables.action_queue[0].status = 'queued'
-    expect(await handToPlan(db as never, { ...wait, follow_up: { kind: 'todo', note: 'Ring' } } as never)).toBe(false)
+    expect(tables.action_queue[0]).toMatchObject({ status: 'no_action', outcome: 'In the job plan' })
+    // The office's own: stays open, shown on the job's card, until the plan works it in or finds it done
+    tables.action_queue[0] = { id: 'q1', status: 'queued' }
+    tables['rpc:add_job_plan_signal'] = []
+    const todo = { ...wait, title: 'Ring Sparky about Thursday', follow_up: { kind: 'todo', note: 'Ring Sparky about Thursday', todo: { mode: 'remind' } } }
+    expect(await handToPlan(db as never, todo as never)).toBe(true)
+    expect(tables.action_queue[0]).toMatchObject({ status: 'pending', follow_up: { kind: 'todo', in_job_card: true } })
+    expect(tables.action_queue[0].outcome).toBeUndefined()
+    // A reminder (Later) the same; one not on a job, or starred, stays a card of its own
+    tables.action_queue[0] = { id: 'q1', status: 'queued' }
+    expect(await handToPlan(db as never, { ...wait, follow_up: { note: 'Back to this' } } as never)).toBe(true)
+    expect(tables.action_queue[0]).toMatchObject({ status: 'pending', follow_up: { in_job_card: true } })
+    tables.action_queue[0] = { id: 'q1', status: 'queued' }
+    expect(await handToPlan(db as never, { ...todo, job_id: null } as never)).toBe(false)
+    expect(await handToPlan(db as never, { ...todo, starred_by: 'u1' } as never)).toBe(false)
+    expect(tables.action_queue[0].status).toBe('queued')
   })
 
   it('queues a first plan only for jobs that have none', async () => {

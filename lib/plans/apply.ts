@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { isPersonsOwn, type ActionCard, type CardStep } from '@/lib/actions/cards'
+import { type ActionCard, type CardStep } from '@/lib/actions/cards'
 import { cardSituation } from '@/lib/actions/learning'
 import { LOOKS_DONE, SAME_AS } from '@/lib/actions/recheck-rules'
 import { categoryFor, JOB_CARD_KEY, priorityFor, type ExistingVerdict, type JobCard, type JobPlan } from './plan'
@@ -38,7 +38,9 @@ async function discardDrafts(db: SupabaseClient, card: ActionCard, keep: Set<str
 /** Does what the plan said about another open card */
 async function settle(db: SupabaseClient, card: OpenCard, v: ExistingVerdict, title: string | null, at: Date): Promise<'closed' | 'noted' | 'kept'> {
   if (card.status === 'generating' || card.status === 'running') return 'kept'
-  if (isPersonsOwn(card) || partDone(card)) {
+  // Starred, or steps already run: the office's now — only a note. The office's own to-dos and reminders
+  // are closed like any other card when the plan works them into the job's card or finds them done or stale (§26.4)
+  if (card.starred_by || partDone(card)) {
     const note = planNote(v)
     // Said once: a later plan saying the same again doesn't pile it up (§23.17's bug)
     if ((card.description ?? '').includes(note)) return 'kept'

@@ -86,6 +86,11 @@ export function ActionsView({ onOpenConversation, onToast, onCount }: {
     if (el) list.scrollTo({ top: list.scrollTop + el.getBoundingClientRect().top - list.getBoundingClientRect().top - 12, behavior: 'smooth' })
   }, [cards])
 
+  // The office's own to-dos a job's card has taken in show inside that card, not on their own (§26)
+  const jobCards = new Set((cards ?? []).filter(c => c.source === 'plan' && c.job_id && view === 'pending').map(c => c.job_id))
+  const folded = (cards ?? []).filter(c => c.follow_up?.in_job_card && c.job_id && jobCards.has(c.job_id))
+  const shown = cards?.filter(c => !folded.includes(c))
+
   return (
     <div className="av">
       <div className="mail-toolbar">
@@ -117,11 +122,12 @@ export function ActionsView({ onOpenConversation, onToast, onCount }: {
         {view === 'pending' && <ApprovalsPanel />}
         {view !== 'upcoming' && cards === null && !error && <div className="mail-empty">Loading…</div>}
         {error && <div className="mail-empty is-error">{error}</div>}
-        {view !== 'upcoming' && cards?.length === 0 && (
+        {view !== 'upcoming' && shown?.length === 0 && (
           <div className="mail-empty">{view === 'pending' ? (category ? 'Nothing starred here.' : 'All caught up — nothing needs you right now.') : 'Nothing done yet.'}</div>
         )}
-        {view !== 'upcoming' && cards?.map(card => (
-          <ActionCardView key={card.id} card={card} onChanged={changed} onOpenConversation={onOpenConversation} />
+        {view !== 'upcoming' && shown?.map(card => (
+          <ActionCardView key={card.id} card={card} onChanged={changed} onOpenConversation={onOpenConversation}
+            todos={card.source === 'plan' && card.job_id ? folded.filter(t => t.job_id === card.job_id) : undefined} />
         ))}
       </div>
       <style>{`

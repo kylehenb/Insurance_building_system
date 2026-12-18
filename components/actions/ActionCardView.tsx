@@ -33,6 +33,14 @@ interface Props {
   compact?: boolean
   onChanged(card: CardWithContext | null, message: string, error?: boolean): void
   onOpenConversation?(threadId: string): void
+  /** A job's card: the office's own to-dos on the job it has taken in (shown inside it, not on their own) */
+  todos?: CardWithContext[]
+}
+
+/** A job's card text: what's going on, then the owner's own work ("Yours to do:" lines, lib/plans/apply.ts cardText) */
+export function splitJobText(description: string | null): { brief: string; desk: string[] } {
+  const [brief, rest] = (description ?? '').split(/\n\nYours to do:\n/)
+  return { brief: brief.trim(), desk: (rest ?? '').split('\n').map(l => l.replace(/^- /, '').trim()).filter(Boolean) }
 }
 
 const STATUS_NOTE: Partial<Record<CardWithContext['status'], string>> = {
@@ -70,12 +78,15 @@ async function post(url: string, body?: unknown) {
 /** Outcomes of cards IRC closed itself because the job moved on (lib/actions/recheck.ts) */
 const LOOKS_DONE = ['Looks done: ', 'Same as another card: ']
 
-export function ActionCardView({ card: given, compact, onChanged, onOpenConversation }: Props) {
+export function ActionCardView({ card: given, compact, onChanged, onOpenConversation, todos = [] }: Props) {
   // Step changes saved on the card (a draft, an edited note) show straight
   // away; the next refresh brings the same from the server
   const [edited, setEdited] = useState<CardWithContext | null>(null)
   useEffect(() => { setEdited(null) }, [given])
   const card = edited ?? given
+  // A job's card (§26) reads as the job: where, what's going on, what needs doing
+  const isJobCard = card.source === 'plan' && !!card.job
+  const jobText = splitJobText(card.description)
 
   const open = card.status === 'pending' || card.status === 'failed'
   const live = open || card.status === 'queued' || card.status === 'generating'
@@ -181,6 +192,11 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
     const learned = await teachAlong()
     onChanged({ ...card, status: 'skipped', outcome: 'Cleared' }, `Card cleared.${learned}`)
   })
+  // One of the office's own to-dos shown on this job's card: done, off the list
+  const clearTodo = (t: CardWithContext) => run(`todo:${t.id}`, async () => {
+    await post(`/api/actions/${t.id}/skip`)
+    onChanged(null, `Done: ${t.title}`)
+  })
   const recategorise = (category: CardCategory | null) => run('star', async () => {
     if (!category) return
     await post(`/api/actions/${card.id}/category`, { category })
@@ -218,6 +234,23 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
 
   return (
     <article id={`ac-${card.id}`} className={`ac${compact ? ' compact' : ''}${card.priority && card.priority >= 80 ? ' high' : ''} st-${card.status}`}>
+      {isJobCard ? (
+      <header className="ac-head">
+        {live && !compact && <StarButton category={card.category} cycleOff={false} disabled={!!busy} onCycle={recategorise} />}
+        <div className="ac-titles">
+          <div className="ac-place">
+            {card.priority && card.priority >= 80 ? <span className="ac-urgent" title="Urgent">●</span> : null}
+            {card.job?.property_address || card.job?.job_number || card.title}
+          </div>
+          {card.job && (
+            <div className="ac-jobline">
+              <Link href={`/dashboard/jobs/${card.job.id}`}>{card.job.job_number}</Link>{card.job.insured_name ? ` · ${card.job.insured_name}` : ''}
+            </div>
+          )}
+        </div>
+        <div className="ac-meta"><span className="ac-when">{ago(card.updated_at)}</span></div>
+      </header>
+      ) : (
       <header className="ac-head">
         {live && !compact && <StarButton category={card.category} cycleOff={false} disabled={!!busy} onCycle={recategorise} />}
         <div className="ac-titles">
@@ -236,6 +269,7 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
           <span className="ac-when">{ago(card.updated_at)}</span>
         </div>
       </header>
+      )}
 
       {thinking ? (
         <div className="ac-thinking"><span className="ac-spin" aria-hidden /> {thinking}</div>
@@ -254,7 +288,18 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
               ⏰ Follow-up you set {setOn(card.created_at)}{card.due_at ? ` for ${spokenDue(card.due_at)}` : ''}{f.who ? `, with ${f.who}` : ''}: <b>{f.note}</b>
             </div>
           )}
-          {card.description && <p className="ac-summary">{card.description}</p>}
+          {isJobCard ? (
+            <>
+              {jobText.brief && (
+                <>
+                  <div className="ac-sec">What&apos;s going on</div>
+                  <p className="ac-summary">{jobText.brief}</p>
+                </>
+              )}
+              <div className="ac-sec">What needs doing</div>
+              <div className="ac-task">{card.title}</div>
+            </>
+          ) : card.description && <p className="ac-summary">{card.description}</p>}
           {open && !askChanged && card.changed_since?.length > 0 && (
             <div className="ac-since">
               <b>Since this was written</b> — check it&apos;s still to do:
@@ -317,6 +362,19 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
                 )
               })}
             </ol>
+          )}
+
+          {isJobCard && (jobText.desk.length > 0 || todos.length > 0) && (
+            <ul className="ac-desk">
+              {jobText.desk.map(d => <li key={d}><span className="ac-desk-tag">Yours</span>{d}</li>)}
+              {todos.map(t => (
+                <li key={t.id}>
+                  <span className="ac-desk-tag">Your {t.follow_up?.kind === 'todo' ? 'to-do' : 'reminder'}</span>
+                  <span className="ac-desk-text">{t.title}{t.follow_up?.note && t.follow_up.note !== t.title ? ` — ${t.follow_up.note}` : ''}</span>
+                  <button type="button" className="ac-link" disabled={!!busy} onClick={() => clearTodo(t)} title="Done, or not needed any more: take it off">Done</button>
+                </li>
+              ))}
+            </ul>
           )}
 
           {card.status === 'failed' && card.error_log && <div className="ac-error">{card.error_log}</div>}
@@ -451,6 +509,16 @@ const CARD_CSS = `
   .ac-followup { margin: 8px 0 0; font-size: 12px; color: var(--grey-600); background: var(--surface-3); border-radius: 6px; padding: 6px 10px; line-height: 1.5; }
   .ac-followup b { color: var(--ink); font-weight: 600; }
   .ac-summary { margin: 8px 0 0; line-height: 1.5; }
+  .ac-place { font-size: 15px; font-weight: 600; color: var(--ink); line-height: 1.3; }
+  .ac-jobline { font-size: 12px; color: var(--subtle); margin-top: 2px; }
+  .ac-jobline a { color: var(--teal); font-weight: 600; text-decoration: none; }
+  .ac-sec { margin: 12px 0 0; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--subtle); }
+  .ac-sec + .ac-summary { margin-top: 3px; }
+  .ac-task { margin-top: 3px; font-weight: 600; color: var(--ink); line-height: 1.4; }
+  .ac-desk { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .ac-desk li { display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--ink); line-height: 1.4; }
+  .ac-desk-tag { flex-shrink: 0; font-size: 10px; font-weight: 600; color: var(--grey-600); border: 0.5px solid var(--line-strong); border-radius: 8px; padding: 0 6px; }
+  .ac-desk-text { flex: 1; }
   .ac-why button { font: inherit; font-size: 12px; color: var(--grey-600); background: none; border: none; padding: 0; margin: 6px 14px 0 0; cursor: pointer; text-decoration: underline; }
   .ac-why p { margin: 4px 0 0; font-size: 12px; color: var(--subtle); line-height: 1.5; }
   .ac-steps { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

@@ -4913,9 +4913,11 @@ The switch is off until turned on: Settings → Automation → "Action cards: on
 
 Some cards are made as before either way:
 - emails not on a job (new orders, admin, supplier bills);
-- the office's own to-dos and reminders;
+- the office's own to-dos and reminders that aren't on a job (on a job, they go into its card — §26.2);
 - starred conversations;
 - Midcity's jobs.
+
+**How a job's card reads** (`components/actions/ActionCardView.tsx`, built 18 Dec 2026): the job first — its address large, the job number (links to the job) and insured under it — then **What's going on** (the brief: one or two short sentences) and **What needs doing** (the title, then the steps, the owner's own work as "Yours" lines, and the office's own to-dos it has taken in as "Your to-do" / "Your reminder" lines, each with **Done**). Other cards read as before.
 
 ### 26.1 What it keeps
 
@@ -4944,6 +4946,8 @@ Some cards are made as before either way:
 - `get_briefing`: if news has landed on the first job since its card was written, that job is looked at before it's read out.
 
 **Handed to the job.** With job cards on, cards about a job aren't made by themselves. `drainCardQueue` hands them over (`handToPlan`): an email on a job's conversation, a wait whose chase is due, an IRC check, a promise, or a finished appointment. Each becomes a signal, and its card closes as "In the job plan".
+
+**The office's own to-dos and reminders on a job** (a to-do from + To-do or by voice, a Later reminder) are taken into the job's card when they come due, not made into cards of their own: a signal (`todo`, "The office's own to-do: …") brings the job's look forward, and the to-do stays open, marked `follow_up.in_job_card`, so nothing the office set is lost. The card list shows it inside the job's card (not on its own) while the job has one. The planner works it in where it fits the rest — a step if IRC can do it, a desk line if only the owner can — and says covered (it closes, "Same as another card"); or done when it has clearly happened or the job has moved on so it's stale or irrelevant (it closes, "Looks done: …"); or keep, when it truly can't go on the card yet. A to-do still to do means there is a card. Starred ones, and ones not on a job, stay cards of their own.
 
 The out-of-date check (§23.17) is skipped for companies with job cards on, because the job's card is rewritten instead.
 
@@ -4995,7 +4999,7 @@ How it works:
 - **When the job already has a card,** it's rewritten in place. The kept steps stay; the rest are replaced and their drafts discarded. If the card has steps already run, or was starred, only its text changes.
 - **When there's nothing to do,** the card is closed ("Looks done: nothing to do on the job right now").
 - **Other cards the plan says are done or covered** are closed the way §23.17 closes them (`Looks done:` / `Same as another card:`). They can be put back with one click, and that is learned from. A due wait that's closed as done is recorded as answered.
-- **Cards that are never closed, only given a note once** (no repeats): the office's own to-dos and reminders, starred cards, and cards with steps already run (`isPersonsOwn`). A to-do IRC made from a promise in an email (`follow_up.promise`, §24) is IRC's own work, not the office's: it's closed like any other card when the plan says it's done or covered (changed 18 Dec 2026 — before then they were only noted, and piled up on busy jobs), unless it was starred.
+- **Cards that are never closed, only given a note once** (no repeats): starred cards, and cards with steps already run. Everything else the plan says is done or covered is closed — the office's own to-dos and reminders and the to-dos IRC made from promises included (changed 18 Dec 2026: before then these were only noted, and piled up on busy jobs). Each can be put back with one click, and that is learned from.
 
 ### 26.5 The briefing (`lib/plans/briefing.ts`, `get_briefing`)
 
