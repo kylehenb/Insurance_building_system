@@ -230,7 +230,8 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
   const f = card.follow_up
   const thread = cardThreadId(card)
   // Email cards are remade from their conversation; a follow-up or appointment check-in while it's on the list
-  const redoable = card.source === 'email' ? !!card.source_ref : (card.source === 'followup' || card.source === 'appointment') && live
+  // As redoable in lib/actions/tell.ts: a job's card is redone by its planner
+  const redoable = card.source === 'email' ? !!card.source_ref : (card.source === 'followup' || card.source === 'appointment' || card.source === 'plan') && live
 
   return (
     <article id={`ac-${card.id}`} className={`ac${compact ? ' compact' : ''}${card.priority && card.priority >= 80 ? ' high' : ''} st-${card.status}`}>

@@ -27,7 +27,11 @@ let answer: { name: string; input: Row }[] = []
 const create = vi.fn()
 vi.mock('@anthropic-ai/sdk', () => ({ default: class { beta = { messages: { create } } } }))
 
-const { resuggestStep, replaceStep } = await import('../propose')
+// A job's card is redone by its planner (lib/plans/run.ts)
+const redoJobCard = vi.fn(async (...args: unknown[]) => args && ({ jobId: 'j1', job: 'IRC1042', made: true } as Row))
+vi.mock('@/lib/plans/run', () => ({ redoJobCard }))
+
+const { resuggestStep, resuggestCard, replaceStep } = await import('../propose')
 
 const STEPS = [
   { id: 's1', tool: 'add_job_note', args: { note: 'a' }, summary: 'Add job note — a', kind: 'change' },
@@ -92,5 +96,28 @@ describe('resuggestStep', () => {
     await expect(resuggestStep(db as never, 't1', 'k1', 's2', 'x')).rejects.toThrow('can\'t be changed now')
     await expect(resuggestStep(db as never, 't1', 'k1', 's2', '  ')).rejects.toThrow()
     expect(create).not.toHaveBeenCalled()
+  })
+})
+
+describe('a job\'s card', () => {
+  beforeEach(() => {
+    redoJobCard.mockClear()
+    Object.assign(tables.action_queue[0], { source: 'plan', source_ref: 'j1:job' })
+    tables.learning_events = []
+  })
+
+  it('is redone by the job\'s planner with what was said, for one step or the whole card, and the instruction is recorded', async () => {
+    await resuggestStep(db as never, 't1', 'k1', 's2', 'Send it to the strata manager', 'u1')
+    expect(redoJobCard).toHaveBeenLastCalledWith(db, 't1', 'j1', { said: 'Send it to the strata manager', step: { id: 's2', summary: 'Reply' } })
+    await resuggestCard(db as never, 't1', { cardId: 'k1' }, 'Tell the insurer first', 'u1')
+    expect(redoJobCard).toHaveBeenLastCalledWith(db, 't1', 'j1', { said: 'Tell the insurer first', step: null })
+    expect(create).not.toHaveBeenCalled()
+    expect(tables.learning_events.map(e => e.outcome)).toEqual(['instructed', 'instructed'])
+  })
+
+  it('says so when the planner couldn\'t, leaving the card as it was', async () => {
+    redoJobCard.mockResolvedValueOnce({ jobId: 'j1', job: 'IRC1042', made: false, error: 'overloaded' })
+    await expect(resuggestCard(db as never, 't1', { cardId: 'k1' }, 'Shorter', 'u1')).rejects.toThrow('couldn\'t redo the job\'s card: overloaded')
+    expect(tables.action_queue[0].status).toBe('pending')
   })
 })

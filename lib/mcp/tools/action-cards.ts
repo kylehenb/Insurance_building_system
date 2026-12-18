@@ -340,7 +340,7 @@ export const updateActionCard: McpTool = {
     'title and summary (what the card says); category (its star: invoice, attend_submit, other);',
     'remove_steps (step_ids from read_action_card — not ones already done); change_steps (a step\'s details saved on the card, e.g. an email\'s to, subject or body, a note\'s text; the step\'s other details stay);',
     'add_steps (a step is a call to one of the action tools, as the card\'s AI proposes them — e.g. { tool: "add_job_note", args: { job_number, note } } or { tool: "send_email", args: { mode: "reply", body } }; recorded, not run);',
-    'redo_with (tell the AI what to change in your own words — it rewrites the card\'s title, summary and steps from the email and job file; takes up to a minute);',
+    'redo_with (tell the AI what to change in your own words — it rewrites the card\'s title, summary and steps from the email and job file, or for a job\'s card the job\'s planner redoes it from the whole job; takes up to a minute or two);',
     'redo_step (the same for one step: { step_id, with } — the AI replaces just that step, or takes it off if asked, and the other steps, edited emails included, stay as they are);',
     'status: done (dealt with another way, steps not run), skipped (cleared, as clear_action_card), or pending (put a done or skipped card back on the list).',
     'Nothing is sent or changed on the job — confirm_action_card does the steps. Read back the change and get a yes first; read_action_card shows the result.',

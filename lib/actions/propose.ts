@@ -503,6 +503,7 @@ export async function resuggestCard(
     const card = await getCard(db, tenantId, target.cardId)
     if (!card) throw new CardError('Card not found', 404)
     if (card.status === 'scheduled' || card.status === 'running') throw new CardError('That card can\'t be re-suggested now', 409)
+    if (card.source === 'plan' && card.job_id) return redoPlanCard(db, tenantId, card, feedback, userId)
     id = card.id
   } else {
     id = await queueEmailCard(db, tenantId, target.threadId, null)
@@ -527,6 +528,21 @@ export async function resuggestCard(
 }
 
 /**
+ * A job's card (§26) is made by the job's planner, not from an email: it's
+ * redone there with the office's words (only one step, with step). Recorded
+ * as the office's instruction, as any card sent back. Throws when the planner
+ * couldn't, leaving the card as it was.
+ */
+async function redoPlanCard(db: SupabaseClient, tenantId: string, card: ActionCard, feedback: string, userId: string | null, step?: CardStep): Promise<ActionCard | null> {
+  if (card.status !== 'pending' && card.status !== 'failed') throw new CardError('That card can\'t be changed now', 409)
+  if (feedback.trim()) await recordCardInstruction(db, card, userId, feedback, step?.id)
+  const { redoJobCard } = await import('@/lib/plans/run')
+  const out = await redoJobCard(db, tenantId, card.job_id!, { said: feedback, step: step ? { id: step.id, summary: step.summary } : null })
+  if (out.error || !out.made) throw new CardError(`The AI couldn't redo the job's card${out.error ? `: ${out.error}` : ''}`, 409)
+  return getCard(db, tenantId, card.id)
+}
+
+/**
  * "Tell the AI what to change" for one step: the AI replaces just that step
  * (or takes it off) following the office's instructions; the other steps —
  * emails edited in the composer included — the title and the summary stay.
@@ -548,6 +564,7 @@ export async function resuggestStep(
   if (!step) throw new CardError('That step isn\'t on the card any more', 404)
   if (step.status === 'done' || step.status === 'waiting') throw new CardError('That step has already been done', 409)
   if (!feedback.trim()) throw new CardError('Say what this step should do instead')
+  if (card.source === 'plan' && card.job_id) return (await redoPlanCard(db, tenantId, card, feedback, userId, step))!
 
   const { data: won } = await db.from('action_queue').update({ status: 'generating', updated_at: new Date().toISOString() })
     .eq('tenant_id', tenantId).eq('id', card.id).in('status', ['pending', 'failed']).select('*').maybeSingle()

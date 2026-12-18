@@ -6,7 +6,7 @@ import { mailDb } from '@/lib/mail/sync'
 import { teachFromCard } from '@/lib/actions/teach'
 import { MAX_SAID } from '@/lib/learning/debrief'
 
-export const maxDuration = 120
+export const maxDuration = 300
 
 // Up to ~10 minutes of talking (it's debriefed into takeaways, §24.8)
 const MAX_FEEDBACK = MAX_SAID

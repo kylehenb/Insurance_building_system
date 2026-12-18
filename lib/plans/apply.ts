@@ -79,8 +79,10 @@ export async function applyPlan(db: SupabaseClient, p: {
   kept: Set<string>
   verdicts: ExistingVerdict[]
   at: Date
+  /** The card was redone at the owner's word: its steps change even when starred or part done (those run stay); stepId: only that step is replaced, in its place */
+  told?: { stepId: string | null }
 }): Promise<ApplyResult> {
-  const { tenantId, job, open, plan, card, steps, kept, verdicts, at } = p
+  const { tenantId, job, open, plan, card, steps, kept, verdicts, at, told } = p
   const result: ApplyResult = { card: 'none', closed: 0, noted: 0, kept: 0 }
   const was = open.find(c => isJobCard(c) && ['pending', 'failed'].includes(c.status))
 
@@ -93,7 +95,13 @@ export async function applyPlan(db: SupabaseClient, p: {
     result[out === 'closed' ? 'closed' : out === 'noted' ? 'noted' : 'kept']++
   }
 
-  if (!card) {
+  if (!card && told?.stepId && was) {
+    // One step changed and the planner gave no card back: the card stays, with that step replaced
+    const cardSteps = was.steps.flatMap(s => (s.id === told.stepId ? steps : [s]))
+    await discardDrafts(db, was, new Set(cardSteps.map(s => s.id)))
+    await db.from('action_queue').update({ steps: cardSteps, ai_steps: cardSteps, status: 'pending', error_log: null, checked_at: at.toISOString(), updated_at: at.toISOString() }).eq('id', was.id)
+    result.card = 'rewritten'
+  } else if (!card) {
     // Nothing for the owner now: the job's card goes, unless it's theirs now (starred, or steps run)
     if (was && !partDone(was) && !was.starred_by) {
       await db.from('action_queue').update({ status: 'no_action', outcome: `${LOOKS_DONE}nothing to do on the job right now`, error_log: null, checked_at: at.toISOString(), updated_at: at.toISOString() })
@@ -117,9 +125,11 @@ export async function applyPlan(db: SupabaseClient, p: {
     }
     if (was) {
       // Steps already run (or starred by the person): its steps stay theirs, only what it says moves on
-      const theirs = partDone(was) || !!was.starred_by
-      const cardSteps = theirs ? was.steps : [...was.steps.filter(s => kept.has(s.id)), ...steps]
-      if (!theirs) await discardDrafts(db, was, kept)
+      const theirs = !told && (partDone(was) || !!was.starred_by)
+      const cardSteps = theirs ? was.steps
+        : told?.stepId ? was.steps.flatMap(s => (s.id === told.stepId ? steps : [s]))
+        : [...was.steps.filter(s => kept.has(s.id) || (told && s.ran_at)), ...steps]
+      if (!theirs) await discardDrafts(db, was, new Set(cardSteps.map(s => s.id)))
       await db.from('action_queue').update({
         ...text,
         category: categoryFor(cardSteps.length > 0, card.desk.length > 0),

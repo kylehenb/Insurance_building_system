@@ -84,6 +84,22 @@ export async function planNow(db: SupabaseClient, tenantId: string, jobId: strin
   }
 }
 
+/**
+ * The job's card redone at the owner's word (Tell IRC, Re-suggest, redo by
+ * voice — lib/actions/propose.ts): the planner looks at the job afresh with
+ * what they said, which overrules its own view; with step, only that step is
+ * replaced. Takes whatever was waiting to be planned on the job. Returns the
+ * plan's result (error set when it couldn't).
+ */
+export async function redoJobCard(db: SupabaseClient, tenantId: string, jobId: string, opts: { said?: string; step?: { id: string; summary: string } | null; client?: Pick<Anthropic, 'beta'>; at?: Date } = {}): Promise<PlanResult> {
+  const at = opts.at ?? new Date()
+  const { data: taken } = await db.from('job_plan_signals').delete().eq('tenant_id', tenantId).eq('job_id', jobId).select('signals')
+  const signals: Signal[] = ((taken as { signals: Signal[] | null }[] | null) ?? []).flatMap(r => r.signals ?? [])
+  const said = opts.said?.trim()
+  if (said) signals.push({ at: at.toISOString(), kind: 'told', text: said.slice(0, 600) })
+  return planJob(db, tenantId, jobId, { client: opts.client, at, signals, size: 'big', told: said ? { said, step: opts.step ?? null } : undefined })
+}
+
 /** The minute cron: plans the jobs that are ready, within the time it's given. Never throws */
 export async function runJobPlans({ db = mailDb(), budgetMs = 60_000, client, at }: { db?: SupabaseClient; budgetMs?: number; client?: Pick<Anthropic, 'beta'>; at?: Date } = {}): Promise<PlanResult[]> {
   const started = Date.now()

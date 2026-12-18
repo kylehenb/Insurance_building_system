@@ -21,7 +21,7 @@ const aiCalls: Row[] = []
 vi.mock('@/lib/health/ai-usage', () => ({ trackAi: async (meta: Row, call: () => Promise<unknown>) => { aiCalls.push(meta); return call() } }))
 
 const { planJob, PLAN_MODEL, PLAN_SMALL_MODEL } = await import('../planner')
-const { handToPlan, queueFirstPlans, lookAtJob, planNow } = await import('../run')
+const { handToPlan, queueFirstPlans, lookAtJob, planNow, redoJobCard } = await import('../run')
 
 const AT = new Date('2026-12-04T01:00:00Z')
 
@@ -202,6 +202,45 @@ describe('planning from the chat', () => {
     const c = client()
     expect(await planNow(db as never, 't1', 'j1', { client: c, at: AT })).toBeNull()
     expect(c.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('the owner\'s words on the job\'s card (Tell IRC, Re-suggest)', () => {
+  const made = async () => {
+    await planJob(db as never, 't1', 'j1', { client: client(...planning()), at: AT, tools: TOOLS })
+    return jobCards()[0]
+  }
+
+  it('redoes the whole card as they say, on the stronger model, even when starred', async () => {
+    const card = await made()
+    card.starred_by = 'u1'
+    tables.job_plan_signals = [{ job_id: 'j1', tenant_id: 't1', signals: [{ at: AT.toISOString(), kind: 'email_in', text: 'Sparky: Thu instead' }] }]
+    const c = client([email('x', 'insurer@castle.au')], finish({ card: { title: 'Tell Castle first', brief: 'Castle wants to know before trades move.' } }))
+    const out = await redoJobCard(db as never, 't1', 'j1', { said: 'Tell the insurer before we move anyone', client: c, at: AT })
+    expect(out).toMatchObject({ made: true, model: PLAN_MODEL, applied: { card: 'rewritten' } })
+    const prompt = request(c, 0).messages[0].content
+    expect(prompt).toContain('DO WHAT THEY ASK')
+    expect(prompt).toContain('Tell the insurer before we move anyone')
+    expect(prompt).toContain('Sparky: Thu instead')
+    expect(tables.job_plan_signals).toEqual([])
+    // Same card, its steps redone (nothing kept)
+    expect(jobCards()).toHaveLength(1)
+    expect(jobCards()[0]).toMatchObject({ id: card.id, title: 'Tell Castle first' })
+    expect((jobCards()[0].steps as Row[]).map(s => (s.args as Row).to)).toEqual(['insurer@castle.au'])
+  })
+
+  it('changes only the step asked about, in its place, keeping the rest and the card', async () => {
+    const card = await made()
+    const [first, second] = card.steps as Row[]
+    // The planner gives no card back and keeps nothing: the other step and the card stay all the same
+    const c = client([email('x', 'strata@manager.au')], finish({ card: undefined, existing: [] }))
+    const out = await redoJobCard(db as never, 't1', 'j1', { said: 'Send it to the strata manager', step: { id: first.id as string, summary: first.summary as string }, client: c, at: AT })
+    expect(out.applied?.card).toBe('rewritten')
+    expect(request(c, 0).messages[0].content).toContain(`only the step "${first.summary}"`)
+    const steps = jobCards()[0].steps as Row[]
+    expect(steps.map(s => (s.args as Row).to)).toEqual(['strata@manager.au', 'home@owner.au'])
+    expect(steps[1].id).toBe(second.id)
+    expect(jobCards()[0].title).toBe('Move the plasterer to Fri 11 Dec')
   })
 })
 

@@ -49,10 +49,10 @@ const ROUTE: Anthropic.Beta.BetaTool = {
   },
 }
 
-/** Email cards are remade from their conversation; a follow-up or appointment check-in while it's on the list (as the card page) */
+/** Email cards are remade from their conversation; a follow-up or appointment check-in, or a job's card (by its planner), while it's on the list (as the card page) */
 export const redoable = (card: Pick<ActionCard, 'source' | 'source_ref' | 'status'>): boolean => {
   const live = ['pending', 'failed', 'queued', 'generating'].includes(card.status)
-  return card.source === 'email' ? !!card.source_ref : (card.source === 'followup' || card.source === 'appointment') && live
+  return card.source === 'email' ? !!card.source_ref : (card.source === 'followup' || card.source === 'appointment' || card.source === 'plan') && live
 }
 
 const openStep = (s: ActionCard['steps'][number]) => s.status !== 'done' && s.status !== 'waiting' && s.status !== 'skipped'

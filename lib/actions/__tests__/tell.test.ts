@@ -60,7 +60,7 @@ describe('tellCard', () => {
 
   it('keeps it as a lesson, with a note, when the AI can\'t redo the card', async () => {
     const d = deps()
-    const out = await tellCard(fakeSupabase({ action_queue: [card({ source: 'plan', source_ref: 'j1:job' })] }) as never, 't1', 'u1', 'c1', 'Drop the note', { client: client({ change: 'step', step_id: S2 }).client, ...d })
+    const out = await tellCard(fakeSupabase({ action_queue: [card({ source: 'email', source_ref: null })] }) as never, 't1', 'u1', 'c1', 'Drop the note', { client: client({ change: 'step', step_id: S2 }).client, ...d })
     expect(out.change).toBe('none')
     expect(out.note).toContain('can\'t redo this card')
     expect(d.resuggestStep).not.toHaveBeenCalled()
@@ -86,7 +86,9 @@ describe('tellCard', () => {
   it('says which cards the AI can redo, and points the model at the step it was opened from', () => {
     expect(redoable({ source: 'email', source_ref: 't', status: 'pending' } as ActionCard)).toBe(true)
     expect(redoable({ source: 'followup', source_ref: null, status: 'done' } as ActionCard)).toBe(false)
-    expect(redoable({ source: 'plan', source_ref: 'j', status: 'pending' } as ActionCard)).toBe(false)
+    // A job's card is redone by its planner while it's on the list
+    expect(redoable({ source: 'plan', source_ref: 'j:job', status: 'pending' } as ActionCard)).toBe(true)
+    expect(redoable({ source: 'plan', source_ref: 'j:job', status: 'done' } as ActionCard)).toBe(false)
     expect(routePrompt(card() as ActionCard, 'x', S1)).toContain(`opened this from the step with id ${S1}`)
   })
 })

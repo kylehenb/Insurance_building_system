@@ -157,12 +157,20 @@ export function openLine(c: OpenCard): string {
 
 type Signal = { at: string; kind: string; text: string }
 
-const SIGNAL_KIND: Record<string, string> = { email_in: 'Email in', email_out: 'Email sent', note: 'Note', done: 'Done', due: 'Due', look: 'Time to look', todo: 'The office\'s to-do came due' }
+const SIGNAL_KIND: Record<string, string> = { email_in: 'Email in', email_out: 'Email sent', note: 'Note', done: 'Done', due: 'Due', look: 'Time to look', todo: 'The office\'s to-do came due', told: 'The owner said, on the job\'s card' }
 
 export function signalLines(signals: Signal[]): string {
   return signals.length
     ? signals.map(s => `- ${spokenDue(s.at)}: ${SIGNAL_KIND[s.kind] ?? s.kind} — ${s.text}`).join('\n')
     : '- (nothing new: this is the planned look at the job, or its first plan)'
+}
+
+/** The owner's words on the job's card, for the planner: they overrule its own view of the job */
+export function toldText(told: { said: string; step?: { id: string; summary: string } | null }): string {
+  const head = `THE OWNER'S WORDS ON THE JOB'S CARD — DO WHAT THEY ASK\nThey looked at the job's card and said:\n\"\"\"${told.said}\"\"\"`
+  return told.step
+    ? `${head}\nThey want only the step "${told.step.summary}" (id ${told.step.id}) changed. Record just what replaces it — usually one step, none if they want it dropped. Every other step on the card stays as it is: don't record them again. Keep the title and what's going on unless their words change them, and give the card.`
+    : `${head}\nRedo the job's card as they ask: change, add or drop steps, the title, what's going on and the owner's own lines. Their words overrule your own view of the job. Keep (keep_steps) the steps they didn't ask to change that are still right. Give the card, unless they say there's nothing to do on the job now. What they say about how the office works also goes into the plan from now on.`
 }
 
 export type PlanResult = { jobId: string; job: string; made: boolean; model?: string; applied?: ApplyResult; error?: string }
@@ -183,6 +191,8 @@ export async function planJob(
     size?: 'small' | 'big'
     /** What the first look made of it */
     hint?: string
+    /** The owner's words on the job's card (Tell IRC, Re-suggest, redo by voice): the card is redone as they ask — only one step, with step */
+    told?: { said: string; step?: { id: string; summary: string } | null }
   } = {},
 ): Promise<PlanResult> {
   const at = opts.at ?? new Date()
@@ -221,6 +231,7 @@ export async function planJob(
         `WHAT HAS HAPPENED SINCE THE LAST PLAN\n${signalLines(opts.signals ?? [])}${opts.hint ? `\nFirst look: ${opts.hint}` : ''}`,
         `THE PLAN AS IT WAS\n${planText(job.plan)}`,
         `THE JOB'S CARD, AND THE OTHER CARDS, WAITS AND CHECKS OPEN ON IT\n${open.map(openLine).join('\n') || '- (none)'}`,
+        opts.told ? toldText(opts.told) : '',
         `THE JOB FILE\n${file.text}`,
         `THE JOB'S HISTORY (emails, notes and what was done, newest first)\n${history.text}`,
         learning,
@@ -298,10 +309,14 @@ export async function planJob(
     const plan = readPlan(finish, at, model)
     const card = readCard(finish.card)
     const jobCard = open.find(isJobCard)
-    const kept = readKept(finish.keep_steps, new Set((jobCard?.steps ?? []).filter(s => !s.ran_at).map(s => s.id)))
+    const pinned = opts.told?.step?.id ?? null
+    const kept = pinned
+      // One step changed: every other step stays as it is, whatever was kept
+      ? new Set((jobCard?.steps ?? []).filter(s => s.id !== pinned).map(s => s.id))
+      : readKept(finish.keep_steps, new Set((jobCard?.steps ?? []).filter(s => !s.ran_at).map(s => s.id)))
     const verdicts = readVerdicts(finish.existing, new Set(open.filter(c => !isJobCard(c)).map(c => c.id)))
     // Steps recorded with no card to put them on are dropped, not guessed onto another card
-    result.applied = await applyPlan(db, { tenantId, job, open, plan, card, steps: card ? steps : [], kept, verdicts, at })
+    result.applied = await applyPlan(db, { tenantId, job, open, plan, card, steps: card || pinned ? steps : [], kept, verdicts, at, told: opts.told ? { stepId: pinned } : undefined })
     result.made = true
     return result
   } catch (err) {
