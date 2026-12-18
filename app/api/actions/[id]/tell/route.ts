@@ -18,7 +18,7 @@ type Params = { params: Promise<{ id: string }> }
 // step_id: the step it was opened from (Change on a step). Returns the card
 // as it is now (when it changed), the takeaways, and a note when a change
 // asked for couldn't be made. Needs actions.review, like the buttons it replaces.
-// A job's card is redone by its planner (the bigger model): up to a few minutes.
+// A job's card is redone by its planner, which reads the whole job: allow a few minutes.
 export async function POST(req: NextRequest, { params }: Params): Promise<NextResponse> {
   const access = await cardAccess(true)
   if (access instanceof NextResponse) return access

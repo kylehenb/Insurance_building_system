@@ -10,7 +10,7 @@ import { signalLines } from './planner'
 // is a thank-you, a remittance or a "will do" — that leaves the job's card as
 // it is. One trade wanting a reply is a small change (the cheap model writes
 // it); a change that moves other trades, the homeowner or the insurer is a big
-// one (the stronger model thinks the job through).
+// one (the whole job thought through, on AI_PLAN_MODEL).
 
 export const TRIAGE_MODEL = process.env.AI_PLAN_TRIAGE_MODEL || 'claude-haiku-5-5'
 export const TRIAGE_FEATURE = 'job-plan-triage'

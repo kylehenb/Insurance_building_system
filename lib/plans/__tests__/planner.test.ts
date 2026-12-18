@@ -211,7 +211,7 @@ describe('the owner\'s words on the job\'s card (Tell IRC, Re-suggest)', () => {
     return jobCards()[0]
   }
 
-  it('redoes the whole card as they say, on the stronger model, even when starred', async () => {
+  it('redoes the whole card as they say, as a big change, even when starred', async () => {
     const card = await made()
     card.starred_by = 'u1'
     tables.job_plan_signals = [{ job_id: 'j1', tenant_id: 't1', signals: [{ at: AT.toISOString(), kind: 'email_in', text: 'Sparky: Thu instead' }] }]

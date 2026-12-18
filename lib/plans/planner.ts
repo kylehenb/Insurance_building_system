@@ -26,10 +26,14 @@ import { planSettings } from './settings'
 // cards each email, wait and check used to make on their own (apply.ts).
 //
 // Two sizes (triage.ts says which): a small change — one trade, one reply —
-// on the cheap model; a change that moves the job on the stronger one.
+// and a change that moves the job. Both run on the light, fast model by
+// default (18 Dec 2026): what makes the cards right is what IRC has learnt of
+// how the office works (the lessons, cases and manual in the prompt), not a
+// bigger model — and the stronger model was nine tenths of the AI spend.
+// AI_PLAN_MODEL puts the big ones back on a stronger model.
 
 /** For changes that move the job: other trades, the homeowner, the insurer */
-export const PLAN_MODEL = process.env.AI_PLAN_MODEL || 'claude-sonnet-5-5'
+export const PLAN_MODEL = process.env.AI_PLAN_MODEL || 'claude-haiku-5-5'
 /** For small changes: one trade, one reply */
 export const PLAN_SMALL_MODEL = process.env.AI_PLAN_SMALL_MODEL || 'claude-haiku-5-5'
 export const AI_FEATURE = 'job-plan'
