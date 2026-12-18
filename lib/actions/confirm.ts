@@ -3,7 +3,7 @@ import type { Database } from '@/lib/supabase/database.types'
 import { callTool, type McpContext, type McpTool } from '@/lib/mcp/server'
 import { MCP_TOOLS } from '@/lib/mcp/tools'
 import { mailDb } from '@/lib/mail/sync'
-import { CardError, getCard, type ActionCard, type CardStep } from './cards'
+import { CardError, getCard, THEN_TOOL, type ActionCard, type CardStep } from './cards'
 import { recordCardDecision } from './learning'
 import { applyEdits, cleanEdits } from './step-fields'
 
@@ -79,6 +79,11 @@ export async function confirmCard(
       continue
     }
     if (stopped) continue
+    // A "Then:" step isn't run: it's asked for, and the job's planner prepares it straight after (§26)
+    if (step.tool === THEN_TOOL) {
+      Object.assign(step, { status: 'done', ran_at: new Date().toISOString(), result: 'Asked for — being prepared next' })
+      continue
+    }
     const tool = tools.find(t => t.name === step.tool)
     if (!tool) {
       Object.assign(step, { status: 'failed', result: `The action "${step.tool}" isn't available any more` })
@@ -114,7 +119,8 @@ export async function confirmCard(
   }
 
   const failed = steps.find(s => s.status === 'failed')
-  const doneCount = steps.filter(s => s.status === 'done').length
+  const doneCount = steps.filter(s => s.status === 'done' && s.tool !== THEN_TOOL).length
+  const thenCount = steps.filter(s => s.status === 'done' && s.tool === THEN_TOOL && chosen.has(s.id)).length
   const waiting = steps.filter(s => s.status === 'waiting').length
   const left = only && steps.some(s => !s.status)
   const update = failed
@@ -124,7 +130,7 @@ export async function confirmCard(
     : {
         status: 'done',
         error_log: null,
-        outcome: `${auto ? 'Auto-confirmed: ' : ''}${[doneCount ? `${doneCount} step${doneCount === 1 ? '' : 's'} done` : null, waiting ? `${waiting} waiting for approval` : null].filter(Boolean).join(', ') || 'Nothing done'}`,
+        outcome: `${auto ? 'Auto-confirmed: ' : ''}${[doneCount ? `${doneCount} step${doneCount === 1 ? '' : 's'} done` : null, waiting ? `${waiting} waiting for approval` : null, thenCount ? `${thenCount} to prepare next` : null].filter(Boolean).join(', ') || 'Nothing done'}`,
         confirmed_by: userId,
         confirmed_at: new Date().toISOString(),
       }

@@ -1,6 +1,6 @@
 import type Anthropic from '@anthropic-ai/sdk'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { ActionCard } from '@/lib/actions/cards'
+import { THEN_TOOL, type ActionCard } from '@/lib/actions/cards'
 import { isFieldAppJob } from '@/lib/jobs/field-app'
 import { mailDb } from '@/lib/mail/sync'
 import { AI_FEATURE, planJob, type PlanResult } from './planner'
@@ -73,7 +73,7 @@ export async function planNow(db: SupabaseClient, tenantId: string, jobId: strin
     const at = opts.at ?? new Date()
     const { data: taken } = await db.from('job_plan_signals').delete().eq('tenant_id', tenantId).eq('job_id', jobId).select('signals')
     const signals: Signal[] = ((taken as { signals: Signal[] | null }[] | null) ?? []).flatMap(r => r.signals ?? [])
-    if (opts.did) signals.push({ at: at.toISOString(), kind: 'done', text: opts.did.slice(0, 300) })
+    if (opts.did) signals.push({ at: at.toISOString(), kind: 'done', text: opts.did.slice(0, 1200) })
     const result = await lookAtJob(db, tenantId, jobId, { client: opts.client, at, signals, size: opts.size })
     const { data: cards } = await db.from('action_queue').select('id, title, description, steps')
       .eq('tenant_id', tenantId).eq('job_id', jobId).eq('source', 'plan').in('status', ['pending', 'failed']).limit(1)
@@ -82,6 +82,32 @@ export async function planNow(db: SupabaseClient, tenantId: string, jobId: strin
     console.error(`[job-plan] plan now failed for ${jobId}:`, err)
     return null
   }
+}
+
+/** What was just done with a card, for the job's planner: what ran, the then-steps to prepare, or that it was cleared */
+export function afterCardText(card: Pick<ActionCard, 'title' | 'steps'>, how: 'done' | 'cleared', reason?: string | null): string {
+  if (how === 'cleared') {
+    return `The office cleared the card "${card.title}"${reason ? ` (${reason})` : ''}: it's dealt with or not wanted — don't put it back unless something new needs it. What's next on the job?`
+  }
+  const ran = card.steps.filter(s => s.status === 'done' && s.tool !== THEN_TOOL).map(s => s.summary)
+  const then = card.steps.filter(s => s.status === 'done' && s.tool === THEN_TOOL).map(s => String(s.args.what ?? s.summary))
+  return [
+    `The office said yes to "${card.title}"${ran.length ? `: ${ran.join('; ')}` : ''}.`,
+    then.length ? `They also said yes to what follows, which can be prepared now those are done — record these as steps on the job's card, ready to check: ${then.join('; ')}.` : '',
+    `What's next on the job?`,
+  ].filter(Boolean).join(' ')
+}
+
+/**
+ * What's next on a job once a card on it is done or cleared (§26): the job is
+ * looked at straight away — the full look, so the then-steps the owner said
+ * yes to are prepared and nothing is taken as finished just because a card
+ * was. The app (after Do and Clear) and the voice connector both use it.
+ * Returns the job's card as it now stands, or null with job plans off.
+ */
+export async function nextAfterCard(db: SupabaseClient, tenantId: string, card: Pick<ActionCard, 'title' | 'steps' | 'job_id'>, how: 'done' | 'cleared', opts: { reason?: string | null; client?: Pick<Anthropic, 'beta'>; at?: Date } = {}) {
+  if (!card.job_id) return null
+  return planNow(db, tenantId, card.job_id, { did: afterCardText(card, how, opts.reason), size: 'big', client: opts.client, at: opts.at })
 }
 
 /**

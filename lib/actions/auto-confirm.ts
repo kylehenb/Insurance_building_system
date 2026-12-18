@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { autoConfirmFor } from '@/lib/learning/auto-confirm'
 import { permissionLevel } from '@/lib/permissions/resolve'
-import { CATEGORIES, getCard, type ActionCard } from './cards'
+import { CATEGORIES, getCard, THEN_TOOL, type ActionCard } from './cards'
 import { confirmCard } from './confirm'
 import { cardStepKind, FEATURE, STEP_FEATURE } from './learning'
 import { AUDIENCE_LABEL, AUDIENCE_TOOLS, stepKind, type Audience } from '@/lib/learning/autonomy'
@@ -53,7 +53,8 @@ export async function autoConfirmCard(db: SupabaseClient, tenantId: string, card
     let on = await autoConfirmFor(db, tenantId, FEATURE, card.category)
     let switches: Switch[] = [{ feature: FEATURE, kind: card.category }]
     if (!on) {
-      const kinds = [...new Set(await Promise.all(card.steps.map(st => cardStepKind(db, card, st))))]
+      // "Then:" steps do nothing themselves: the card they're prepared on is judged in its own right
+      const kinds = [...new Set(await Promise.all(card.steps.filter(st => st.tool !== THEN_TOOL).map(st => cardStepKind(db, card, st))))]
       const perStep = await Promise.all(kinds.map(kind => autoConfirmFor(db, tenantId, STEP_FEATURE, kind)))
       on = perStep.length && perStep.every(Boolean) ? perStep[0] : null
       switches = kinds.map(kind => ({ feature: STEP_FEATURE, kind }))
@@ -65,6 +66,12 @@ export async function autoConfirmCard(db: SupabaseClient, tenantId: string, card
     if ((await permissionLevel(tenantId, on.userId, 'actions.review')) !== 'allowed') return null
     const done = await confirmCard(tenantId, on.userId, card.id, card.steps.map(s => ({ id: s.id })), { db, auto: true })
     await recordAutoRun(db, done, switches, on.userId)
+    // What's next on the job (§26): left for the minute planner as something done, with any "Then:" steps to
+    // prepare — not planned here, so one card running by itself can't set off a chain in the same request
+    if (done.status === 'done' && done.job_id) {
+      const { afterCardText } = await import('@/lib/plans/run')
+      await db.rpc('add_job_plan_signal', { p_job: done.job_id, p_tenant: tenantId, p_kind: 'done', p_text: afterCardText(done, 'done').slice(0, 1200) })
+    }
     return done
   } catch (err) {
     console.error(`[action-cards] auto-confirm of ${cardId} failed:`, err)

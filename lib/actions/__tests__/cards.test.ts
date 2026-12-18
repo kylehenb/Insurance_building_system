@@ -425,6 +425,17 @@ describe('confirmCard', () => {
     expect(card.steps.map(s => s.status)).toEqual(['done', 'skipped'])
   })
 
+  it('doesn\'t run a "Then:" step: it\'s asked for, to be prepared next', async () => {
+    pendingCard([
+      step('s1', 'add_job_note', { job_number: 'IRC1001', note: 'n' }),
+      { id: 's2', tool: 'then', args: { what: 'Send the work orders' }, summary: 'Then: Send the work orders', kind: 'change' },
+    ])
+    const card = await confirmCard('t1', 'u9', 'k1', [{ id: 's1' }, { id: 's2' }], { db: db as never, tools: TOOLS as never })
+    expect(callTool).toHaveBeenCalledOnce()
+    expect(card).toMatchObject({ status: 'done', outcome: '1 step done, 1 to prepare next' })
+    expect(card.steps[1]).toMatchObject({ status: 'done', result: 'Asked for — being prepared next' })
+  })
+
   it('stops at a failure, leaving later steps to retry, and never re-runs done steps', async () => {
     pendingCard([
       step('s1', 'file_conversation', { job_number: 'IRC404' }),

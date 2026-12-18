@@ -5,7 +5,7 @@ import type { Database } from '@/lib/supabase/database.types'
 import type { McpContext, McpTool } from '@/lib/mcp/server'
 import { MCP_TOOLS } from '@/lib/mcp/tools'
 import { getJobHistory, getJobSummary } from '@/lib/mcp/tools/jobs'
-import { cardActor, CARD_COLUMNS, isPersonsOwn, type ActionCard, type CardStep } from '@/lib/actions/cards'
+import { cardActor, CARD_COLUMNS, isPersonsOwn, THEN_TOOL, type ActionCard, type CardStep } from '@/lib/actions/cards'
 import { cardLearning, cardSituation } from '@/lib/actions/learning'
 import { cardTools, describeStep } from '@/lib/actions/propose'
 import { spokenDue } from '@/lib/actions/followups'
@@ -122,6 +122,7 @@ THE OWNER IS AWAY, WORKING REMOTELY AT ODD HOURS. He does not make phone calls. 
 WHAT TO RECORD.
 - The job's card: one decision for the owner with every step that goes out. Record a step by calling the action tool (send_email, send_work_order, book_trade_visit, set_follow_up…). Steps are NOT run — they are recorded for the owner to confirm. Usually 1-4 steps.
 - If the job already has a card (shown with its steps), rewrite it for the job as it is now: keep_steps lists the steps still right exactly as they are (don't record them again); record only new or changed ones.
+- A STEP THAT NEEDS AN EARLIER ONE DONE FIRST: when something can only be prepared once a step before it has run — the work orders don't exist until the quote is approved, so they can't be sent yet; an invoice can't go before it's made — record the earlier step as usual, then call then_step for what follows (e.g. "Send the work orders to the trades"). Don't leave it off the card or say it in the brief instead: the owner says yes to the whole thing at once, and IRC prepares the then-steps, ready to check, the moment the earlier ones are done.
 - Before writing an email, read get_office_memory for who it's to and follow it. Emails are short and plain, in the office's voice, signed off as the office. Reply in the existing conversation when there is one.
 - Work only the owner does (finish a report or quote after a visit) goes in the card's desk lines, with no step. When rewriting the card, keep the desk lines that are still to do.
 - No card when there is nothing for the owner to do: the job is waiting on someone with a follow-up set, or what came in was a thank-you or a bare acknowledgement. Never "check progress" or "see how it's going".
@@ -137,6 +138,18 @@ Times are Perth time (AWST). Today is given in the first message.`
 
 const perthNow = (at: Date) => new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Perth', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(at)
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+
+/** A step that can only be prepared once the ones before it are done (THEN_TOOL) */
+const THEN: Anthropic.Beta.BetaTool = {
+  name: 'then_step',
+  description: 'Record a step that can only be prepared once the steps recorded before it have run — e.g. sending the work orders that approving the quote creates, or sending an invoice once it is made. Say what it is, in a few words. It is prepared, ready for the owner to check, straight after the earlier steps are done.',
+  input_schema: {
+    type: 'object',
+    properties: { what: { type: 'string', description: 'What follows, a few words: "Send the work orders to the trades".' } },
+    required: ['what'],
+    additionalProperties: false,
+  },
+}
 
 const toolDef = (t: McpTool): Anthropic.Beta.BetaTool => ({ name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema })
 
@@ -225,6 +238,7 @@ export async function planJob(
     const tools = cardTools(opts.tools ?? MCP_TOOLS, 'plan', false)
     const toolDefs: Anthropic.Beta.BetaTool[] = [
       ...tools.map(toolDef),
+      THEN,
       FINISH,
     ]
     const messages: Anthropic.Beta.BetaMessageParam[] = [{
@@ -277,6 +291,14 @@ export async function planJob(
         if (block.name === FINISH.name) {
           finish = args
           text = 'Plan recorded.'
+        } else if (block.name === THEN.name) {
+          const what = typeof args.what === 'string' ? args.what.trim().slice(0, 200) : ''
+          if (!what) { text = 'Say what follows.'; isError = true }
+          else if (steps.length >= MAX_STEPS) { text = `Not recorded: at most ${MAX_STEPS} new steps on the card.`; isError = true }
+          else {
+            steps.push({ id: randomUUID(), tool: THEN_TOOL, args: { what }, summary: `Then: ${what}`, kind: 'change' })
+            text = `Recorded as step ${steps.length} ("Then: ${what}"): it is prepared once the steps before it are done.`
+          }
         } else {
           const tool = tools.find(t => t.name === block.name)
           if (!tool) {

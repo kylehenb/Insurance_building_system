@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { cardThreadId, type CardCategory, type CardWithContext } from '@/lib/actions/cards'
+import { cardThreadId, THEN_TOOL, type CardCategory, type CardWithContext } from '@/lib/actions/cards'
 import { spokenDue } from '@/lib/actions/followups'
 import { StarButton } from './Star'
 import { EmailStep } from './EmailStep'
@@ -157,7 +157,23 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
     const failed = (updated as CardWithContext).steps.find(s => s.status === 'failed')
     const learned = failed ? '' : await teachAlong()
     onChanged(updated, failed ? `Stopped: ${failed.summary} — ${failed.result ?? 'failed'}` : `${(updated as CardWithContext).outcome ?? 'Done.'}${learned}`, !!failed)
+    if (!failed && updated.status === 'done') void whatsNext('done')
   })
+  // Done or cleared isn't the end of the job (§26): it's looked at straight away, and its next card shows —
+  // with the "Then:" steps said yes to prepared. After the card has moved on, so it doesn't hold anything up
+  async function whatsNext(how: 'done' | 'cleared', reason?: string) {
+    if (!card.job_id) return
+    const place = card.job?.property_address || card.job?.job_number || 'the job'
+    message(`Looking at what's next on ${place}…`)
+    try {
+      const out = await post(`/api/actions/${card.id}/next`, { how, ...(reason ? { reason } : {}) }) as { card: CardWithContext | null; planned: boolean; error: string | null }
+      if (out.card) onChanged(out.card, `Next on ${place}: ${out.card.title}`)
+      else if (out.error) message(`Couldn't work out what's next on ${place}: ${out.error}`, true)
+      else if (out.planned) message(`Nothing else needs you on ${place} right now.`)
+    } catch (err) {
+      message(`Couldn't work out what's next on ${place}: ${err instanceof Error ? err.message : 'something went wrong'}`, true)
+    }
+  }
   // What was said in Tell IRC goes with Do or Skip: the takeaways show, and in the message as the card moves to Done
   async function teachAlong(): Promise<string> {
     if (!teachText.trim()) return ''
@@ -188,6 +204,7 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
     await post(`/api/actions/${card.id}/skip`, reason ? { reason } : undefined)
     const learned = await teachAlong()
     onChanged({ ...card, status: 'skipped', outcome: 'Cleared' }, `Card cleared.${learned}`)
+    void whatsNext('cleared', reason === 'done_elsewhere' ? 'done another way' : reason === 'not_needed' ? 'not needed' : reason === 'wrong' ? 'the AI got it wrong' : undefined)
   })
   // One of the office's own to-dos shown on this job's card: done, off the list
   const clearTodo = (t: CardWithContext) => run(`todo:${t.id}`, async () => {
@@ -322,7 +339,9 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
               {card.steps.map(step => {
                 const done = step.status === 'done' || step.status === 'waiting'
                 const editable = open && !done
-                const isShown = shown.has(step.id) || composing === step.id
+                // A "Then:" step: prepared once the steps above are done — nothing to open yet
+                const later = step.tool === THEN_TOOL
+                const isShown = !later && (shown.has(step.id) || composing === step.id)
                 return (
                   <li key={step.id} id={`ac-step-${step.id}`} className={`ac-step k-${step.kind}${step.status ? ` s-${step.status}` : ''}`}>
                     <div className="ac-step-row">
@@ -333,11 +352,12 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
                       </label>
                       {step.draft && !done && <span className="ac-step-status">edited</span>}
                       {editable && !ticked.has(step.id) && <span className="ac-step-status">will be skipped</span>}
-                      {step.status && <span className="ac-step-status">{step.status === 'waiting' ? 'waiting for approval' : step.status}</span>}
+                      {later && editable && <span className="ac-step-status">prepared once the steps above are done</span>}
+                      {step.status && <span className="ac-step-status">{step.status === 'waiting' ? 'waiting for approval' : later && step.status === 'done' ? 'being prepared next' : step.status}</span>}
                       <span className="ac-step-btns">
-                        <button type="button" className="ac-link" onClick={() => { if (composing === step.id) setComposing(null); toggleShown(step.id) }}>
+                        {!later && <button type="button" className="ac-link" onClick={() => { if (composing === step.id) setComposing(null); toggleShown(step.id) }}>
                           {isShown ? 'Hide' : editable ? 'Edit' : 'View'}
-                        </button>
+                        </button>}
                       </span>
                     </div>
                     {isShown && (step.kind === 'email' && step.tool === 'send_email' ? (

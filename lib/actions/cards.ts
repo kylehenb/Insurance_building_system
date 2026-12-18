@@ -29,6 +29,14 @@ export class CardError extends Error {
 }
 
 export type StepKind = 'email' | 'filing' | 'change'
+
+/**
+ * A "Then:" step on a job's card (§26): something that can only be prepared
+ * once the steps before it are done — sending the work orders approving the
+ * quote makes. It isn't run: saying yes to it has the job's planner prepare
+ * it straight after, ready to check (lib/plans/run.ts nextAfterCard).
+ */
+export const THEN_TOOL = 'then'
 export type StepStatus = 'done' | 'failed' | 'waiting' | 'skipped'
 
 /** An email step opened in the composer: its Gmail draft, and what it says now (for the card) */

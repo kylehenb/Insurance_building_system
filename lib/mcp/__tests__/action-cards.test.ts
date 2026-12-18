@@ -76,8 +76,8 @@ const undoAutoCard = vi.fn(async (..._a: unknown[]): Promise<unknown> => ({ card
 vi.mock('@/lib/actions/undo-auto', () => ({ undoAutoCard: (...a: unknown[]) => undoAutoCard(...a) }))
 
 // Job cards (§26): off unless a test turns them on
-const planNow = vi.fn(async (..._a: unknown[]): Promise<unknown> => null)
-vi.mock('@/lib/plans/run', () => ({ planNow: (...a: unknown[]) => planNow(...a) }))
+const nextAfterCard = vi.fn(async (..._a: unknown[]): Promise<unknown> => null)
+vi.mock('@/lib/plans/run', () => ({ nextAfterCard: (...a: unknown[]) => nextAfterCard(...a) }))
 
 const ctx = { supabase: {} as never, tenantId: 't1', userId: 'u1', voiceKeyId: 'k9' }
 const { listActionCards, readActionCard, confirmActionCard, skipActionCard, starEmail, undoAutoActionCard, updateActionCard } = await import('../tools/action-cards')
@@ -136,9 +136,9 @@ describe('confirm_action_card', () => {
   })
 
   it('with job cards on, says what\'s next on the job straight away', async () => {
-    planNow.mockResolvedValueOnce({ result: { job: 'IRC1001' }, card: { id: 'c9', title: 'Tell the plumber Thursday', description: null, steps: [{ id: 'x', summary: 'Email Ace Plumbing' }] } })
+    nextAfterCard.mockResolvedValueOnce({ result: { job: 'IRC1001' }, card: { id: 'c9', title: 'Tell the plumber Thursday', description: null, steps: [{ id: 'x', summary: 'Email Ace Plumbing' }] } })
     const out = await confirmActionCard.run({ card_id: CARD_ID }, ctx)
-    expect(planNow).toHaveBeenCalledWith(ctx.supabase, 't1', stored!.job_id, { did: expect.stringContaining('said yes to') })
+    expect(nextAfterCard).toHaveBeenCalledWith(ctx.supabase, 't1', expect.objectContaining({ id: CARD_ID, status: 'done' }), 'done', { reason: undefined })
     expect(out.text.split('\n').pop()).toBe('Next on IRC1001: Tell the plumber Thursday. Suggested: Email Ace Plumbing. Do all that? (card c9)')
   })
 
@@ -181,6 +181,13 @@ describe('clear_action_card', () => {
     expect(skipCard).toHaveBeenLastCalledWith(ctx.supabase, 't1', CARD_ID, 'u1', 'done_elsewhere')
     stored = card({ status: 'done' })
     expect(await skipActionCard.run({ card_id: CARD_ID }, ctx)).toMatchObject({ isError: true, text: "That card is done — it can't be cleared now." })
+  })
+
+  it('with job cards on, says what\'s next on the job once it\'s cleared', async () => {
+    nextAfterCard.mockResolvedValueOnce({ result: { job: 'IRC1001' }, card: null })
+    const out = await skipActionCard.run({ card_id: CARD_ID, reason: 'not_needed' }, ctx)
+    expect(nextAfterCard).toHaveBeenLastCalledWith(ctx.supabase, 't1', expect.objectContaining({ id: CARD_ID }), 'cleared', { reason: 'not_needed' })
+    expect(out.text).toBe('Cleared "Reply to Casey — confirm Thursday access".\nNothing else needs you on IRC1001 right now.')
   })
 })
 

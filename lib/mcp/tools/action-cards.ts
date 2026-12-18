@@ -227,7 +227,7 @@ export const confirmActionCard: McpTool = {
       const lines = ran.map(s => `- ${s.summary}: ${s.status === 'done' ? 'done' : s.status === 'waiting' ? 'sent for approval' : s.status === 'failed' ? `failed — ${s.result ?? 'no reason given'}` : 'not run'}`)
       const learned = done.status !== 'failed' ? spokenTakeaways(await teachFromCard(db(ctx), ctx.tenantId, ctx.userId, done.id, str(args.comment))) : ''
       // With job plans on, the job's card is redone straight away from what was just done (§26.2)
-      const next = done.status !== 'failed' && done.job_id ? await whatsNext(ctx, done.job_id, `The office said yes to "${done.title}": ${ran.map(s => s.summary).join('; ')}`) : ''
+      const next = done.status !== 'failed' && done.job_id ? await whatsNext(ctx, done, 'done') : ''
       return {
         text: [done.status === 'failed' ? `Stopped: ${done.error_log}` : `${done.outcome}.`, ...lines, ...(learned ? [learned] : []), ...(next ? [next] : [])].join('\n'),
         data: { card_id: done.id, status: done.status, outcome: done.outcome, steps: ran.map(s => ({ step_id: s.id, summary: s.summary, status: s.status, result: s.result ?? null })) },
@@ -247,10 +247,10 @@ export const confirmActionCard: McpTool = {
   },
 }
 
-/** What's next on a job once something on it is done, when job plans are on (§26); '' otherwise */
-async function whatsNext(ctx: Parameters<McpTool['run']>[1], jobId: string, did: string): Promise<string> {
-  const { planNow } = await import('@/lib/plans/run')
-  const out = await planNow(db(ctx), ctx.tenantId, jobId, { did })
+/** What's next on a job once a card on it is done or cleared, when job plans are on (§26); '' otherwise. As the app's Do and Clear */
+async function whatsNext(ctx: Parameters<McpTool['run']>[1], card: ActionCard, how: 'done' | 'cleared', reason?: string): Promise<string> {
+  const { nextAfterCard } = await import('@/lib/plans/run')
+  const out = await nextAfterCard(db(ctx), ctx.tenantId, card, how, { reason })
   if (!out) return ''
   const { nextOnJob } = await import('@/lib/mcp/tools/plans')
   return nextOnJob(out.card, out.result.job || 'this job')
@@ -261,6 +261,7 @@ export const skipActionCard: McpTool = {
   title: 'Clear action card',
   description: [
     'Clears a card — takes it off the to-do list (its star comes off) because there\'s nothing more to do. It moves to Done. Only when the user says to clear it ("clear", "that\'s done", "get rid of it", "close it"): "skip", "next" or "move on" mean go to the next card and leave this one where it is — never call this for those.',
+    'With job cards on, IRC then looks at what\'s next on the job and says it — read it out.',
     'Confirm which card first. reason, if they say (ask briefly if they don\'t): done_elsewhere (they dealt with it another way — doesn\'t count against the AI), not_needed (this kind of card isn\'t wanted), wrong (the AI got it wrong). Pass on what the user says about why as comment — it\'s how IRC learns; read back the takeaways it returns.',
   ].join(' '),
   inputSchema: {
@@ -282,7 +283,9 @@ export const skipActionCard: McpTool = {
     const reason = isSkipReason(args.reason) ? args.reason : undefined
     if (!(await skipCard(db(ctx), ctx.tenantId, card.id, ctx.userId, reason))) return { text: `That card is ${STATE[card.status] ?? card.status} — it can't be cleared now.`, isError: true }
     const learned = spokenTakeaways(await teachFromCard(db(ctx), ctx.tenantId, ctx.userId, card.id, str(args.comment)))
-    return { text: `Cleared "${card.title}".${learned ? `\n${learned}` : ''}`, data: { card_id: card.id, status: 'skipped' } }
+    // Cleared isn't finished: what's next on the job (§26)
+    const next = card.job_id ? await whatsNext(ctx, card, 'cleared', reason) : ''
+    return { text: [`Cleared "${card.title}".`, learned, next].filter(Boolean).join('\n'), data: { card_id: card.id, status: 'skipped' } }
   },
 }
 

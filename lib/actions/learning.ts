@@ -4,7 +4,7 @@ import { manualLearning } from '@/lib/manual/read'
 import { formatCases, recordLearning, similarCases, type Likeness, type LearningOutcome, type Situation } from '@/lib/learning/events'
 import { decodeEntities } from '@/lib/mail/summary'
 import { AUDIENCE_TOOLS, audienceOf, stepKind } from '@/lib/learning/autonomy'
-import type { ActionCard, CardStep } from './cards'
+import { THEN_TOOL, type ActionCard, type CardStep } from './cards'
 
 // Action cards on the learning module (tech spec §24): the situation a card
 // is made in, what the office did with the AI's proposal (recorded when the
@@ -235,7 +235,8 @@ export async function cardStepKind(db: SupabaseClient, card: Pick<ActionCard, 't
  */
 export function stepOutcomes(card: Pick<ActionCard, 'ai_steps' | 'steps'>, ended: 'confirmed' | 'skipped'): { step: CardStep; outcome: LearningOutcome }[] {
   const now = new Map(card.steps.map(s => [s.id, s]))
-  return (card.ai_steps ?? []).map(p => {
+  // A "Then:" step does nothing itself — what it asks for is judged on the card that prepares it
+  return (card.ai_steps ?? []).filter(p => p.tool !== THEN_TOOL).map(p => {
     const s = now.get(p.id)
     const outcome: LearningOutcome = ended === 'skipped' || !s || !ran(s) ? 'skipped' : stepChanges(asProposed(p), asDone(s)).length ? 'edited' : 'accepted'
     return { step: p, outcome }

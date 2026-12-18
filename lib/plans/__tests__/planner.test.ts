@@ -21,7 +21,7 @@ const aiCalls: Row[] = []
 vi.mock('@/lib/health/ai-usage', () => ({ trackAi: async (meta: Row, call: () => Promise<unknown>) => { aiCalls.push(meta); return call() } }))
 
 const { planJob, PLAN_MODEL, PLAN_SMALL_MODEL } = await import('../planner')
-const { handToPlan, queueFirstPlans, lookAtJob, planNow, redoJobCard } = await import('../run')
+const { handToPlan, queueFirstPlans, lookAtJob, planNow, redoJobCard, nextAfterCard, afterCardText } = await import('../run')
 
 const AT = new Date('2026-12-04T01:00:00Z')
 
@@ -202,6 +202,41 @@ describe('planning from the chat', () => {
     const c = client()
     expect(await planNow(db as never, 't1', 'j1', { client: c, at: AT })).toBeNull()
     expect(c.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('steps that need an earlier one done first, and what\'s next', () => {
+  it('records a "Then:" step after the step it waits for', async () => {
+    const approve = { type: 'tool_use', id: 'q', name: 'send_email', input: { to: 'insurer@castle.au', subject: 'Approved', body: 'Thanks' } }
+    const then = { type: 'tool_use', id: 't', name: 'then_step', input: { what: 'Send the work orders to the trades' } }
+    await planJob(db as never, 't1', 'j1', { client: client([approve, then], finish()), at: AT, tools: TOOLS })
+    const steps = jobCards()[0].steps as Row[]
+    expect(steps.map(s => [s.tool, s.summary])).toEqual([['send_email', expect.any(String)], ['then', 'Then: Send the work orders to the trades']])
+    expect(steps[1].args).toEqual({ what: 'Send the work orders to the trades' })
+  })
+
+  it('looks at the job straight after a card is done, asking for the then-steps said yes to', async () => {
+    const done = { title: 'Approve the quote', job_id: 'j1', steps: [
+      { id: 'a', tool: 'approve_quote', summary: 'Approve quote — IRC1068-Q01', status: 'done', args: {} },
+      { id: 'b', tool: 'then', summary: 'Then: Send the work orders to the trades', status: 'done', args: { what: 'Send the work orders to the trades' } },
+    ] } as never
+    const c = client(finish())
+    const out = await nextAfterCard(db as never, 't1', done, 'done', { client: c, at: AT })
+    expect(out?.card).toMatchObject({ title: 'Move the plasterer to Fri 11 Dec' })
+    // The full look, not the cheap first one that could say nothing changed
+    expect(c.create).toHaveBeenCalledTimes(1)
+    const prompt = request(c, 0).messages[0].content
+    expect(prompt).toContain('said yes to "Approve the quote": Approve quote — IRC1068-Q01')
+    expect(prompt).toContain('record these as steps on the job\'s card, ready to check: Send the work orders to the trades')
+  })
+
+  it('says a cleared card is dealt with, and not to put it back', () => {
+    expect(afterCardText({ title: 'Chase the plumber', steps: [] } as never, 'cleared', 'not needed')).toContain('cleared the card "Chase the plumber" (not needed)')
+    expect(afterCardText({ title: 'Chase the plumber', steps: [] } as never, 'cleared')).toContain('don\'t put it back unless something new needs it')
+  })
+
+  it('does nothing for a card not on a job', async () => {
+    expect(await nextAfterCard(db as never, 't1', { title: 'x', job_id: null, steps: [] } as never, 'done')).toBeNull()
   })
 })
 

@@ -65,7 +65,12 @@ export function ActionsView({ onOpenConversation, onToast, onCount }: {
         if (!prev) return prev
         const stillHere = (view === 'pending' ? ['queued', 'generating', 'pending', 'running', 'failed'].includes(card.status) : true)
           && (!category || card.category === category)
-        if (stillHere) return prev.map(c => (c.id === card.id ? card : c))
+        // A card not on the list yet (the job's next card, §26) goes in at the top, in view
+        if (stillHere) {
+          if (prev.some(c => c.id === card.id)) return prev.map(c => (c.id === card.id ? card : c))
+          scrollTo.current = card.id
+          return [card, ...prev]
+        }
         // Its top was scrolled out of view: the next card would show from its middle
         const list = listRef.current, gone = document.getElementById(`ac-${card.id}`)
         if (list && gone && gone.getBoundingClientRect().top < list.getBoundingClientRect().top) {
