@@ -93,9 +93,14 @@ export type FollowUp = {
 
 export type TodoMode = 'remind' | 'do'
 
-/** A to-do or reminder a person set: theirs to clear — IRC never closes it by itself */
+/**
+ * A to-do or reminder a person set, or a card they starred: theirs to clear —
+ * IRC never closes it by itself, only notes what it thinks. A to-do IRC made
+ * from a promise in an email (follow_up.promise) is IRC's own work: the
+ * job's card closes it when it's done or covered (put back with one click).
+ */
 export const isPersonsOwn = (c: Pick<ActionCard, 'source' | 'follow_up' | 'starred_by'>): boolean =>
-  !!c.starred_by || (c.source === 'followup' && (!c.follow_up?.kind || c.follow_up.kind === 'todo'))
+  !!c.starred_by || (c.source === 'followup' && (!c.follow_up?.kind || c.follow_up.kind === 'todo') && !c.follow_up?.promise)
 
 /** A waiting-on follow-up: who was asked for what, and why the chase is when it is */
 export type WaitingOn = {

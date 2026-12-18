@@ -4995,7 +4995,7 @@ How it works:
 - **When the job already has a card,** it's rewritten in place. The kept steps stay; the rest are replaced and their drafts discarded. If the card has steps already run, or was starred, only its text changes.
 - **When there's nothing to do,** the card is closed ("Looks done: nothing to do on the job right now").
 - **Other cards the plan says are done or covered** are closed the way §23.17 closes them (`Looks done:` / `Same as another card:`). They can be put back with one click, and that is learned from. A due wait that's closed as done is recorded as answered.
-- **Cards that are never closed, only given a note once** (no repeats): the office's own to-dos and reminders, starred cards, and cards with steps already run.
+- **Cards that are never closed, only given a note once** (no repeats): the office's own to-dos and reminders, starred cards, and cards with steps already run (`isPersonsOwn`). A to-do IRC made from a promise in an email (`follow_up.promise`, §24) is IRC's own work, not the office's: it's closed like any other card when the plan says it's done or covered (changed 18 Dec 2026 — before then they were only noted, and piled up on busy jobs), unless it was starred.
 
 ### 26.5 The briefing (`lib/plans/briefing.ts`, `get_briefing`)
 
