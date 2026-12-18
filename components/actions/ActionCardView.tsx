@@ -9,7 +9,7 @@ import { EmailStep } from './EmailStep'
 import { OriginalEmail } from './OriginalEmail'
 import { StepPanel } from './StepPanel'
 import { RemindMe } from './RemindMe'
-import { GotIt, TellIRC, teachCard } from './TeachIRC'
+import { GotIt, TellIRC, teachCard, type Told } from './TeachIRC'
 import type { DebriefPoint } from '@/lib/learning/debrief'
 
 // One action card: its star (category — click to change), what the email
@@ -18,8 +18,9 @@ import type { DebriefPoint } from '@/lib/learning/debrief'
 // right there (an email's text too; its composer for more) — and Do steps /
 // Skip, which first saves whatever is still being changed on the card. Doing runs
 // the ticked steps through the user's own permissions (lib/actions/confirm.ts).
-// "Tell the AI what to change" re-suggests the steps with the office's
-// instructions — the whole card, or one step's Change (the rest stay); an
+// Tell IRC is one box for anything said about the card (lib/actions/tell.ts):
+// it changes one step or redoes the card where that's asked for, and learns
+// from all of it; a step's Change opens it about that step. An
 // unticked step is skipped when the others are done. Remind me sets a follow-up (lib/actions/followups.ts), and a
 // follow-up that's due is a card like any other, saying what it was for.
 // When the job has moved on since the card was written, it says what happened
@@ -84,16 +85,13 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
   const [composing, setComposing] = useState<string | null>(null)
   const [showWhy, setShowWhy] = useState(false)
   const [showEmail, setShowEmail] = useState(false)
-  const [asking, setAsking] = useState(false)
   const [reminding, setReminding] = useState(false)
-  const [feedback, setFeedback] = useState('')
-  // Teaching IRC (§24.8): what's said goes with Do or Skip, or on its own; the takeaways show after
+  // Tell IRC (§24.8): one box — changes what's asked for, learns from the rest; with Do or Skip it only teaches. The takeaways show after
   const [teaching, setTeaching] = useState(false)
   const [teachText, setTeachText] = useState('')
   const [takeaways, setTakeaways] = useState<DebriefPoint[]>([])
-  // One step being changed by the AI, and what the office said
-  const [changing, setChanging] = useState<string | null>(null)
-  const [stepFeedback, setStepFeedback] = useState('')
+  // The step Tell IRC was opened from (Change on a step)
+  const [pinned, setPinned] = useState<{ id: string; summary: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   // Do steps found the job had moved on: what happened, waiting for "still do it"
   const [askChanged, setAskChanged] = useState<string[] | null>(null)
@@ -188,24 +186,28 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
     await post(`/api/actions/${card.id}/category`, { category })
     onChanged({ ...card, category }, 'Star changed.')
   })
-  const retry = (instructions?: string) => run(instructions ? 'ask' : 'retry', async () => {
+  const retry = () => run('retry', async () => {
     const which = card.source === 'followup' ? { cardId: card.id } : { threadId: card.source_ref }
-    const { card: updated, takeaways: taken } = await post('/api/actions/suggest', { ...which, ...(instructions ? { feedback: instructions } : {}) })
-    if (Array.isArray(taken) && taken.length) setTakeaways(taken)
-    setAsking(false)
-    setFeedback('')
-    onChanged(updated, instructions ? 'Steps re-suggested with your instructions.' : 'Suggestions updated.')
+    const { card: updated } = await post('/api/actions/suggest', which)
+    onChanged(updated, 'Suggestions updated.')
   })
-  const changeStep = (stepId: string, instructions: string) => run(`change:${stepId}`, async () => {
-    const at = card.steps.findIndex(s => s.id === stepId)
-    const { card: updated } = await post('/api/actions/suggest', { cardId: card.id, stepId, feedback: instructions })
-    setChanging(null)
-    setStepFeedback('')
-    onChanged(updated, 'Step changed with your instructions.')
-    // Keep the changed step (what took its place) in view
-    const now = (updated as CardWithContext).steps[at]
-    if (now) requestAnimationFrame(() => document.getElementById(`ac-step-${now.id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
-  })
+  // What Tell IRC did: the card as it is now, the takeaways, and what to say
+  function told(t: Told) {
+    setTakeaways(t.takeaways)
+    setTeaching(false)
+    setPinned(null)
+    const learned = t.takeaways.length ? '' : t.change === 'none' && !t.note ? ' Noted against this card — nothing general to take from it.' : ''
+    if (t.note) { message(`${t.note}${learned}`); return }
+    if (t.change === 'none') { if (learned) message(learned.trim()); return }
+    const updated = t.card as CardWithContext | null
+    onChanged(updated, t.change === 'step' ? `Changed: ${t.step}.` : 'Card redone with what you said.')
+    // Keep the changed step in view
+    if (t.change === 'step' && updated) {
+      const at = card.steps.findIndex(s => s.summary === t.step)
+      const now = updated.steps[at]
+      if (now) requestAnimationFrame(() => document.getElementById(`ac-step-${now.id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+    }
+  }
 
   const toDo = card.steps.filter(s => ticked.has(s.id) && s.status !== 'done').length
   const thinking = (card.source === 'followup' || card.source === 'appointment') && card.status === 'generating' ? 'Checking where the job is at…' : STATUS_NOTE[card.status]
@@ -286,34 +288,15 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
                       {editable && !ticked.has(step.id) && <span className="ac-step-status">will be skipped</span>}
                       {step.status && <span className="ac-step-status">{step.status === 'waiting' ? 'waiting for approval' : step.status}</span>}
                       <span className="ac-step-btns">
-                        {editable && redoable && changing !== step.id && (
-                          <button type="button" className="ac-link" disabled={!!busy} onClick={() => { setChanging(step.id); setStepFeedback('') }}
-                            title="Tell the AI what this step should do instead — the other steps stay">Change</button>
+                        {editable && redoable && pinned?.id !== step.id && (
+                          <button type="button" className="ac-link" disabled={!!busy} onClick={() => { setPinned({ id: step.id, summary: step.summary }); setTeaching(true) }}
+                            title="Tell IRC what this step should do instead, or why it's right or wrong — the other steps stay">Change</button>
                         )}
                         <button type="button" className="ac-link" onClick={() => { if (composing === step.id) setComposing(null); toggleShown(step.id) }}>
                           {isShown ? 'Hide' : editable ? 'Edit' : 'View'}
                         </button>
                       </span>
                     </div>
-                    {changing === step.id && (
-                      <div className="ac-ask ac-step-ask">
-                        <textarea
-                          autoFocus
-                          value={stepFeedback}
-                          onChange={e => setStepFeedback(e.target.value)}
-                          onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && stepFeedback.trim()) { e.preventDefault(); changeStep(step.id, stepFeedback.trim()) } }}
-                          rows={2}
-                          placeholder="What should this step do instead? e.g. Send it to the strata manager, not the owner, and ask for access on Thursday."
-                        />
-                        <div className="ac-ask-btns">
-                          <button className="ac-btn primary" disabled={!!busy || !stepFeedback.trim()} onClick={() => changeStep(step.id, stepFeedback.trim())}>
-                            {busy === `change:${step.id}` ? 'Changing…' : 'Change this step'}
-                          </button>
-                          <button className="ac-btn" disabled={!!busy} onClick={() => setChanging(null)}>Cancel</button>
-                          <span className="ac-ask-note">Only this step changes{step.draft ? ', and your edits to this email are discarded' : ''}.</span>
-                        </div>
-                      </div>
-                    )}
                     {isShown && (step.kind === 'email' && step.tool === 'send_email' ? (
                       <EmailStep
                         card={card}
@@ -357,35 +340,18 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
             </div>
           )}
 
-          {asking && (
-            <div className="ac-ask">
-              <textarea
-                autoFocus
-                value={feedback}
-                onChange={e => setFeedback(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && feedback.trim()) { e.preventDefault(); retry(feedback.trim()) } }}
-                rows={3}
-                placeholder="What should happen instead? e.g. Don't reply yet — add a note that we're waiting on the insurer's approval, and file it on IRC1042."
-              />
-              <div className="ac-ask-btns">
-                <button className="ac-btn primary" disabled={!!busy || !feedback.trim()} onClick={() => retry(feedback.trim())}>
-                  {busy === 'ask' ? 'Re-suggesting…' : 'Re-suggest with this'}
-                </button>
-                <button className="ac-btn" disabled={!!busy} onClick={() => setAsking(false)}>Cancel</button>
-                <span className="ac-ask-note">Replaces the steps below{card.steps.some(s => s.draft) ? ', and discards emails you\'ve edited' : ''}.</span>
-              </div>
-            </div>
-          )}
-
           {teaching && (
             <TellIRC
               cardId={card.id}
+              step={pinned}
+              onUnpin={() => setPinned(null)}
               value={teachText}
               onValue={setTeachText}
               busy={!!busy}
-              onTaught={points => { setTakeaways(points); if (points.length) setTeaching(false) }}
+              canChange={open && redoable && card.steps.length > 0}
+              onTold={told}
               onError={text => message(text, true)}
-              onClose={() => setTeaching(false)}
+              onClose={() => { setTeaching(false); setPinned(null) }}
             />
           )}
           <GotIt points={takeaways} onChange={setTakeaways} />
@@ -439,18 +405,13 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
             {card.status !== 'running' && (
               <span className="ac-foot-right">
                 {!teaching && (
-                  <button className="ac-btn ghost" disabled={!!busy} onClick={() => setTeaching(true)} title="Say why it was right or wrong, or how you work — IRC takes it in for next time">
+                  <button className="ac-btn ghost" disabled={!!busy} onClick={() => { setPinned(null); setTeaching(true) }} title="Change anything in plain words, or say why it's right or wrong and how you work — IRC changes what you ask for and learns from the rest">
                     💬 Tell IRC
                   </button>
                 )}
                 {!reminding && (
                   <button className="ac-btn ghost" disabled={!!busy} onClick={() => setReminding(true)} title="Later: off the list until a day you pick, then back with the chase drafted">
                     ⏰ Later
-                  </button>
-                )}
-                {live && !asking && redoable && (
-                  <button className="ac-btn ghost" disabled={!!busy} onClick={() => setAsking(true)} title="Say what you want done, and the AI redoes the steps">
-                    Tell the AI what to change
                   </button>
                 )}
                 {redoable && (
@@ -504,7 +465,6 @@ const CARD_CSS = `
   .ac-step-status { font-size: 11px; color: var(--subtle); }
   .ac-link { font: inherit; font-size: 12px; color: var(--info); background: none; border: none; padding: 0; cursor: pointer; }
   .ac-ask { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
-  .ac-step-ask { margin-top: 8px; }
   .ac-ask textarea { font: inherit; font-size: 13px; line-height: 1.5; padding: 8px 10px; border: 0.5px solid var(--line-strong); border-radius: 6px; background: var(--paper); resize: vertical; }
   .ac-ask textarea:focus { outline: none; border-color: var(--gold); }
   .ac-ask-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

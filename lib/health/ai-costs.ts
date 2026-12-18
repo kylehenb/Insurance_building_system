@@ -9,6 +9,7 @@ import { addDays, dayStartIso, daysBetween, fixedLabel, perthDay, periodFor, typ
 /** What each AI feature is, for people deciding whether it's worth what it costs */
 export const AI_FEATURES: Record<string, { label: string; what: string }> = {
   'action-cards': { label: 'Action cards', what: 'reads each incoming email with its job file and proposes the next steps' },
+  'action-tell': { label: 'Tell IRC on a card', what: 'reads what the office says on a card and decides whether it changes a step, redoes the card or is only something to learn' },
   'order-parser': { label: 'Reading insurer orders', what: 'reads each order email and attachment into the order form' },
   'email-job-match': { label: 'Matching emails to jobs', what: 'pulls claim and job numbers out of emails that don\'t match a job' },
   'email-summary': { label: 'Email summaries', what: 'summarises a job\'s emails when asked' },
