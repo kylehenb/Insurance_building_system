@@ -77,6 +77,22 @@ const MOBILE_CSS = `
   .mac .ac-when { font-size: 12px; }
   .mac .ac-followup, .mac .ac-since, .mac .ac-error, .mac .ac-outcome, .mac .ac-result { font-size: 14px; }
   .mac .ac-summary { font-size: 15px; }
+  /* A job's card: the address big, job number and insured under it, time beside;
+     What's going on / What needs doing readable at arm's length */
+  .mac .ac-place { font-size: 18px; font-weight: 700; line-height: 1.3; letter-spacing: -0.2px; }
+  .mac .ac-jobline { font-size: 14px; margin-top: 3px; }
+  .mac .ac-jobline a { display: inline-block; padding: 4px 0; }
+  .mac .ac-head:has(.ac-place) .ac-titles { flex: 1; min-width: 0; }
+  .mac .ac-head:has(.ac-place) .ac-meta { flex-basis: auto; margin-left: auto; padding-top: 3px; }
+  .mac .ac-sec { margin-top: 14px; font-size: 12px; }
+  .mac .ac-sec + .ac-summary { margin-top: 4px; }
+  .mac .ac-task { font-size: 16px; margin-top: 4px; }
+  .mac .ac-desk { gap: 8px; margin-top: 10px; }
+  .mac .ac-desk li { flex-wrap: wrap; align-items: center; font-size: 15px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 0.5px solid var(--line-faint); }
+  .mac .ac-desk-tag { font-size: 12px; padding: 1px 8px; border-radius: 10px; }
+  .mac .ac-desk li > .ac-desk-text { flex: 1 1 60%; min-width: 0; }
+  .mac .ac-desk li > .ac-link { margin-left: auto; min-height: 40px; padding: 8px 14px; border: 0.5px solid var(--line-strong); border-radius: 20px; }
+
   .mac .ac-why button { font-size: 14px; padding: 8px 0; margin: 2px 18px 0 0; }
   .mac .ac-why p { font-size: 14px; }
 
