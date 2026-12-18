@@ -21,6 +21,8 @@ const deps = () => ({
   teach: vi.fn(async () => [{ id: 'l1', lesson: 'Dave likes it short', applies_when: 'writing to Dave', shared: true, tone: 'neutral' as const }]),
   resuggestStep: vi.fn(async () => ({ id: 'c1', steps: [] }) as never),
   resuggestCard: vi.fn(async () => ({ id: 'c1', steps: [] }) as never),
+  addNote: vi.fn(async () => ({}) as never),
+  skip: vi.fn(async () => true),
 })
 
 describe('tellCard', () => {
@@ -83,12 +85,44 @@ describe('tellCard', () => {
     expect(d.teach).toHaveBeenCalled()
   })
 
+  it('keeps the news on the job and changes the step, from one message', async () => {
+    const d = deps()
+    const out = await tellCard(fakeSupabase({ action_queue: [card({ job_id: 'j1' })], jobs: [] }) as never, 't1', 'u1', 'c1', 'Rang Dave, he is away till Friday — make the reply about next week', { client: client({ change: 'step', step_id: S1, job_note: 'Rang Dave — away until Friday.' }).client, ...d })
+    expect(d.addNote).toHaveBeenCalledWith(expect.anything(), { tenantId: 't1', userId: 'u1', jobId: 'j1', note: 'Rang Dave — away until Friday.', source: 'app' })
+    expect(out).toMatchObject({ change: 'step', noted: 'Rang Dave — away until Friday.' })
+    expect(d.resuggestStep).toHaveBeenCalled()
+  })
+
+  it('closes the card when it says it is dealt with, keeping the news and learning', async () => {
+    const d = deps()
+    const out = await tellCard(fakeSupabase({ action_queue: [card({ job_id: 'j1' })], jobs: [] }) as never, 't1', 'u1', 'c1', 'Sorted it with Dave on the phone', { client: client({ change: 'none', card_done: true, job_note: 'Sorted with Dave by phone.' }).client, ...d })
+    expect(out.change).toBe('closed')
+    expect(d.skip).toHaveBeenCalledWith(expect.anything(), 't1', 'c1', 'u1', 'done_elsewhere')
+    expect(d.addNote).toHaveBeenCalled()
+    expect(d.teach).toHaveBeenCalled()
+    expect(d.resuggestCard).not.toHaveBeenCalled()
+  })
+
+  it('news on a job\'s card has its planner redo the card now', async () => {
+    const d = deps()
+    const out = await tellCard(fakeSupabase({ action_queue: [card({ job_id: 'j1', source: 'plan', source_ref: 'j1:job' })], jobs: [] }) as never, 't1', 'u1', 'c1', 'The plumber came yesterday', { client: client({ change: 'none', job_note: 'Plumber attended yesterday.' }).client, ...d })
+    expect(out).toMatchObject({ change: 'card', noted: 'Plumber attended yesterday.' })
+    expect(d.resuggestCard).toHaveBeenCalledWith(expect.anything(), 't1', { cardId: 'c1' }, 'The plumber came yesterday', 'u1')
+  })
+
+  it('doesn\'t add the note for someone who can\'t add job notes, and says so', async () => {
+    const d = deps()
+    const out = await tellCard(fakeSupabase({ action_queue: [card({ job_id: 'j1' })], jobs: [] }) as never, 't1', 'u1', 'c1', 'Rang Dave', { client: client({ change: 'none', job_note: 'Rang Dave.' }).client, mayNote: false, ...d })
+    expect(d.addNote).not.toHaveBeenCalled()
+    expect(out).toMatchObject({ noted: null, note: expect.stringContaining('can\'t add job notes') })
+  })
+
   it('says which cards the AI can redo, and points the model at the step it was opened from', () => {
     expect(redoable({ source: 'email', source_ref: 't', status: 'pending' } as ActionCard)).toBe(true)
     expect(redoable({ source: 'followup', source_ref: null, status: 'done' } as ActionCard)).toBe(false)
     // A job's card is redone by its planner while it's on the list
     expect(redoable({ source: 'plan', source_ref: 'j:job', status: 'pending' } as ActionCard)).toBe(true)
     expect(redoable({ source: 'plan', source_ref: 'j:job', status: 'done' } as ActionCard)).toBe(false)
-    expect(routePrompt(card() as ActionCard, 'x', S1)).toContain(`opened this from the step with id ${S1}`)
+    expect(routePrompt(card() as ActionCard, 'x', S1)).toContain(`said it about the step with id ${S1}`)
   })
 })

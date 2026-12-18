@@ -18,9 +18,10 @@ import type { DebriefPoint } from '@/lib/learning/debrief'
 // right there (an email's text too; its composer for more) — and Do steps /
 // Skip, which first saves whatever is still being changed on the card. Doing runs
 // the ticked steps through the user's own permissions (lib/actions/confirm.ts).
-// Tell IRC is one box for anything said about the card (lib/actions/tell.ts):
-// it changes one step or redoes the card where that's asked for, and learns
-// from all of it; a step's Change opens it about that step. An
+// Tell IRC is the card's one box for anything said about it, typed or
+// dictated (lib/actions/tell.ts): news goes on the job, the card is closed
+// when it's dealt with, steps or the whole card change where that's asked
+// for, and it learns from all of it — several of these in one go. An
 // unticked step is skipped when the others are done. Remind me sets a follow-up (lib/actions/followups.ts), and a
 // follow-up that's due is a card like any other, saying what it was for.
 // When the job has moved on since the card was written, it says what happened
@@ -97,12 +98,9 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
   const [showWhy, setShowWhy] = useState(false)
   const [showEmail, setShowEmail] = useState(false)
   const [reminding, setReminding] = useState(false)
-  // Tell IRC (§24.8): one box — changes what's asked for, learns from the rest; with Do or Skip it only teaches. The takeaways show after
-  const [teaching, setTeaching] = useState(false)
+  // Tell IRC (§24.8): the card's one box — news for the job, changes, closing it, teaching; left in it with Do or Clear it only teaches. The takeaways show after
   const [teachText, setTeachText] = useState('')
   const [takeaways, setTakeaways] = useState<DebriefPoint[]>([])
-  // The step Tell IRC was opened from (Change on a step)
-  const [pinned, setPinned] = useState<{ id: string; summary: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   // Do steps found the job had moved on: what happened, waiting for "still do it"
   const [askChanged, setAskChanged] = useState<string[] | null>(null)
@@ -165,7 +163,6 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
     if (!teachText.trim()) return ''
     const points = await teachCard(card.id, teachText).catch(() => [] as DebriefPoint[])
     setTeachText('')
-    setTeaching(false)
     setTakeaways(points)
     return points.length ? ` Got it — ${points.map(p => p.lesson).join(' · ')}` : ''
   }
@@ -203,20 +200,24 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
     onChanged({ ...card, category }, 'Star changed.')
   })
   const retry = () => run('retry', async () => {
-    const which = card.source === 'followup' ? { cardId: card.id } : { threadId: card.source_ref }
+    const which = card.source === 'email' ? { threadId: card.source_ref } : { cardId: card.id }
     const { card: updated } = await post('/api/actions/suggest', which)
     onChanged(updated, 'Suggestions updated.')
   })
   // What Tell IRC did: the card as it is now, the takeaways, and what to say
   function told(t: Told) {
     setTakeaways(t.takeaways)
-    setTeaching(false)
-    setPinned(null)
-    const learned = t.takeaways.length ? '' : t.change === 'none' && !t.note ? ' Noted against this card — nothing general to take from it.' : ''
-    if (t.note) { message(`${t.note}${learned}`); return }
-    if (t.change === 'none') { if (learned) message(learned.trim()); return }
+    const said = [
+      t.noted ? `On the job: ${t.noted}` : null,
+      t.change === 'closed' ? 'Card closed — dealt with.' : t.change === 'step' ? `Changed: ${t.step}.` : t.change === 'card' ? 'Card redone with what you said.' : null,
+      t.note,
+    ].filter(Boolean).join(' ')
+    if (t.change === 'none') {
+      message(said || (t.takeaways.length ? 'Got it.' : 'Noted against this card — nothing general to take from it.'))
+      return
+    }
     const updated = t.card as CardWithContext | null
-    onChanged(updated, t.change === 'step' ? `Changed: ${t.step}.` : 'Card redone with what you said.')
+    onChanged(updated, said)
     // Keep the changed step in view
     if (t.change === 'step' && updated) {
       const at = card.steps.findIndex(s => s.summary === t.step)
@@ -334,10 +335,6 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
                       {editable && !ticked.has(step.id) && <span className="ac-step-status">will be skipped</span>}
                       {step.status && <span className="ac-step-status">{step.status === 'waiting' ? 'waiting for approval' : step.status}</span>}
                       <span className="ac-step-btns">
-                        {editable && redoable && pinned?.id !== step.id && (
-                          <button type="button" className="ac-link" disabled={!!busy} onClick={() => { setPinned({ id: step.id, summary: step.summary }); setTeaching(true) }}
-                            title="Tell IRC what this step should do instead, or why it's right or wrong — the other steps stay">Change</button>
-                        )}
                         <button type="button" className="ac-link" onClick={() => { if (composing === step.id) setComposing(null); toggleShown(step.id) }}>
                           {isShown ? 'Hide' : editable ? 'Edit' : 'View'}
                         </button>
@@ -399,18 +396,15 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
             </div>
           )}
 
-          {teaching && (
+          {card.status !== 'running' && (
             <TellIRC
               cardId={card.id}
-              step={pinned}
-              onUnpin={() => setPinned(null)}
               value={teachText}
               onValue={setTeachText}
               busy={!!busy}
-              canChange={open && redoable && card.steps.length > 0}
+              open={open}
               onTold={told}
               onError={text => message(text, true)}
-              onClose={() => { setTeaching(false); setPinned(null) }}
             />
           )}
           <GotIt points={takeaways} onChange={setTakeaways} />
@@ -463,19 +457,15 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
             )}
             {card.status !== 'running' && (
               <span className="ac-foot-right">
-                {!teaching && (
-                  <button className="ac-btn ghost" disabled={!!busy} onClick={() => { setPinned(null); setTeaching(true) }} title="Change anything in plain words, or say why it's right or wrong and how you work — IRC changes what you ask for and learns from the rest">
-                    💬 Tell IRC
-                  </button>
-                )}
                 {!reminding && (
                   <button className="ac-btn ghost" disabled={!!busy} onClick={() => setReminding(true)} title="Later: off the list until a day you pick, then back with the chase drafted">
                     ⏰ Later
                   </button>
                 )}
-                {redoable && (
-                  <button className="ac-btn ghost" disabled={!!busy} onClick={() => retry()} title="Read the email and job file again">
-                    {busy === 'retry' ? 'Reading…' : card.status === 'failed' ? 'Try again' : 'Re-suggest'}
+                {/* Only when the AI stopped: anything else to change is said in the box */}
+                {redoable && card.status === 'failed' && (
+                  <button className="ac-btn ghost" disabled={!!busy} onClick={() => retry()} title="The AI stopped: have it read the job again">
+                    {busy === 'retry' ? 'Reading…' : 'Try again'}
                   </button>
                 )}
               </span>

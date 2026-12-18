@@ -4,14 +4,17 @@ import { CardError, withContext } from '@/lib/actions/cards'
 import { tellCard } from '@/lib/actions/tell'
 import { MAX_SAID } from '@/lib/learning/debrief'
 import { mailDb } from '@/lib/mail/sync'
+import { permissionLevel } from '@/lib/permissions/resolve'
 
 export const maxDuration = 300
 
 type Params = { params: Promise<{ id: string }> }
 
 // POST /api/actions/[id]/tell { said, step_id? } — Tell IRC on a card (tech
-// spec §24.8): whatever the office says, in plain words. It changes one step
-// or redoes the card where that's asked for, and is always taught from.
+// spec §24.8): the card's one box, whatever the office says in plain words.
+// News goes on the job as a note (jobs.notes), the card is closed when it's
+// dealt with, one step or the card is changed where that's asked for, and
+// it is always taught from.
 // step_id: the step it was opened from (Change on a step). Returns the card
 // as it is now (when it changed), the takeaways, and a note when a change
 // asked for couldn't be made. Needs actions.review, like the buttons it replaces.
@@ -27,9 +30,11 @@ export async function POST(req: NextRequest, { params }: Params): Promise<NextRe
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: 'The AI isn\'t set up (no API key)' }, { status: 503 })
   try {
     const db = mailDb()
-    const out = await tellCard(db, access.tenantId, access.userId, id, said, { stepId: isUuid(body?.step_id) ? body.step_id : null })
+    // News in what was said goes on the job as a note: only for those who may add job notes
+    const mayNote = (await permissionLevel(access.tenantId, access.userId, 'jobs.notes')) === 'allowed'
+    const out = await tellCard(db, access.tenantId, access.userId, id, said, { stepId: isUuid(body?.step_id) ? body.step_id : null, mayNote })
     const card = out.card ? (await withContext(db, access.tenantId, [out.card]))[0] : null
-    return NextResponse.json({ change: out.change, step: out.step, card, takeaways: out.takeaways, note: out.note })
+    return NextResponse.json({ change: out.change, step: out.step, card, takeaways: out.takeaways, note: out.note, noted: out.noted })
   } catch (err) {
     if (err instanceof CardError) return NextResponse.json({ error: err.message }, { status: err.status })
     throw err

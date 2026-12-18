@@ -123,6 +123,10 @@ const MOBILE_CSS = `
   /* No zooming into fields on iOS: 16px text in every input */
   .mac input:not([type=checkbox]):not([type=radio]), .mac textarea, .mac select { font-size: 16px !important; }
   .mac textarea { min-height: 88px; }
+  /* The card's one Tell IRC box: one line until you type or dictate, Send beside it */
+  .mac .tell { gap: 8px; }
+  .mac .tell-text { min-height: 44px; padding: 10px 12px; border-radius: 12px; }
+  .mac .tell-send { min-height: 44px; padding: 10px 18px; border-radius: 22px; font-size: 15px; }
 
   /* Pop-ups that are sized for a desk: full width on a phone */
   .mac .cmp-floating, .mac .cmp-floating.min { left: 0; right: 0; bottom: 0; top: env(safe-area-inset-top); width: 100%; max-height: none; border-radius: 0; padding-bottom: env(safe-area-inset-bottom); }

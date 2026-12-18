@@ -3,10 +3,10 @@
 import { useState } from 'react'
 import type { DebriefPoint } from '@/lib/learning/debrief'
 
-// Tell IRC on a card (tech spec §24.8): one box for anything you say about a
-// card — a change to a step, a redo of the card, or why it was right or wrong
-// and how you work. Changes are made, and what you say is turned into a few
-// takeaways that work from the next card on. They show here straight away;
+// Tell IRC on a card (tech spec §24.8): the card's one box for anything you
+// say about it — news for the job, a step or the whole card to change, that
+// it's dealt with, why it was right or wrong and how you work. It's done, and
+// what you say is turned into a few takeaways that work from the next card on. They show here straight away;
 // reword or remove any that it got wrong. Saying nothing is fine: a plain
 // confirm or skip still counts.
 
@@ -82,66 +82,70 @@ export function GotIt({ points, onChange }: { points: DebriefPoint[]; onChange: 
 }
 
 /** What Tell IRC did: the card as it is now (when it changed), the takeaways, and a note */
-export type Told = { change: 'none' | 'step' | 'card'; step: string | null; card: unknown | null; takeaways: DebriefPoint[]; note: string | null }
+export type Told = { change: 'none' | 'step' | 'card' | 'closed'; step: string | null; card: unknown | null; takeaways: DebriefPoint[]; note: string | null; noted?: string | null }
 
-/** Sends what was said in Tell IRC: changed where it asks, always taught from */
+/** Sends what was said in Tell IRC: news kept on the job, the card changed or closed where it asks, always taught from */
 export async function tellCard(cardId: string, said: string, stepId?: string | null): Promise<Told> {
   return post(`/api/actions/${cardId}/tell`, { said, ...(stepId ? { step_id: stepId } : {}) })
 }
 
 /**
- * The Tell IRC box (§24.8): say anything about the card in plain words —
- * change a step, redo the card, or why it's right or wrong and how you work.
- * IRC works out which, makes the change, and shows what it took from it.
- * Opened from a step's Change, it's about that step unless you say more.
+ * The card's one box (§24.8), always there: type or dictate anything about
+ * the card in plain words — what you did or found out, steps or the whole
+ * card to change, that it's dealt with, how you work — several at once. IRC
+ * sorts it out, does it, and shows what it took from it.
  */
-export function TellIRC({ cardId, step, onUnpin, value, onValue, busy, canChange, onTold, onError, onClose }: {
-  cardId: string; step: { id: string; summary: string } | null; onUnpin: () => void
+export function TellIRC({ cardId, value, onValue, busy, open, onTold, onError }: {
+  cardId: string
   value: string; onValue: (v: string) => void; busy: boolean
-  /** The AI can redo this card's steps (not a closed card, or one it can't remake) */
-  canChange: boolean
-  onTold: (told: Told) => void; onError: (text: string) => void; onClose: () => void
+  /** Still on the list: it can be changed or closed, not only taught from */
+  open: boolean
+  onTold: (told: Told) => void; onError: (text: string) => void
 }) {
   const [saving, setSaving] = useState(false)
   async function send() {
     if (!value.trim()) return
     setSaving(true)
     try {
-      const told = await tellCard(cardId, value.trim(), step?.id)
+      const told = await tellCard(cardId, value.trim())
       onValue('')
       onTold(told)
     } catch (err) { onError(err instanceof Error ? err.message : 'Couldn\'t do that') }
     setSaving(false)
   }
   return (
-    <div className="ac-ask">
-      {step && (
-        <div className="teach-pin">About: <b>{step.summary}</b> <button className="ac-link" onClick={onUnpin} title="About the whole card instead">×</button></div>
-      )}
+    <div className={`tell${saving ? ' is-busy' : ''}`}>
       <textarea
-        autoFocus
+        className="tell-text"
         value={value}
+        disabled={saving}
         onChange={e => onValue(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && value.trim()) { e.preventDefault(); send() } }}
-        rows={3}
-        placeholder={step
-          ? 'What should this step do instead, or why is it right or wrong? e.g. Send it to the strata manager, not the owner — strata always handles access.'
-          : canChange
-            ? 'Change anything, or teach IRC. e.g. Make the email to Dave shorter and first-name. · Don\'t email the insurer — add a note and chase the plumber Friday. · This is right: Castle always wants the excess confirmed first.'
-            : 'Tell IRC why — what was right or wrong, how you work, what to do next time.'}
+        // Grows with what's typed or dictated, up to 10 lines
+        rows={value ? Math.min(10, Math.max(3, value.split('\n').reduce((n, l) => n + Math.ceil((l.length + 1) / 38), 0))) : 1}
+        placeholder="Tell IRC anything — type or dictate"
+        title={open
+          ? 'What you did or found out, what to change (a step or the whole card), that it\'s dealt with, how you work — all in one go'
+          : 'What happened, or how you work — IRC learns from it'}
+        aria-label="Tell IRC about this card"
       />
-      <div className="ac-ask-btns">
-        <button className="ac-btn primary" disabled={busy || saving || !value.trim()} onClick={send}>{saving ? 'Working on it…' : 'Tell IRC'}</button>
-        <button className="ac-btn" disabled={saving} onClick={onClose}>Close</button>
-        <span className="ac-ask-note">{canChange ? 'It changes what you ask for and learns from the rest.' : 'IRC learns from it for next time.'} Or leave it here and press Do or Clear: it goes with it.</span>
-      </div>
+      {(value.trim() || saving) && (
+        <button type="button" className="tell-send" disabled={busy || saving || !value.trim()} onClick={send}>
+          {saving ? 'Working on it…' : 'Send'}
+        </button>
+      )}
       <style>{TEACH_CSS}</style>
     </div>
   )
 }
 
 const TEACH_CSS = `
-  .teach-pin { font-size: 12px; color: var(--subtle); margin-bottom: 4px; }
+  .tell { margin-top: 12px; display: flex; gap: 8px; align-items: flex-end; }
+  .tell-text { flex: 1; min-width: 0; font: inherit; font-size: 13px; line-height: 1.4; padding: 7px 10px; border: 0.5px solid var(--line-strong); border-radius: 10px; background: var(--surface-2); color: var(--ink); resize: vertical; }
+  .tell-text:focus { outline: none; border-color: var(--ink); background: var(--paper); }
+  .tell.is-busy .tell-text { opacity: .6; }
+  .tell-send { flex-shrink: 0; font: inherit; font-size: 13px; font-weight: 600; color: var(--cream); background: var(--ink); border: none; border-radius: 16px; padding: 7px 14px; cursor: pointer; }
+  .tell-send:disabled { opacity: .55; cursor: default; }
   .teach-got { margin-top: 10px; background: var(--success-bg-2); border: 0.5px solid #cfe5d8; border-radius: 8px; padding: 8px 10px; }
   .teach-got-head { font-size: 12px; font-weight: 600; color: var(--teal); }
   .teach-got ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
