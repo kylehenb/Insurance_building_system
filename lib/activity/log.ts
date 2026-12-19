@@ -136,6 +136,7 @@ export const SYSTEM_EVENTS = {
   'job.phase': 'Job phase changed',
   'invoice.paid': 'Invoice paid',
   'schedule.auto': 'Put on the schedule from your email',
+  'bill.received': 'Trade invoice received',
 } as const
 export type SystemEvent = keyof typeof SYSTEM_EVENTS
 

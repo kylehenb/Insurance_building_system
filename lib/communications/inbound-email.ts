@@ -162,5 +162,10 @@ export async function recordInboxMessage(
   const emailId = randomUUID()
   const stored = msg.attachments.length ? await uploadAttachments(msg.attachments, tenantId, emailId, db, messageId) : []
   const link = await insertLinkedCommunication(db, tenantId, emailId, msg, stored)
+  // An invoice filed late still becomes a bill to pay (it's never read twice: one bill per stored file)
+  if (link) {
+    const { intakeFromInboundEmail } = await import('@/lib/bills/intake')
+    await intakeFromInboundEmail(db, tenantId, emailId, msg, stored, link.job_id)
+  }
   return { emailId, link, msg, stored }
 }
