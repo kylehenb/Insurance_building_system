@@ -43,7 +43,12 @@ export default function BillsPage() {
   const [totals, setTotals] = useState<BillTotals | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // ?open=<bill id> (from a job's costs, or a link) opens that bill straight away
   const [openId, setOpenId] = useState<string | null>(null)
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('open')
+    if (id) setOpenId(id)
+  }, [])
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)

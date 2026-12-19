@@ -5,6 +5,7 @@ import { normaliseAccount, normaliseBsb } from './bank'
 import { payBy } from './dates'
 import { refreshFlags, refreshRelated } from './checks'
 import { proposeFromBill } from './bank-changes'
+import { raiseVariationClaim } from './variation'
 import { BILL_READ_FEATURE } from './read'
 import { ACKNOWLEDGE_FLAGS, BILL_KINDS, OVER_ALLOCATION_REASONS, type Bill, type BillKind, type OverAllocationReason } from './types'
 
@@ -203,6 +204,11 @@ export async function approveBill(db: SupabaseClient, p: {
     over_allocation_reason: over ? p.overAllocationReason ?? null : null, decision_note: p.note?.trim() || null, decline_reason: null,
   })
   await refreshRelated(db, saved)
+  // Approved as a variation: the extra is the insurer's — a to-do to claim it (§28.7)
+  if (over && p.overAllocationReason === 'variation') {
+    const cardId = await raiseVariationClaim(db, saved, over, p.userId)
+    if (cardId) saved.variation_card_id = cardId
+  }
 
   const situation = await billSituation(db, { ...saved, flags })
   const edits = readChanges(saved)

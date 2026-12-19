@@ -33,6 +33,7 @@ import { closeJobTool, reopenJobTool } from '@/lib/mcp/tools/close-jobs'
 import { updateJobContactTool, updateJobDetailsTool } from '@/lib/mcp/tools/job-details'
 import { decideHealthSuggestion, getAiCosts, getHealthCheck, listHealthSuggestions } from '@/lib/mcp/tools/health'
 import { getAutomationBoard } from '@/lib/mcp/tools/automation-board'
+import { decideBillTool, getBillTool, getJobCostsTool, listBillsTool } from '@/lib/mcp/tools/bills'
 
 // Every tool the voice connector offers. Add new tools here and to the
 // "Voice connector" section of the tech spec.
@@ -136,4 +137,8 @@ export const MCP_TOOLS: McpTool[] = [
   listHealthSuggestions,
   decideHealthSuggestion,
   getAutomationBoard,
+  listBillsTool,
+  getBillTool,
+  decideBillTool,
+  getJobCostsTool,
 ]

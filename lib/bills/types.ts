@@ -148,6 +148,8 @@ export interface Bill {
   paid_at: string | null
   /** What was found on the job agreeing to more (lib/bills/support.ts) */
   support: BillSupport | null
+  /** The to-do raised to claim the extra from the insurer (lib/bills/variation.ts) */
+  variation_card_id?: string | null
   created_at: string
   updated_at: string
 }

@@ -1,20 +1,12 @@
 'use client'
 
-import React from 'react'
+import { JobCostsPanel } from '@/components/costs/JobCostsPanel'
 
-interface JobBudgetTabProps {
-  jobId: string
-}
-
-export function JobBudgetTab({ jobId: _ }: JobBudgetTabProps) {
+// Job Budget: the job's costs and margin (tech spec §28.7)
+export function JobBudgetTab({ jobId }: { jobId: string }) {
   return (
-    <div
-      className="flex flex-col items-center justify-center py-16"
-      style={{ fontFamily: 'DM Sans, sans-serif' }}
-    >
-      <p className="text-[13px] text-subtle">
-        Budget tracking available once a quote is approved.
-      </p>
+    <div style={{ padding: '20px 24px 40px', maxWidth: 980 }}>
+      <JobCostsPanel jobId={jobId} />
     </div>
   )
 }
