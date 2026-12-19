@@ -45,6 +45,9 @@ export async function fileThread(
       .eq('tenant_id', tenantId).eq('thread_id', threadId)
       .not('job_id', 'is', null).neq('job_id', target.jobId)
     await linkThreadToJob(db, tenantId, threadId, target.jobId)
+    // The rest of the conversation — earlier emails both ways — goes on the job too, so nothing in it is missed
+    const { fillThread } = await import('@/lib/communications/fill-thread')
+    await fillThread(db, tenantId, threadId)
   } else {
     const { count } = await db.from('communications').select('id', { count: 'exact', head: true })
       .eq('tenant_id', tenantId).eq('thread_id', threadId).not('job_id', 'is', null)

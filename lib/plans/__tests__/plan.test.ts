@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { categoryFor, nextLook, perthTime, priorityFor, readCard, readKept, readPlan, readVerdicts } from '../plan'
 import { breaksAt, groupBriefing } from '../briefing'
-import { readyToPlan, QUIET_MS, MAX_WAIT_MS } from '../run'
+import { readyToPlan, QUIET_MS, MAX_WAIT_MS, PRESENT_MAX_MS } from '../run'
 
 // Job plans (tech spec §26): reading what the AI gave back, and the order the briefing goes in
 
@@ -66,7 +66,12 @@ describe('when a job is planned again', () => {
   it('waits for the job to go quiet and nobody to be on it', () => {
     expect(readyToPlan(row(QUIET_MS / 60_000 - 1), null, AT)).toBe(false)
     expect(readyToPlan(row(QUIET_MS / 60_000 + 1), null, AT)).toBe(true)
-    expect(readyToPlan(row(10), new Date(AT.getTime() - 60_000).toISOString(), AT)).toBe(false)
+    expect(readyToPlan(row(2), new Date(AT.getTime() - 60_000).toISOString(), AT)).toBe(false)
+  })
+  it('holds back for someone on the job\'s page only a few minutes, so the card catches up while they work', () => {
+    const onPage = new Date(AT.getTime() - 60_000).toISOString()
+    expect(readyToPlan(row(2, PRESENT_MAX_MS / 60_000 - 1), onPage, AT)).toBe(false)
+    expect(readyToPlan(row(2, PRESENT_MAX_MS / 60_000), onPage, AT)).toBe(true)
   })
   it('plans a busy job anyway after a quarter of an hour', () => {
     expect(readyToPlan(row(0, MAX_WAIT_MS / 60_000), new Date(AT.getTime()).toISOString(), AT)).toBe(true)

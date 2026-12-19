@@ -27,6 +27,8 @@ export const QUIET_MS = 90_000
 export const MAX_WAIT_MS = 15 * 60_000
 /** The job page says it's open every minute; seen within this, someone's on it */
 const PRESENT_MS = 2 * 60_000
+/** Someone on the job's page holds its look back only this long, so the card catches up while they work */
+export const PRESENT_MAX_MS = 3 * 60_000
 
 type SignalRow = { job_id: string; tenant_id: string; first_at: string; last_at: string; signals: { at: string; kind: string; text: string }[] | null }
 
@@ -34,7 +36,7 @@ export function readyToPlan(row: { first_at: string; last_at: string }, lastSeen
   const t = at.getTime()
   if (t - Date.parse(row.first_at) >= MAX_WAIT_MS) return true
   if (t - Date.parse(row.last_at) < QUIET_MS) return false
-  return !lastSeen || t - Date.parse(lastSeen) >= PRESENT_MS
+  return !lastSeen || t - Date.parse(lastSeen) >= PRESENT_MS || t - Date.parse(row.first_at) >= PRESENT_MAX_MS
 }
 
 /** AI requests the planner made for this company today (Perth day) */

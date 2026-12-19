@@ -24,7 +24,9 @@ const NOTES_SHOWN_CHARS = 600
 const RECENT_NOTES = 5
 const RECENT_EVENTS = 8
 const HISTORY_DEFAULT = 30
-const HISTORY_MAX = 100
+/** Enough for a whole job's history: the job's planner reads all of it (lib/plans/planner.ts) */
+const HISTORY_MAX = 300
+const FULL_MAX = 25
 
 type Section = { title: string; text: string }
 
@@ -157,6 +159,7 @@ export const getJobHistory: McpTool = {
       job_number: { type: 'string', description: 'Job number, e.g. IRC1001.' },
       limit: { type: 'number', description: `How many entries, newest first (default ${HISTORY_DEFAULT}, up to ${HISTORY_MAX}).` },
       kinds: { type: 'array', items: { type: 'string', enum: ['emails', 'notes', 'events'] }, description: 'Only these kinds. Leave out for everything.' },
+      full_emails: { type: 'number', description: `The newest this many emails in full (what each says, without the quoted thread under it) instead of one line each — up to ${FULL_MAX}. For what was actually said.` },
     },
     required: ['job_number'],
     additionalProperties: false,
@@ -172,7 +175,9 @@ export const getJobHistory: McpTool = {
     const kinds = Array.isArray(args.kinds)
       ? args.kinds.map(k => KIND[k as keyof typeof KIND]).filter(Boolean)
       : undefined
-    const lines = await jobLedger(ctx.supabase as unknown as RawClient, ctx.tenantId, job.id, { limit, kinds: kinds?.length ? kinds : undefined })
+    const f = Number(args.full_emails)
+    const fullEmails = Number.isFinite(f) && f > 0 ? Math.min(FULL_MAX, Math.round(f)) : 0
+    const lines = await jobLedger(ctx.supabase as unknown as RawClient, ctx.tenantId, job.id, { limit, kinds: kinds?.length ? kinds : undefined, fullEmails })
     if (!lines.length) return { text: `${job.job_number}: nothing recorded yet.`, data: { job_number: job.job_number, entries: [] } }
     return {
       text: [`${job.job_number}, newest first:`, ...lines.map(l => `- ${spokenDate(l.at)}: ${l.text}`)].join('\n'),

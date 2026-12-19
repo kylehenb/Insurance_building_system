@@ -5,6 +5,7 @@ import type { Database } from '@/lib/supabase/database.types'
 import type { McpContext, McpTool } from '@/lib/mcp/server'
 import { MCP_TOOLS } from '@/lib/mcp/tools'
 import { getJobHistory, getJobSummary } from '@/lib/mcp/tools/jobs'
+import { fillJobThreads } from '@/lib/communications/fill-thread'
 import { cardActor, CARD_COLUMNS, isPersonsOwn, THEN_TOOL, type ActionCard, type CardStep } from '@/lib/actions/cards'
 import { cardLearning, cardSituation } from '@/lib/actions/learning'
 import { cardTools, describeStep } from '@/lib/actions/propose'
@@ -41,7 +42,9 @@ export const AI_FEATURE = 'job-plan'
 const MAX_CALLS = 8
 /** New steps on the job's card */
 const MAX_STEPS = 8
-const HISTORY_ENTRIES = 40
+/** The whole job's history (up to this many entries), and its newest emails in full — the planner works from all of it */
+const HISTORY_ENTRIES = 300
+const FULL_EMAILS = 15
 
 const FINISH: Anthropic.Beta.BetaTool = {
   name: 'finish_plan',
@@ -210,6 +213,8 @@ export async function planJob(
     hint?: string
     /** The owner's words on the job's card (Tell IRC, Re-suggest, redo by voice): the card is redone as they ask — only one step, with step */
     told?: { said: string; step?: { id: string; summary: string } | null }
+    /** false: don't first fill the job's conversations from Gmail (lib/communications/fill-thread.ts) */
+    fill?: boolean
   } = {},
 ): Promise<PlanResult> {
   const at = opts.at ?? new Date()
@@ -222,10 +227,12 @@ export async function planJob(
     if (!job || isFieldAppJob(job)) return result
     result.job = job.job_number
 
+    // Every email of the job's conversations on its feed first, so the plan works from all of them
+    if (opts.fill !== false) await fillJobThreads(db, tenantId, jobId)
     const ctx: McpContext = { supabase: db as unknown as SupabaseClient<Database>, tenantId, userId: await cardActor(db, tenantId), via: 'chat' }
     const [file, history, settings, openRes] = await Promise.all([
       getJobSummary.run({ job_number: job.job_number }, ctx),
-      getJobHistory.run({ job_number: job.job_number, limit: HISTORY_ENTRIES }, ctx),
+      getJobHistory.run({ job_number: job.job_number, limit: HISTORY_ENTRIES, full_emails: FULL_EMAILS }, ctx),
       planSettings(db, tenantId),
       db.from('action_queue').select(`${CARD_COLUMNS}, breaks_at`).eq('tenant_id', tenantId).eq('job_id', jobId)
         .in('status', ['scheduled', 'queued', 'generating', 'pending', 'failed']),
@@ -251,7 +258,7 @@ export async function planJob(
         `THE JOB'S CARD, AND THE OTHER CARDS, WAITS AND CHECKS OPEN ON IT\n${open.map(openLine).join('\n') || '- (none)'}`,
         opts.told ? toldText(opts.told) : '',
         `THE JOB FILE\n${file.text}`,
-        `THE JOB'S HISTORY (emails, notes and what was done, newest first)\n${history.text}`,
+        `THE JOB'S WHOLE HISTORY (every email in and out, the notes and everything done, newest first; the newest emails in full). Work from all of it: before proposing anything, check it hasn't already been sent, asked, answered or done here — by IRC, the office from Gmail, or anyone\n${history.text}`,
         learning,
       ].filter(Boolean).join('\n\n'),
     }]

@@ -101,11 +101,40 @@ type CommRow = { id: string; type: string; direction: string | null; contact_nam
 export type LedgerLine = { at: string; kind: 'email' | 'note' | 'event' | 'other'; text: string }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+
+/** Longest an email is given in full (its new part) */
+const FULL_EMAIL_CHARS = 3000
+
+/**
+ * The new part of an email: what this message says, without the earlier
+ * messages quoted under it ("On … wrote:", "From: … Sent: …", "> " lines,
+ * "-----Original Message-----"). Line breaks kept, blank runs squeezed.
+ */
+export function newPart(body: string | null | undefined): string {
+  const lines = (body ?? '').replace(/\r\n?/g, '\n').split('\n')
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i].trim()
+    if (/^On .{4,200}wrote:?$/i.test(l) || (/^On .{4,200}$/i.test(l) && /wrote:?$/i.test((lines[i + 1] ?? '').trim()))) break
+    if (/^-{2,}\s*(Original|Forwarded) Message\s*-{2,}$/i.test(l)) break
+    if (/^From:\s.+/i.test(l) && lines.slice(i + 1, i + 5).some(n => /^(Sent|Date):\s/i.test(n.trim()))) break
+    if (/^_{8,}$/.test(l)) break
+    if (l.startsWith('>')) continue
+    out.push(lines[i].trimEnd())
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+}
 const oneLine = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
 
 /** The whole ledger as lines, newest first: emails, notes and events */
-export async function jobLedger(db: SupabaseClient, tenantId: string, jobId: string, opts: { limit?: number; kinds?: LedgerLine['kind'][] } = {}): Promise<LedgerLine[]> {
+export async function jobLedger(db: SupabaseClient, tenantId: string, jobId: string, opts: {
+  limit?: number
+  kinds?: LedgerLine['kind'][]
+  /** The newest this many emails are given in full (their new part, not the quoted thread) rather than a line */
+  fullEmails?: number
+} = {}): Promise<LedgerLine[]> {
   const limit = opts.limit ?? 30
+  let full = opts.fullEmails ?? 0
   const [{ data, error }, events] = await Promise.all([
     db.from('communications')
       .select('id, type, direction, contact_name, subject, content, body_text, from_email, to_email, created_at')
@@ -119,8 +148,16 @@ export async function jobLedger(db: SupabaseClient, tenantId: string, jobId: str
     if (!c.created_at) continue
     if (c.type === 'email') {
       const dir = c.direction === 'outbound' ? `Sent to ${c.to_email ?? c.contact_name ?? 'someone'}` : `From ${c.contact_name || c.from_email || 'someone'}`
-      const gist = clip(oneLine(c.body_text || c.content), 160)
-      lines.push({ at: c.created_at, kind: 'email', text: `Email — ${dir}: "${oneLine(c.subject) || '(no subject)'}"${gist ? ` — ${gist}` : ''}` })
+      const head = `Email — ${dir}: "${oneLine(c.subject) || '(no subject)'}"`
+      if (full > 0) {
+        // Newest first, so these are the latest emails
+        full--
+        const body = clip(newPart(c.body_text || c.content), FULL_EMAIL_CHARS)
+        lines.push({ at: c.created_at, kind: 'email', text: body ? `${head}:\n${body.split('\n').map(l => `    ${l}`).join('\n')}` : head })
+      } else {
+        const gist = clip(oneLine(newPart(c.body_text || c.content)), 160)
+        lines.push({ at: c.created_at, kind: 'email', text: `${head}${gist ? ` — ${gist}` : ''}` })
+      }
     } else if (c.type === 'note') {
       lines.push({ at: c.created_at, kind: 'note', text: `Note${c.contact_name ? ` by ${c.contact_name}` : ''}: ${clip(oneLine(c.content), 400)}` })
     } else {
