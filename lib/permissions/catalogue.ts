@@ -62,6 +62,8 @@ export const PERMISSION_ACTIONS = [
   // Money
   { key: 'financials.view', group: 'Money', label: 'See amounts and margins', description: 'See quote, invoice and work order amounts, margins and the accounts', levels: ON_OFF, enforced: false },
   { key: 'invoices.manage', group: 'Money', label: 'Create and sync invoices', description: 'Raise and edit invoices and push them to the accounting system. Needs approval means an admin does it — browser edits can\'t be queued', levels: ALL, enforced: true },
+  { key: 'bills.approve', group: 'Money', label: 'Approve trade and supplier invoices', description: 'See the Bills to pay screen, match incoming trade and supplier invoices to jobs, and approve, decline, edit or hold them', levels: ON_OFF, enforced: true },
+  { key: 'bills.bank_details', group: 'Money', label: 'Approve trade bank details', description: 'See trades\' bank accounts and approve new or changed ones. A changed account is a known scam — confirm it by phone on the number on file first', levels: ON_OFF, enforced: true },
   { key: 'excess.decide', group: 'Money', label: 'Decide the excess', description: 'Record whether an excess is collected, waived or not applicable', levels: ALL, enforced: true },
   // Admin
   { key: 'settings.edit', group: 'Admin', label: 'Change company settings', description: 'Templates, automation, rates, integrations and company details', levels: ON_OFF, enforced: true },
@@ -109,6 +111,8 @@ export const BUILT_IN_DEFAULTS: Record<Role, Record<PermissionKey, PermissionLev
     'users.manage': 'blocked',
     'health.view': 'blocked',
     'manual.view': 'blocked',
+    'bills.approve': 'blocked',
+    'bills.bank_details': 'blocked',
   },
   inspector: {
     'jobs.notes': 'allowed',
@@ -132,6 +136,8 @@ export const BUILT_IN_DEFAULTS: Record<Role, Record<PermissionKey, PermissionLev
     'users.manage': 'blocked',
     'health.view': 'blocked',
     'manual.view': 'blocked',
+    'bills.approve': 'blocked',
+    'bills.bank_details': 'blocked',
   },
 }
 
