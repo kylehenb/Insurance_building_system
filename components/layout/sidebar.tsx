@@ -291,6 +291,8 @@ export function Sidebar({ user, tenantId, assistantVisible = false, onToggleAssi
     { label: 'Bills to pay', href: '/dashboard/bills', icon: 'finance' },
     { label: 'Finance', href: '/dashboard/finance', icon: 'finance' },
     { label: 'Settings', href: '/dashboard/settings', icon: 'settings' },
+    // The phone pages (§29); on a computer they just show narrow
+    { label: 'Phone view', href: '/m/actions?mobile=1', icon: 'home' },
   ]
 
   function isActive(href: string) {

@@ -8,14 +8,14 @@ import { BILL_KIND_LABELS, BILL_STATUS_LABELS } from '@/lib/bills/types'
 
 // Job costs and margin (tech spec §28.7): the Job Budget tab on the desk and
 // the Costs section of the phone's job page. Everything is before GST.
-// `billHref` says where a bill opens (the desk's Bills to pay panel, or the
-// phone's bill page).
+// `billBase` says where a bill opens, its id added on: the desk's Bills to
+// pay panel, or the phone's bill page.
 
 const money = (v: number | null | undefined) =>
   v == null ? '—' : new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD', maximumFractionDigits: 0 }).format(v)
 const signed = (v: number | null | undefined) => (v == null ? '—' : v < 0 ? `−${money(-v)}` : money(v))
 
-export function JobCostsPanel({ jobId, billHref = id => `/dashboard/bills?open=${id}` }: { jobId: string; billHref?: (id: string) => string }) {
+export function JobCostsPanel({ jobId, billBase = '/dashboard/bills?open=' }: { jobId: string; billBase?: string }) {
   const [costs, setCosts] = useState<JobCosts | null>(null)
   const [bills, setBills] = useState<BillRow[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -113,7 +113,7 @@ export function JobCostsPanel({ jobId, billHref = id => `/dashboard/bills?open=$
           <h3>Trade & supplier invoices</h3>
           <div className="jc-bills">
             {bills.map(b => (
-              <Link key={b.id} href={billHref(b.id)} className="jc-bill">
+              <Link key={b.id} href={`${billBase}${b.id}`} className="jc-bill">
                 <span>
                   <b>{b.trade_name ?? b.supplier_name ?? 'Unknown'}</b>
                   <small>{b.invoice_number ? `#${b.invoice_number} · ` : ''}{BILL_KIND_LABELS[b.kind]} · {BILL_STATUS_LABELS[b.status]}{b.on_hold ? ' · on hold' : ''}</small>
@@ -124,7 +124,7 @@ export function JobCostsPanel({ jobId, billHref = id => `/dashboard/bills?open=$
           </div>
         </section>
       )}
-      <p className="jc-foot">All amounts before GST except invoice amounts in the list. Expected cost counts each work order at its allocation, or what's been invoiced if that's more.</p>
+      <p className="jc-foot">All amounts before GST except invoice amounts in the list. Expected cost counts each work order at its allocation, or what&apos;s been invoiced if that&apos;s more.</p>
       <style>{JC_CSS}</style>
     </div>
   )

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ActionsView } from '@/components/actions/ActionsView'
+import { MobileTabBar } from '@/components/mobile/MobileTabBar'
+import { MOBILE_BASE_CSS, TAB_BAR_HEIGHT } from '@/components/mobile/styles'
 
 // The action cards on an iPhone. Everything a card does is the shared
 // ActionsView / ActionCardView (the same API routes and permissions as the
@@ -40,6 +42,8 @@ export default function MobileActions() {
           {toast.message}
         </div>
       )}
+      <MobileTabBar />
+      <style>{MOBILE_BASE_CSS}</style>
       <style>{MOBILE_CSS}</style>
     </div>
   )
@@ -60,7 +64,7 @@ const MOBILE_CSS = `
   .mac .av-tabs { display: flex; flex: 1; min-width: 0; border-radius: 10px; }
   .mac .av-tabs button { flex: 1; font-size: 13px; padding: 10px 4px; min-height: 40px; }
   .mac .av-new { font-size: 14px; padding: 8px 14px; min-height: 36px; flex-shrink: 0; }
-  .mac .av-list { padding: 12px 10px calc(env(safe-area-inset-bottom) + 72px); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .mac .av-list { padding: 12px 10px calc(env(safe-area-inset-bottom) + ${TAB_BAR_HEIGHT + 24}px); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
   .mac .mail-empty { padding: 56px 20px; text-align: center; font-size: 15px; color: var(--subtle); }
   .mac .mail-empty.is-error { color: var(--danger); }
 
@@ -139,7 +143,7 @@ const MOBILE_CSS = `
   .mac .ap-row > button.ai-btn-confirm { color: var(--cream); background: var(--ink); border-color: var(--ink); font-weight: 600; }
   .mac .ap-row > button:disabled { opacity: .55; }
 
-  .mac-toast { position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 12px); z-index: 80; background: var(--ink); color: var(--cream); font-size: 15px; line-height: 1.4; padding: 12px 16px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+  .mac-toast { position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + ${TAB_BAR_HEIGHT + 12}px); z-index: 80; background: var(--ink); color: var(--cream); font-size: 15px; line-height: 1.4; padding: 12px 16px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
   .mac-toast.err { background: var(--danger-dark); color: #fff; }
 
   @media (hover: none) {
