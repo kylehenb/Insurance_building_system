@@ -8,6 +8,7 @@ import { payBy } from './dates'
 import { refreshFlags, refreshRelated } from './checks'
 import { proposeFromBill } from './bank-changes'
 import { tryAutoApprove } from './auto-approve'
+import { intakeStatement, looksLikeStatement } from './statements'
 import type { Bill, BillKind, BillStatus } from './types'
 
 // Incoming invoices, from the email they came in (tech spec §28.1). Called
@@ -42,6 +43,13 @@ async function senderIsTrade(db: SupabaseClient, tenantId: string, fromEmail: st
   const email = fromEmail.trim().toLowerCase()
   if (!email) return false
   const { data } = await db.from('trades').select('id').eq('tenant_id', tenantId).ilike('contact_email', `%${email.replace(/[%_]/g, '')}%`).limit(1)
+  return (data ?? []).length > 0
+}
+
+async function senderHasBills(db: SupabaseClient, tenantId: string, fromEmail: string): Promise<boolean> {
+  const email = fromEmail.trim().toLowerCase()
+  if (!email) return false
+  const { data } = await db.from('bills').select('id').eq('tenant_id', tenantId).ilike('from_email', email.replace(/[%_]/g, '')).limit(1)
   return (data ?? []).length > 0
 }
 
@@ -129,9 +137,24 @@ export async function intakeBillsFromEmail(
 ): Promise<IntakeResult> {
   const result: IntakeResult = { billIds: [], skipped: [] }
   try {
-    const candidates = billFiles(files).filter(f => f.data)
+    let candidates = billFiles(files).filter(f => f.data)
     if (!candidates.length) return result
     const fromTrade = opts.force ? true : await senderIsTrade(db, tenantId, email.fromEmail)
+
+    // A statement of account (§28.11) from a trade, or from a supplier who has sent invoices before
+    // (never a bank's or a utility's): read and checked against the bills, not saved as one
+    const statements = opts.force ? [] : candidates.filter(f => looksLikeStatement(email, f))
+    if (statements.length && (fromTrade || await senderHasBills(db, tenantId, email.fromEmail))) {
+      for (const f of statements.slice(0, 2)) {
+        const saved = await intakeStatement(db, tenantId, {
+          email: { ...email, communicationId: email.communicationId, gmailMessageId: email.gmailMessageId },
+          file: { filename: f.filename, mimeType: f.mimeType, data: Buffer.from(f.data, 'base64'), storagePath: f.storagePath },
+        })
+        if (saved) result.skipped.push({ filename: f.filename, reason: 'statement' })
+      }
+      candidates = candidates.filter(f => !result.skipped.some(s => s.filename === f.filename && s.reason === 'statement'))
+      if (!candidates.length) return result
+    }
     if (!opts.force && !mightHoldBill(email, candidates, fromTrade)) return result
     const receivedAt = email.receivedAt && !Number.isNaN(Date.parse(email.receivedAt)) ? new Date(email.receivedAt).toISOString() : new Date().toISOString()
 

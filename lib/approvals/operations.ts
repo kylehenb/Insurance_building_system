@@ -36,6 +36,7 @@ import type { OverAllocationReason } from '@/lib/bills/types'
 import { cancelRun, createRun, exportRun, markRunPaid, removeLine, savePaymentSettings } from '@/lib/bills/runs'
 import { sendRemittances } from '@/lib/bills/remittance'
 import { setTradeAutoApprove } from '@/lib/bills/auto-approve'
+import { markStatementReviewed, recheckStatement } from '@/lib/bills/statements'
 import type { SupabaseClient as AnyClient } from '@supabase/supabase-js'
 import { sendText } from '@/lib/phone/texts'
 import { displayPhone, toE164 } from '@/lib/phone/numbers'
@@ -583,6 +584,24 @@ const billAutoApprove: Operation<BillAutoApprove> = {
   },
 }
 
+type StatementAct = { id: string; action: 'reviewed' | 'to_review' | 'recheck' }
+
+const statementAct: Operation<StatementAct> = {
+  async describe(p, ctx) {
+    const db = ctx.service as unknown as AnyClient
+    const { data: s } = await db.from('supplier_statements').select('supplier_name, statement_date').eq('tenant_id', ctx.tenantId).eq('id', p.id).maybeSingle()
+    const which = `${(s?.supplier_name as string | undefined) ?? 'a supplier'}'s statement${s?.statement_date ? ` of ${s.statement_date}` : ''}`
+    const verb = p.action === 'reviewed' ? 'Mark as checked' : p.action === 'to_review' ? 'Put back to check' : 'Compare again'
+    return { summary: `${verb}: ${which}`, jobId: null }
+  },
+  async run(p, ctx) {
+    const db = ctx.service as unknown as AnyClient
+    if (p.action === 'recheck') await recheckStatement(db, ctx.tenantId, p.id)
+    else await markStatementReviewed(db, { tenantId: ctx.tenantId, userId: ctx.requesterId ?? '', id: p.id, reviewed: p.action === 'reviewed' })
+    return 'Done.'
+  },
+}
+
 export const OPERATIONS = {
   'work_order.send': workOrderSend,
   'documents.send': documentsSend,
@@ -610,6 +629,7 @@ export const OPERATIONS = {
   'payment_run.act': paymentRunAct,
   'remittance.send': remittanceSend,
   'bill.auto_approve': billAutoApprove,
+  'statement.act': statementAct,
   'voice.tool': voiceTool,
 } satisfies Record<string, Operation<never>>
 
@@ -648,4 +668,5 @@ export const OPERATION_ACTIONS: Record<Exclude<OperationKey, 'voice.tool'>, Perm
   'payment_run.act': 'bills.pay',
   'remittance.send': 'bills.remittance',
   'bill.auto_approve': 'bills.approve',
+  'statement.act': 'bills.approve',
 }

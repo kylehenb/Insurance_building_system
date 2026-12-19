@@ -83,6 +83,7 @@ export default async function MobileBillsPage({ searchParams }: Props) {
       <div className="mp-btns" style={{ marginBottom: 8 }}>
         {mayPay && <Link href="/m/bills/runs" className="mp-btn">Payment runs</Link>}
         <Link href="/m/bills/auto" className="mp-btn">Auto-approve</Link>
+        <Link href="/m/bills/statements" className="mp-btn">Statements</Link>
       </div>
       <Link href="/dashboard/bills?desktop=1" className="mp-btn" style={{ width: '100%' }}>Open Bills to pay on the full site</Link>
     </MobileShell>

@@ -35,6 +35,7 @@ import { decideHealthSuggestion, getAiCosts, getHealthCheck, listHealthSuggestio
 import { getAutomationBoard } from '@/lib/mcp/tools/automation-board'
 import { decideBillTool, getBillTool, getJobCostsTool, listBillsTool } from '@/lib/mcp/tools/bills'
 import { billAutoApproveTool } from '@/lib/mcp/tools/bill-auto-approve'
+import { listStatementsTool } from '@/lib/mcp/tools/statements'
 import { createPaymentRunTool, getPaymentRunTool, listPaymentRunsTool, sendRemittancesTool, updatePaymentRunTool } from '@/lib/mcp/tools/payment-runs'
 import { callPhoneTool, listTextsTool, sendTextTool } from '@/lib/mcp/tools/phone'
 
@@ -153,4 +154,5 @@ export const MCP_TOOLS: McpTool[] = [
   updatePaymentRunTool,
   sendRemittancesTool,
   billAutoApproveTool,
+  listStatementsTool,
 ]

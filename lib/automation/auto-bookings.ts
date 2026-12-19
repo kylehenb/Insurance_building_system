@@ -3,7 +3,6 @@ import { recordSystemEvent } from '@/lib/activity/log'
 import { formatCases, recordLearning, similarCases, type Likeness, type Situation } from '@/lib/learning/events'
 import { activeLessons, formatLessons } from '@/lib/learning/lessons'
 import { dayLabel } from '@/lib/schedule/schedule'
-import { BillError, reopenBill } from '@/lib/bills/decide'
 import { findTradeWorkOrder, normaliseTime, scheduleTradeVisit, VisitScheduleError } from '@/lib/work-orders/visits'
 
 // Done for you (tech spec §23.19): a trade's day put on the schedule because
@@ -142,6 +141,8 @@ export async function undoAutoAction(db: SupabaseClient, tenantId: string, id: s
   if (action.kind === 'bill_approved') {
     const billId = action.target.bill_id
     if (!billId) throw new AutoActionError('Nothing to undo.')
+    // Loaded here: the schedule side never needs the bills code
+    const { BillError, reopenBill } = await import('@/lib/bills/decide')
     try {
       await reopenBill(db, { tenantId, userId: userId ?? '', billId, reason })
     } catch (err) {

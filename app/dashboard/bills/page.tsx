@@ -125,6 +125,7 @@ export default function BillsPage() {
           <span style={{ flex: 1 }} />
           <Link href="/dashboard/bills/runs" className="bl-btn bl-btn-ghost">Payment runs</Link>
           <Link href="/dashboard/bills/auto" className="bl-btn bl-btn-ghost">Auto-approve</Link>
+          <Link href="/dashboard/bills/statements" className="bl-btn bl-btn-ghost">Statements</Link>
           <Link href="/dashboard/bills/bank" className="bl-btn bl-btn-ghost">Bank details</Link>
           <input ref={fileRef} type="file" accept="application/pdf,image/*" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) upload(f) }} />
           <button className="bl-btn" onClick={() => fileRef.current?.click()} disabled={!!busy}>Add an invoice</button>

@@ -20,6 +20,8 @@ export function phonePage(pathname: string, params: URLSearchParams): string | n
   if (pathname === "/dashboard/bills/runs") return "/m/bills/runs";
   const run = /^\/dashboard\/bills\/runs\/([0-9a-f-]{36})$/i.exec(pathname);
   if (run) return `/m/bills/runs/${run[1]}`;
+  if (pathname === "/dashboard/bills/auto") return "/m/bills/auto";
+  if (pathname === "/dashboard/bills/statements") return "/m/bills/statements";
   if (pathname === "/dashboard/calendar") return "/m/schedule";
   return null;
 }
