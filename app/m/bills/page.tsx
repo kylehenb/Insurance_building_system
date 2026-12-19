@@ -35,10 +35,10 @@ export default async function MobileBillsPage({ searchParams }: Props) {
   const { tab: tabParam } = await searchParams
   const tab = TABS.find(t => t.key === tabParam)?.key ?? 'received'
   const db = mailDb()
-  const [bills, totals] = await Promise.all([listBills(db, me.tenantId, tab), billTotals(db, me.tenantId)])
+  const [bills, totals, mayPay] = await Promise.all([listBills(db, me.tenantId, tab), billTotals(db, me.tenantId), mayDo(me, 'bills.pay')])
 
   return (
-    <MobileShell title="Bills" right={<Link href="/dashboard/bills/bank?desktop=1">Bank details</Link>}>
+    <MobileShell title="Bills" right={<>{mayPay && <Link href="/m/bills/runs">Payment runs</Link>}<Link href="/dashboard/bills/bank?desktop=1">Bank</Link></>}>
       <div className="mp-card" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         <div><div className="mp-row-sub">To approve</div><div style={{ fontSize: 18, fontWeight: 700 }}>{totals.needsApproval}</div></div>
         <div><div className="mp-row-sub">Approved to pay</div><div style={{ fontSize: 18, fontWeight: 700 }}>{money(totals.approvedToPay)}</div></div>

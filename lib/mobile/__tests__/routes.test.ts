@@ -12,6 +12,8 @@ describe('phonePage', () => {
     expect(p('/dashboard/jobs/0d6f1c1e-1111-4a2b-9c3d-123456789abc')).toBe('/m/jobs/0d6f1c1e-1111-4a2b-9c3d-123456789abc')
     expect(p('/dashboard/bills')).toBe('/m/bills')
     expect(p('/dashboard/calendar')).toBe('/m/schedule')
+    expect(p('/dashboard/bills/runs')).toBe('/m/bills/runs')
+    expect(p('/dashboard/bills/runs/0d6f1c1e-1111-4a2b-9c3d-123456789abc')).toBe('/m/bills/runs/0d6f1c1e-1111-4a2b-9c3d-123456789abc')
   })
 
   it('opens one order or bill named in the link', () => {

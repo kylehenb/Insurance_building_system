@@ -17,6 +17,9 @@ export function phonePage(pathname: string, params: URLSearchParams): string | n
   const job = /^\/dashboard\/jobs\/([0-9a-f-]{36})$/i.exec(pathname);
   if (job) return `/m/jobs/${job[1]}`;
   if (pathname === "/dashboard/bills") return "/m/bills";
+  if (pathname === "/dashboard/bills/runs") return "/m/bills/runs";
+  const run = /^\/dashboard\/bills\/runs\/([0-9a-f-]{36})$/i.exec(pathname);
+  if (run) return `/m/bills/runs/${run[1]}`;
   if (pathname === "/dashboard/calendar") return "/m/schedule";
   return null;
 }
