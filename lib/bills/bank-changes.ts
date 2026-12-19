@@ -95,6 +95,7 @@ export async function proposeBankDetails(db: SupabaseClient, p: {
     source: p.source,
     source_bill_id: p.sourceBillId ?? null,
     source_note: p.sourceNote ?? null,
+    status: 'pending',
   }).select('id').single()
   if (error) {
     await logError('bills-bank', error, { tenantId: p.tenantId, detail: { trade_id: p.tradeId, step: 'propose' } })
@@ -213,7 +214,7 @@ export async function enterBankDetails(db: SupabaseClient, p: { tenantId: string
     tenant_id: p.tenantId, trade_id: p.tradeId,
     old_bsb: current?.bsb ?? null, old_account_number: current?.account_number ?? null, old_account_name: current?.account_name ?? null,
     bsb: normaliseBsb(p.bsb), account_number: normaliseAccount(p.accountNumber), account_name: p.accountName?.trim() || null,
-    source: 'manual', source_note: 'Entered by hand',
+    source: 'manual', source_note: 'Entered by hand', status: 'pending',
   }).select('id').single()
   if (error || !data) throw new BankDetailsError(`It couldn't be saved: ${error?.message ?? 'unknown error'}`)
   return approveBankChange(db, { tenantId: p.tenantId, userId: p.userId, changeId: (data as { id: string }).id, confirmedWith: p.confirmedWith })

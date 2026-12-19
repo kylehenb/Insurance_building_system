@@ -186,7 +186,9 @@ export async function loadCheckContext(db: SupabaseClient, bill: Bill): Promise<
   let worksComplete: boolean | null = null
   if (alloc.workOrder) {
     const vs = (visits ?? []) as { status: string | null }[]
-    worksComplete = ['works_complete', 'invoice_received'].includes(alloc.workOrder.status ?? '') || (vs.length > 0 && vs.every(v => v.status === 'complete'))
+    // Unknown (no flag) when nothing records it either way — most work orders have no visits marked
+    worksComplete = ['works_complete', 'invoice_received'].includes(alloc.workOrder.status ?? '') ? true
+      : vs.length > 0 ? vs.every(v => v.status === 'complete') : null
   }
   const reading = bill.ai_reading as { less_paid?: number | null } | null
   return {

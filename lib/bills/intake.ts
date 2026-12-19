@@ -81,6 +81,8 @@ function rowFromReading(reading: BillReading, match: MatchResult, email: IntakeE
     match_source: match.source,
     ai_reading: { ...reading, match: { trade_id: match.tradeId, job_id: match.jobId, work_order_id: match.workOrderId, source: match.source } },
     read_status: 'read' as const,
+    flags: [],
+    on_hold: false,
     communication_id: email.communicationId,
     gmail_message_id: email.gmailMessageId,
     pdf_storage_path: file?.storagePath ?? null,
