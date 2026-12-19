@@ -1,6 +1,6 @@
 # Trade & supplier invoices (bills to pay) — plan
 
-Status: agreed with the owner 2026-12-19. Phase 1 built (tech spec §28); phases 2–4 to come.
+Status: agreed with the owner 2026-12-19. Phases 1 and 2 built, and the voice tools (tech spec §28); phases 3–4 to come.
 
 IRC Master is where trade and supplier invoices are received, filed, checked,
 approved, paid and remitted. QuickBooks is only for tax time: it gets a copy of
