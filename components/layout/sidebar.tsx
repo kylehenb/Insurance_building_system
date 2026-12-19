@@ -295,8 +295,8 @@ export function Sidebar({ user, tenantId, assistantVisible = false, onToggleAssi
     { label: 'Scope Library', href: '/dashboard/scope-library', icon: 'scope' },
     { label: 'Trades', href: '/dashboard/trades', icon: 'trades' },
     { label: 'Bills to pay', href: '/dashboard/bills', icon: 'finance' },
-    // The business phone's texts, calls and settings (app/phone — made for an iPhone, works here too)
-    { label: 'Phone', href: '/phone', icon: 'phone' },
+    // The business phone's texts, calls and settings (/m/phone — made for an iPhone, works here too)
+    { label: 'Phone', href: '/m/phone?mobile=1', icon: 'phone' },
     { label: 'Finance', href: '/dashboard/finance', icon: 'finance' },
     { label: 'Settings', href: '/dashboard/settings', icon: 'settings' },
     // The phone pages (§29); on a computer they just show narrow

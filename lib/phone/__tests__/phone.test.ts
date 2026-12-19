@@ -128,6 +128,13 @@ describe('calls', () => {
     expect(db.communications[0]).toMatchObject({ type: 'phone', direction: 'inbound', delivery_status: 'ringing', job_id: 'j1' })
     expect(notify).toHaveBeenCalledWith(expect.anything(), 't1', 'phone.calls', expect.objectContaining({ urgent: true }))
   })
+  it('by default you just pick up: no press 1, ring time from the line', async () => {
+    const xml = await incomingCall(client(), { ...line, screen_calls: false, ring_seconds: 15 } as never, { from: '+61412345678', sid: 'CAin2' })
+    expect(xml).not.toContain('voice/screen')
+    expect(xml).toContain('<Number>+61411111111</Number>')
+    expect(xml).toContain('timeout="15"')
+    expect(xml).toContain('voice/after-dial')
+  })
   it('goes straight to voicemail when no one’s phone is set to ring', async () => {
     const xml = await incomingCall(client(), { ...line, ring_user_ids: ['u3'] } as never, { from: '+61412345678', sid: 'CAin' })
     expect(xml).toContain('<Record')
@@ -153,6 +160,16 @@ describe('calls', () => {
     const xml = bridgeTwiml({ id: call.id, tenant_id: 't1', contact_detail: '+61412345678', contact_name: 'Jane Smith', job_id: 'j1', delivery_status: 'calling-you' }, line as never)
     expect(xml).toContain('<Gather')
     expect(xml).toContain('Press 1 to call Jane Smith')
+  })
+  it('an outgoing call without press 1 dials straight away, but never from your voicemail', async () => {
+    const plain = { ...line, screen_calls: false, ring_seconds: 15 }
+    db.phone_lines = [plain]
+    const call = await startCall(client(), { tenantId: 't1', userId: 'u1', to: '0412 345 678' })
+    expect(createCall).toHaveBeenCalledWith(expect.objectContaining({ machineDetection: true, timeout: 15 }))
+    const row = { id: call.id, tenant_id: 't1', contact_detail: '+61412345678', contact_name: 'Jane Smith', job_id: 'j1', delivery_status: 'calling-you' }
+    expect(bridgeTwiml(row, plain as never, 'human')).toContain('<Number>+61412345678</Number>')
+    expect(bridgeTwiml(row, plain as never, 'machine_start')).toBe(bridgeTwiml(row, plain as never, 'fax'))
+    expect(bridgeTwiml(row, plain as never, 'machine_end_beep')).not.toContain('<Dial')
   })
   it('can’t start a call without your own mobile', async () => {
     await expect(startCall(client(), { tenantId: 't1', userId: 'u3', to: '0412345678' })).rejects.toThrow(/own mobile/)

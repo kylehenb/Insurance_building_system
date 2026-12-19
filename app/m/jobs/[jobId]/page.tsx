@@ -11,9 +11,13 @@ import { jobContacts, ROLE_LABELS } from '@/lib/jobs/details'
 import { listJobNotes } from '@/lib/communications/notes'
 import { addDays, dayLabel, loadSchedule, perthDate, KIND_LABELS } from '@/lib/schedule/schedule'
 import { AddNote } from './AddNote'
+import { PhoneButtons } from '@/components/mobile/PhoneButtons'
+import { getLine } from '@/lib/phone/lines'
+import { phoneConfigured } from '@/lib/phone/twilio'
+import { canText, toE164 } from '@/lib/phone/numbers'
 
 // One job on the phone (tech spec §29): who and where, the phase, the
-// contacts (tap to call or email), what's booked, the work orders, the costs
+// contacts (text or call from the business number, or email), what's booked, the work orders, the costs
 // and margin, and the latest notes with a box to add one. Everything else is
 // on the full job page.
 
@@ -33,13 +37,17 @@ export default async function MobileJobPage({ params }: Props) {
   if (!job) notFound()
 
   const today = perthDate()
-  const [{ data: wos }, notes, schedule, seeCosts, addNotes] = await Promise.all([
+  const [{ data: wos }, notes, schedule, seeCosts, addNotes, line, mayCall] = await Promise.all([
     db.from('work_orders').select('id, work_order_ref, trade_name, status, work_type').eq('tenant_id', me.tenantId).eq('job_id', jobId).order('sequence_order', { ascending: true }),
     listJobNotes(db, { tenantId: me.tenantId, jobId, limit: 5 }).catch(() => []),
     loadSchedule(db as unknown as SupabaseClient, me.tenantId, { from: today, to: addDays(today, 60), jobId }).catch(() => []),
     mayDo(me, 'financials.view'),
     mayDo(me, 'jobs.notes'),
+    getLine(db, me.tenantId).catch(() => null),
+    mayDo(me, 'phone.calls'),
   ])
+  // Through the business number once it's set up and you may use it; else your own phone
+  const business = !!line && phoneConfigured() && mayCall
   const contacts = jobContacts(job as unknown as Record<string, unknown>).filter(c => c.name || c.phone || c.email)
   const workOrders = (wos ?? []).filter(w => w.status !== 'cancelled')
 
@@ -75,7 +83,7 @@ export default async function MobileJobPage({ params }: Props) {
                   <div className="mp-row-sub">{c.slot === 'insured' ? 'Insured' : c.type ?? 'Contact'}{c.roles.filter(r => r !== 'insured').map(r => ` · ${ROLE_LABELS[r]}`).join('')}</div>
                 </div>
                 {c.email && <a className="mp-btn" href={`mailto:${c.email}`} style={{ padding: '8px 12px' }}>Email</a>}
-                {c.phone && <a className="mp-btn" href={`tel:${c.phone.replace(/\s/g, '')}`} style={{ padding: '8px 12px' }}>Call</a>}
+                {c.phone && <PhoneButtons phone={toE164(c.phone) ?? c.phone} jobId={job.id} business={business} canText={canText(toE164(c.phone))} />}
               </div>
             ))}
           </div>

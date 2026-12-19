@@ -90,7 +90,7 @@ export async function receiveText(db: Db, line: PhoneLine, p: { from: string; bo
   await notifyPhoneUsers(db, line.tenant_id, 'send.texts', {
     title: match.jobNumber ? `${who} · ${match.jobNumber}` : who,
     body: body.slice(0, 180),
-    url: `/phone?c=${encodeURIComponent(from)}`,
+    url: `/m/phone?c=${encodeURIComponent(from)}`,
     tag: `t${from}`,
   })
   return { id: data.id, match }
@@ -153,6 +153,8 @@ export async function listConversations(db: Db, tenantId: string, limit = 60): P
   const { data, error } = await db.from('communications').select(COLS)
     .eq('tenant_id', tenantId).in('type', ['sms', 'phone']).eq('source', 'phone')
     .order('created_at', { ascending: false }).limit(1500)
+  // Before the phone migration is applied its columns aren't there: nothing yet
+  if (error && (error.code === '42703' || error.code === '42P01')) return []
   if (error) throw error
   const byNumber = new Map<string, Row[]>()
   for (const r of (data ?? []) as Row[]) {

@@ -9,21 +9,27 @@ import { displayPhone, toE164 } from '@/lib/phone/numbers'
 import { phoneConfigured } from '@/lib/phone/twilio'
 import { pushConfigured } from '@/lib/phone/push'
 import { phoneAccessDenied } from '@/lib/phone/access'
+import { connectLine, setupChecklist, type ConnectResult } from '@/lib/phone/setup'
 
 // Settings → Phone: the business number and how calls ring (settings.edit),
 // and your own mobile — where your calls ring (anyone who uses the phone).
 
 export async function GET() {
+  return settings()
+}
+
+async function settings(connect?: ConnectResult) {
   const me = await sessionUser()
   if (!me) return unauthorized()
   const db = createServiceClient()
-  const [line, users, canEdit] = await Promise.all([
+  const [line, users, canEdit, setup] = await Promise.all([
     getLine(db, me.tenantId),
     db.from('users').select('id, name, phone').eq('tenant_id', me.tenantId).order('name'),
     permissionLevel(me.tenantId, me.userId, 'settings.edit', db),
+    setupChecklist(db, me.tenantId, me.userId),
   ])
   return NextResponse.json({
-    line, canEdit: canEdit === 'allowed', twilioReady: phoneConfigured(), pushReady: pushConfigured(),
+    line, setup, connect: connect ?? null, canEdit: canEdit === 'allowed', twilioReady: phoneConfigured(), pushReady: pushConfigured(),
     users: (users.data ?? []).map(u => ({ id: u.id, name: u.name, phone: u.phone ? displayPhone(toE164(u.phone) ?? u.phone) : null, me: u.id === me.userId })),
   })
 }
@@ -68,8 +74,8 @@ export async function PATCH(req: NextRequest) {
       tenant_id: me.tenantId, number,
       label: typeof l.label === 'string' ? l.label.trim() || null : null,
       ring_user_ids: ring,
-      ring_seconds: Number.isFinite(seconds) ? Math.min(60, Math.max(5, Math.round(seconds))) : 20,
-      screen_calls: l.screen_calls !== false,
+      ring_seconds: Number.isFinite(seconds) ? Math.min(60, Math.max(5, Math.round(seconds))) : 15,
+      screen_calls: l.screen_calls === true,
       show_caller: l.show_caller === 'business' ? 'business' : 'caller',
       voicemail_greeting: typeof l.voicemail_greeting === 'string' ? l.voicemail_greeting.trim().slice(0, 500) || null : null,
       unread_email_minutes: Number.isFinite(minutes) ? Math.max(0, Math.round(minutes)) : 20,
@@ -85,6 +91,8 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: taken ? 'That number is already set up' : error.message }, { status: taken ? 409 : 500 })
     }
     await recordActivity({ tenantId: me.tenantId, userId: me.userId, action: 'settings.edit', via: 'app', service: db, summary: `Changed the business phone settings (${displayPhone(number)})` })
+    // Once Twilio is set up, saving the number also connects it to IRC
+    if (phoneConfigured()) return settings(await connectLine(db, me.tenantId))
   }
-  return GET()
+  return settings()
 }

@@ -75,7 +75,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ step: stri
       case 'voice/transcription':
         if (p.TranscriptionStatus === 'completed') await voicemailTranscribed(db, call, p.TranscriptionText ?? null)
         return NextResponse.json({ ok: true })
-      case 'voice/bridge': return xml(bridgeTwiml(call, line))
+      case 'voice/bridge':
+        if (p.AnsweredBy && /^(machine|fax)/.test(p.AnsweredBy)) await db.from('communications').update({ delivery_status: 'you-missed', content: 'Outgoing call — your voicemail answered, not connected' }).eq('id', call.id)
+        return xml(bridgeTwiml(call, line, p.AnsweredBy ?? null))
       case 'voice/bridge-go':
         if (p.Digits !== '1') return xml(twiml(`${say('Call cancelled.')}<Hangup/>`))
         await db.from('communications').update({ delivery_status: 'dialling' }).eq('id', call.id)

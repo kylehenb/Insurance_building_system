@@ -17,6 +17,8 @@ export const MOBILE_BASE_CSS = `
   .mp-tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: flex; background: var(--paper); border-top: 0.5px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
   .mp-tabs a { flex: 1; height: ${TAB_BAR_HEIGHT}px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10.5px; font-weight: 600; color: var(--subtle); text-decoration: none; }
   .mp-tabs a.on { color: var(--ink); }
+  .mp-tab-icon { position: relative; display: inline-flex; }
+  .mp-tab-badge { position: absolute; top: -4px; right: -10px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #d93025; color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px var(--paper); }
   .mp-tabs svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
   /* Building blocks the pages share */

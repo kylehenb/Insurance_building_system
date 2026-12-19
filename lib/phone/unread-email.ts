@@ -34,7 +34,7 @@ export async function emailUnreadTexts(db: Db, now = new Date()): Promise<{ emai
     const lines_ = texts.map(t => {
       const who = t.contact_name ? `${t.contact_name} (${displayPhone(t.contact_detail)})` : displayPhone(t.contact_detail)
       const at = new Date(t.created_at ?? now).toLocaleTimeString('en-AU', { timeZone: 'Australia/Perth', hour: 'numeric', minute: '2-digit' })
-      return `${at} — ${who}:\n${t.content ?? ''}\n${appBaseUrl()}/phone?c=${encodeURIComponent(t.contact_detail ?? '')}\n`
+      return `${at} — ${who}:\n${t.content ?? ''}\n${appBaseUrl()}/m/phone?c=${encodeURIComponent(t.contact_detail ?? '')}\n`
     })
     const subject = texts.length === 1 ? `Unread text from ${texts[0].contact_name || displayPhone(texts[0].contact_detail)}` : `${texts.length} unread texts`
     try {

@@ -11,12 +11,16 @@ import { PhoneError } from '@/lib/phone/texts'
 // to people's own mobiles (users.phone), so they ring like any call, locked
 // or not, in the car too.
 //
-//  Incoming: the number's people's phones ring together. With "press 1 to
-//  answer" (screen_calls) a phone's own voicemail can't take the call — only
-//  a person pressing 1 connects it. No answer → IRC's voicemail, transcribed.
+//  Incoming: the number's people's phones ring together, showing who's
+//  calling; just pick up. After ring_seconds (set shorter than your phone's
+//  own voicemail) nobody answering → IRC's voicemail, transcribed. Optional
+//  "press 1 to answer" (screen_calls, off by default) also stops a phone's
+//  own voicemail taking the call when it's declined, off or out of range.
 //
-//  Outgoing (startCall): IRC rings your phone; you answer (and press 1), then
-//  it dials them from the business number, so they never see your own.
+//  Outgoing (startCall): IRC rings your phone; you answer, then it dials
+//  them from the business number, so they never see your own. Your own
+//  voicemail answering is caught (Twilio's machine detection, or press 1
+//  with screen_calls) so it never calls them.
 //
 // Each call is a communications row (type 'phone', source 'phone') whose
 // delivery_status follows it: ringing → answered | missed | voicemail, and
@@ -52,7 +56,8 @@ export async function startCall(db: Db, p: { tenantId: string; userId: string; t
   if (error) throw error
   try {
     const call = await createCall({
-      from: line.number, to: mine, timeout: 25,
+      from: line.number, to: mine, timeout: Math.max(10, line.ring_seconds),
+      machineDetection: !line.screen_calls,
       url: webhookUrl('voice/bridge', { c: row.id }),
       statusCallback: webhookUrl('voice/status', { c: row.id }),
     })
@@ -76,8 +81,12 @@ export async function callRow(db: Db, id: string | null): Promise<CallRow | null
 
 const whoSays = (c: CallRow) => c.contact_name || (c.contact_detail ? displayPhone(c.contact_detail).split('').join(' ') : 'an unknown number')
 
-/** Outgoing, your phone answered: press 1 (so your voicemail can't start the call), then dial them */
-export function bridgeTwiml(call: CallRow, line: PhoneLine): string {
+/**
+ * Outgoing, your phone answered: dial them. If your own voicemail answered
+ * (answeredBy from machine detection) hang up; with screen_calls, press 1.
+ */
+export function bridgeTwiml(call: CallRow, line: PhoneLine, answeredBy?: string | null): string {
+  if (answeredBy && /^(machine|fax)/.test(answeredBy)) return twiml('<Hangup/>')
   if (!line.screen_calls) return dialOutTwiml(call, line)
   return twiml(
     `<Gather numDigits="1" timeout="8" action="${xmlEscape(webhookUrl('voice/bridge-go', { c: call.id }))}">${say(`Press 1 to call ${whoSays(call)}.`)}</Gather>` +
@@ -114,7 +123,7 @@ export async function incomingCall(db: Db, line: PhoneLine, p: { from: string; s
   // Who's calling, on the lock screen as the phone rings
   await notifyPhoneUsers(db, line.tenant_id, 'phone.calls', {
     title: `Call: ${who}`, body: match.jobNumber ? `${match.jobNumber} — answer on your phone` : 'Answer on your phone',
-    url: `/phone?c=${encodeURIComponent(from)}`, tag: `c${from}`, urgent: true,
+    url: `/m/phone?c=${encodeURIComponent(from)}`, tag: `c${from}`, urgent: true,
   })
 
   const phones = await ringNumbers(db, line)
@@ -184,7 +193,7 @@ async function notifyMissed(db: Db, call: CallRow, body: string | null): Promise
   await notifyPhoneUsers(db, call.tenant_id, 'phone.calls', {
     title: body ? `Voicemail: ${who}` : `Missed call: ${who}`,
     body: body ?? 'No message left',
-    url: `/phone?c=${encodeURIComponent(call.contact_detail ?? '')}`,
+    url: `/m/phone?c=${encodeURIComponent(call.contact_detail ?? '')}`,
     tag: `c${call.contact_detail}`,
   })
 }

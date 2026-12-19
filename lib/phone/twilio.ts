@@ -67,6 +67,42 @@ async function post<T>(path: string, form: Record<string, string | undefined>): 
   return json as T
 }
 
+async function get<T>(path: string): Promise<T> {
+  const { sid, token } = credentials()
+  const res = await fetch(`${API}/Accounts/${sid}${path}`, { headers: { Authorization: authHeader(sid, token) } })
+  const json = await res.json().catch(() => ({})) as Record<string, unknown>
+  if (!res.ok) {
+    const code = typeof json.code === 'number' ? json.code : null
+    throw new TwilioError((code && KNOWN[code]) || (typeof json.message === 'string' ? json.message : `Twilio answered ${res.status}`), code, res.status)
+  }
+  return json as T
+}
+
+export interface NumberHookup {
+  /** The number is on the Twilio account */
+  found: boolean
+  /** Its texts and calls now come to IRC */
+  connected: boolean
+  canText: boolean
+  canCall: boolean
+}
+
+/**
+ * Points the number's incoming texts and calls at IRC (its SmsUrl and
+ * VoiceUrl on the Twilio account), so nothing needs setting in Twilio's
+ * console. Safe to run again: it only writes when something differs.
+ */
+export async function connectNumber(number: string, urls: { sms: string; voice: string }): Promise<NumberHookup> {
+  type Num = { sid: string; sms_url: string | null; voice_url: string | null; capabilities?: { sms?: boolean; voice?: boolean } }
+  const list = await get<{ incoming_phone_numbers?: Num[] }>(`/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(number)}`)
+  const n = list.incoming_phone_numbers?.[0]
+  if (!n) return { found: false, connected: false, canText: false, canCall: false }
+  if (n.sms_url !== urls.sms || n.voice_url !== urls.voice) {
+    await post(`/IncomingPhoneNumbers/${n.sid}.json`, { SmsUrl: urls.sms, SmsMethod: 'POST', VoiceUrl: urls.voice, VoiceMethod: 'POST' })
+  }
+  return { found: true, connected: true, canText: n.capabilities?.sms !== false, canCall: n.capabilities?.voice !== false }
+}
+
 export interface SentMessage { sid: string; status: string }
 
 /** Sends a text from the business number */
@@ -78,11 +114,13 @@ export async function sendSms(p: { from: string; to: string; body: string; statu
 }
 
 /** Starts a call to `to`; when it's answered Twilio fetches `url` for what to do */
-export async function createCall(p: { from: string; to: string; url: string; statusCallback?: string; timeout?: number }): Promise<{ sid: string; status: string }> {
+export async function createCall(p: { from: string; to: string; url: string; statusCallback?: string; timeout?: number; machineDetection?: boolean }): Promise<{ sid: string; status: string }> {
   const out = await post<{ sid: string; status: string }>('/Calls.json', {
     From: p.from, To: p.to, Url: p.url, Method: 'POST',
     StatusCallback: p.statusCallback, StatusCallbackMethod: p.statusCallback ? 'POST' : undefined,
     Timeout: p.timeout ? String(p.timeout) : undefined,
+    // Tells a person from a voicemail greeting before the call's url runs (AnsweredBy)
+    MachineDetection: p.machineDetection ? 'Enable' : undefined,
   })
   return { sid: out.sid, status: out.status }
 }

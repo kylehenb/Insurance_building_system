@@ -14,9 +14,9 @@ CREATE TABLE IF NOT EXISTS public.phone_lines (
   -- Whose phones ring for an incoming call (users.phone): all at once, first to answer gets it
   ring_user_ids UUID[] NOT NULL DEFAULT '{}',
   -- Seconds to ring before voicemail — keep it shorter than the phones' own voicemail
-  ring_seconds INT NOT NULL DEFAULT 20 CHECK (ring_seconds BETWEEN 5 AND 60),
+  ring_seconds INT NOT NULL DEFAULT 15 CHECK (ring_seconds BETWEEN 5 AND 60),
   -- "Press 1 to answer": a call your own voicemail picks up is never connected
-  screen_calls BOOLEAN NOT NULL DEFAULT true,
+  screen_calls BOOLEAN NOT NULL DEFAULT false,
   -- What your phone shows for an incoming call: the caller's number, or the business number
   show_caller TEXT NOT NULL DEFAULT 'caller' CHECK (show_caller IN ('caller', 'business')),
   voicemail_greeting TEXT,

@@ -130,7 +130,7 @@ export const callPhoneTool: McpTool = {
   name: 'call_phone',
   title: 'Call from the business number',
   description: [
-    'Starts a phone call from the business number: IRC rings the user\'s own mobile; when they answer (and press 1) it dials the other person, who sees the business number.',
+    'Starts a phone call from the business number: IRC rings the user\'s own mobile; when they answer it dials the other person, who sees the business number.',
     'Give `to` (find_contact looks numbers up) and/or `job_number` (its site contact, else the insured). Say who you\'re calling and the number, and wait for a yes.',
     'Tell the user their phone is about to ring.',
   ].join(' '),
@@ -152,7 +152,7 @@ export const callPhoneTool: McpTool = {
       const call = await startCall(ctx.supabase, { tenantId: ctx.tenantId, userId: ctx.userId, to: r.to, jobId: r.jobId })
       const who = call.name || r.name || displayPhone(call.to)
       return {
-        text: `Ringing your phone (${displayPhone(call.yourPhone)}) now — answer and press 1 to be put through to ${who}.`,
+        text: `Ringing your phone (${displayPhone(call.yourPhone)}) now — answer it to be put through to ${who}.`,
         data: { to: call.to, name: who, job_number: call.jobNumber, communication_id: call.id },
       }
     } catch (err) {

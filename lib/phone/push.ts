@@ -6,7 +6,7 @@ import type { PermissionKey } from '@/lib/permissions/catalogue'
 import { logError } from '@/lib/health/errors'
 
 // Notifications on people's phones (Web Push): an incoming text, a call,
-// a voicemail. The phone web app (/phone, public/phone-sw.js) asks for them
+// a voicemail. The Phone tab (/m/phone, public/phone-sw.js) asks for them
 // and shows them; this sends them to every device of everyone who may use
 // the phone. A device that's gone (410/404) is forgotten.
 //
@@ -61,9 +61,11 @@ export async function removeSubscription(db: Db, tenantId: string, userId: strin
  * "not allowed"), on every device they turned notifications on for. Never
  * throws: a notification that can't go is logged, not a failed text.
  */
-export async function notifyPhoneUsers(db: Db, tenantId: string, action: PermissionKey, msg: PushMessage): Promise<number> {
+export async function notifyPhoneUsers(db: Db, tenantId: string, action: PermissionKey, msg: PushMessage, onlyUserId?: string): Promise<number> {
   if (!setup()) return 0
-  const { data: subs } = await db.from('push_subscriptions').select('id, user_id, endpoint, p256dh, auth').eq('tenant_id', tenantId)
+  let q = db.from('push_subscriptions').select('id, user_id, endpoint, p256dh, auth').eq('tenant_id', tenantId)
+  if (onlyUserId) q = q.eq('user_id', onlyUserId)
+  const { data: subs } = await q
   if (!subs?.length) return 0
   const allowed = new Map<string, boolean>()
   for (const uid of new Set(subs.map(s => s.user_id))) {
@@ -90,4 +92,10 @@ export async function notifyPhoneUsers(db: Db, tenantId: string, action: Permiss
     }
   }))
   return sent
+}
+
+/** How many devices a person has notifications on for (none if the table isn't there yet) */
+export async function deviceCount(db: Db, tenantId: string, userId: string): Promise<number> {
+  const { count } = await db.from('push_subscriptions').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId).eq('user_id', userId)
+  return count ?? 0
 }

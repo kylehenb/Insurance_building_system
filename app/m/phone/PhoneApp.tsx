@@ -1,8 +1,10 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { MobileTabBar } from '@/components/mobile/MobileTabBar'
+import { MOBILE_BASE_CSS, TAB_BAR_HEIGHT } from '@/components/mobile/styles'
 
-// IRC Phone (app/phone): the business number's texts and calls, laid out
+// The Phone tab (app/m/phone, tech spec §30): the business number's texts and calls, laid out
 // for one hand on an iPhone. Views: the list (Messages / Calls), one
 // conversation, a new text or call, and settings. Everything goes through
 // /api/phone/* (permissions, the activity log and the job feed are there).
@@ -78,7 +80,7 @@ function urlB64ToUint8Array(b64: string): Uint8Array<ArrayBuffer> {
 
 type NotifyState = 'unsupported' | 'install' | 'ask' | 'on' | 'denied' | 'off-server'
 
-export default function PhoneApp({ vapidKey, initialNumber }: { vapidKey: string; initialNumber: string | null }) {
+export default function PhoneApp({ vapidKey, initialNumber, initialJob }: { vapidKey: string; initialNumber: string | null; initialJob: string | null }) {
   const [view, setView] = useState<View>(initialNumber ? { kind: 'conv', number: initialNumber } : { kind: 'list', tab: 'messages' })
   const [list, setList] = useState<ListData | null>(null)
   const [listError, setListError] = useState<string | null>(null)
@@ -107,11 +109,11 @@ export default function PhoneApp({ vapidKey, initialNumber }: { vapidKey: string
   // Open from a notification or a link: /phone?c=+614…
   const open = useCallback((number: string, push = true) => {
     setView({ kind: 'conv', number })
-    if (push) history.pushState({ c: number }, '', `/phone?c=${encodeURIComponent(number)}`)
+    if (push) history.pushState({ c: number }, '', `/m/phone?c=${encodeURIComponent(number)}`)
   }, [])
   const back = useCallback(() => {
     setView({ kind: 'list', tab: 'messages' })
-    history.pushState({}, '', '/phone')
+    history.pushState({}, '', '/m/phone')
     loadList()
   }, [loadList])
 
@@ -141,7 +143,7 @@ export default function PhoneApp({ vapidKey, initialNumber }: { vapidKey: string
       return ios && !standalone ? 'install' : 'unsupported'
     }
     if (!vapidKey) return 'off-server'
-    const reg = await navigator.serviceWorker.register('/phone-sw.js', { scope: '/phone' })
+    const reg = await navigator.serviceWorker.register('/phone-sw.js', { scope: '/m/' })
     let perm = Notification.permission
     if (perm === 'default' && ask) perm = await Notification.requestPermission()
     if (perm === 'denied') return 'denied'
@@ -174,7 +176,7 @@ export default function PhoneApp({ vapidKey, initialNumber }: { vapidKey: string
   const startCall = useCallback(async (to: string, jobId?: string | null) => {
     try {
       const r = await api<{ name: string | null; yourPhone: string }>('/api/phone/calls', { method: 'POST', body: JSON.stringify({ to, job_id: jobId ?? undefined }) })
-      say(`Ringing your phone now — answer and press 1 to be put through to ${r.name || 'them'}.`)
+      say(`Ringing your phone now — answer it to be put through to ${r.name || 'them'}.`)
     } catch (err) {
       say((err as Error).message, true)
     }
@@ -194,7 +196,7 @@ export default function PhoneApp({ vapidKey, initialNumber }: { vapidKey: string
         />
       )}
       {view.kind === 'conv' && (
-        <ConvView number={view.number} list={list} onBack={back} onCall={startCall} say={say} onChanged={loadList} />
+        <ConvView number={view.number} jobId={view.number === initialNumber ? initialJob : null} list={list} onBack={back} onCall={startCall} say={say} onChanged={loadList} />
       )}
       {view.kind === 'new' && (
         <NewView canCall={!!list?.canCall} onBack={() => setView({ kind: 'list', tab: 'messages' })} onText={n => open(n)} onCall={startCall} />
@@ -204,6 +206,7 @@ export default function PhoneApp({ vapidKey, initialNumber }: { vapidKey: string
           onEnableNotify={turnOnNotify} />
       )}
       {toast && <div className={`ph-toast${toast.error ? ' err' : ''}`} role="status" onClick={() => setToast(null)}>{toast.message}</div>}
+      <style>{MOBILE_BASE_CSS}</style>
       <style>{CSS}</style>
     </div>
   )
@@ -226,12 +229,18 @@ function ListView(p: {
     <>
       <header className="ph-head">
         <button className="ph-icon" onClick={p.onSettings} aria-label="Settings">⚙︎</button>
-        <h1>{p.tab === 'messages' ? 'Messages' : 'Calls'}{p.unread > 0 && <span className="ph-n">{p.unread}</span>}</h1>
+        <h1>Phone{p.unread > 0 && <span className="ph-n">{p.unread}</span>}</h1>
         <button className="ph-icon" onClick={p.onNew} aria-label="New text or call">✎</button>
       </header>
-      {p.data?.line && <div className="ph-line">Business number {p.data.line.display}</div>}
+      <div className="ph-segwrap">
+        <div className="mp-seg">
+          <button className={p.tab === 'messages' ? 'on' : ''} onClick={() => p.onTab('messages')}>Messages</button>
+          <button className={p.tab === 'calls' ? 'on' : ''} onClick={() => p.onTab('calls')}>Calls</button>
+        </div>
+        {p.data?.line && <div className="ph-line">Business number {p.data.line.display}</div>}
+      </div>
       <Banners data={p.data} notify={p.notify} onEnableNotify={p.onEnableNotify} onSettings={p.onSettings} />
-      <div className="ph-scroll">
+      <div className="ph-scroll tabbed">
         {p.error && <div className="ph-empty err">{p.error}</div>}
         {!p.data && !p.error && <div className="ph-empty">Loading…</div>}
         {p.data && !convs.length && <div className="ph-empty">{p.tab === 'messages' ? 'No texts or calls yet.' : 'No calls yet.'}</div>}
@@ -256,10 +265,7 @@ function ListView(p: {
           )
         })}
       </div>
-      <nav className="ph-tabs">
-        <button className={p.tab === 'messages' ? 'on' : ''} onClick={() => p.onTab('messages')}>💬<span>Messages</span></button>
-        <button className={p.tab === 'calls' ? 'on' : ''} onClick={() => p.onTab('calls')}>📞<span>Calls</span></button>
-      </nav>
+      <MobileTabBar />
     </>
   )
 }
@@ -269,15 +275,15 @@ function Banners({ data, notify, onEnableNotify, onSettings }: { data: ListData 
   if (!data.line) return <div className="ph-banner">The business number isn’t set up yet. <button onClick={onSettings}>Settings</button></div>
   if (notify === 'install') return <div className="ph-banner">For notifications, add this to your Home Screen: tap <b>Share</b> <span aria-hidden>⬆︎</span>, then <b>Add to Home Screen</b>, and open it from there.</div>
   if (notify === 'ask') return <div className="ph-banner">Get an alert when a text or call comes in. <button onClick={onEnableNotify}>Turn on notifications</button></div>
-  if (notify === 'denied') return <div className="ph-banner">Notifications are off for IRC Phone. Turn them on in the iPhone’s Settings → Notifications → IRC Phone.</div>
+  if (notify === 'denied') return <div className="ph-banner">Notifications are off for IRC. Turn them on in the iPhone’s Settings → Notifications → IRC.</div>
   if (data.canCall && !data.hasOwnPhone) return <div className="ph-banner">Add your own mobile so calls can ring you. <button onClick={onSettings}>Add it</button></div>
   return null
 }
 
 // ── One conversation ─────────────────────────────────────────────────────
 
-function ConvView({ number, list, onBack, onCall, say, onChanged }: {
-  number: string; list: ListData | null; onBack: () => void; onCall: (to: string, jobId?: string | null) => void
+function ConvView({ number, jobId, list, onBack, onCall, say, onChanged }: {
+  number: string; jobId: string | null; list: ListData | null; onBack: () => void; onCall: (to: string, jobId?: string | null) => void
   say: (m: string, e?: boolean) => void; onChanged: () => void
 }) {
   const [data, setData] = useState<ConvData | null>(null)
@@ -290,6 +296,7 @@ function ConvView({ number, list, onBack, onCall, say, onChanged }: {
   const load = useCallback(async () => {
     try {
       setData(await api<ConvData>(`/api/phone/conversations/${encodeURIComponent(number)}`))
+      window.dispatchEvent(new Event('phone-read'))
       setError(null)
     } catch (err) {
       setError((err as Error).message)
@@ -320,7 +327,7 @@ function ConvView({ number, list, onBack, onCall, say, onChanged }: {
     if (!body || sending || !data) return
     setSending(true)
     try {
-      await api('/api/phone/texts', { method: 'POST', body: JSON.stringify({ to: data.number, body, job_id: data.match.jobId ?? undefined, name: data.match.name ?? undefined }) })
+      await api('/api/phone/texts', { method: 'POST', body: JSON.stringify({ to: data.number, body, job_id: jobId ?? data.match.jobId ?? undefined, name: data.match.name ?? undefined }) })
       setDraft('')
       await load()
       onChanged()
@@ -349,7 +356,7 @@ function ConvView({ number, list, onBack, onCall, say, onChanged }: {
             {data?.match.jobNumber && data.match.jobId && <a href={`/dashboard/jobs/${data.match.jobId}?desktop=1`}>{data.match.jobNumber}</a>}
           </div>
         </div>
-        {list?.canCall && data && <button className="ph-callbtn" onClick={() => onCall(data.number, data.match.jobId)} aria-label="Call">📞</button>}
+        {list?.canCall && data && <button className="ph-callbtn" onClick={() => onCall(data.number, jobId ?? data.match.jobId)} aria-label="Call">📞</button>}
       </header>
       <div className="ph-scroll thread">
         {error && <div className="ph-empty err">{error}</div>}
@@ -448,7 +455,8 @@ function NewView({ canCall, onBack, onText, onCall }: { canCall: boolean; onBack
 // ── Settings ─────────────────────────────────────────────────────────────
 
 type Line = { number: string; label: string | null; ring_user_ids: string[]; ring_seconds: number; screen_calls: boolean; show_caller: string; voicemail_greeting: string | null; unread_email_minutes: number; unread_email_to: string | null }
-type SettingsData = { line: Line | null; canEdit: boolean; twilioReady: boolean; pushReady: boolean; users: { id: string; name: string; phone: string | null; me: boolean }[] }
+type SetupStep = { key: string; label: string; done: boolean; hint: string }
+type SettingsData = { line: Line | null; setup: SetupStep[]; connect: { ok: boolean; message: string } | null; canEdit: boolean; twilioReady: boolean; pushReady: boolean; users: { id: string; name: string; phone: string | null; me: boolean }[] }
 
 function SettingsView({ onBack, say, notify, onEnableNotify }: { onBack: () => void; say: (m: string, e?: boolean) => void; notify: NotifyState; onEnableNotify: () => void }) {
   const [data, setData] = useState<SettingsData | null>(null)
@@ -459,13 +467,27 @@ function SettingsView({ onBack, say, notify, onEnableNotify }: { onBack: () => v
   const take = useCallback((d: SettingsData) => {
     setData(d)
     setMine(d.users.find(u => u.me)?.phone ?? '')
-    setLine(d.line ? { ...d.line, number: d.line.number.replace(/^\+61(4\d{2})(\d{3})(\d{3})$/, '0$1 $2 $3') } : { number: '', label: null, ring_user_ids: d.users.filter(u => u.me).map(u => u.id), ring_seconds: 20, screen_calls: true, show_caller: 'caller', voicemail_greeting: null, unread_email_minutes: 20, unread_email_to: null })
+    setLine(d.line ? { ...d.line, number: d.line.number.replace(/^\+61(4\d{2})(\d{3})(\d{3})$/, '0$1 $2 $3') } : { number: '', label: null, ring_user_ids: d.users.filter(u => u.me).map(u => u.id), ring_seconds: 15, screen_calls: false, show_caller: 'caller', voicemail_greeting: null, unread_email_minutes: 20, unread_email_to: null })
   }, [])
   useEffect(() => { api<SettingsData>('/api/settings/phone').then(take).catch(err => say((err as Error).message, true)) }, [take, say])
 
   async function save(body: object, done: string) {
     setSaving(true)
-    try { take(await api<SettingsData>('/api/settings/phone', { method: 'PATCH', body: JSON.stringify(body) })); say(done) } catch (err) { say((err as Error).message, true) }
+    try {
+      const d = await api<SettingsData>('/api/settings/phone', { method: 'PATCH', body: JSON.stringify(body) })
+      take(d)
+      say(d.connect ? d.connect.message : done, d.connect ? !d.connect.ok : false)
+    } catch (err) { say((err as Error).message, true) }
+    setSaving(false)
+  }
+
+  async function run(url: string, ok: (r: { message?: string; sent?: number }) => string) {
+    setSaving(true)
+    try {
+      const r = await api<{ ok?: boolean; message?: string; sent?: number }>(url, { method: 'POST' })
+      say(ok(r), r.ok === false)
+      setData(await api<SettingsData>('/api/settings/phone'))
+    } catch (err) { say((err as Error).message, true) }
     setSaving(false)
   }
 
@@ -481,6 +503,19 @@ function SettingsView({ onBack, say, notify, onEnableNotify }: { onBack: () => v
         {!data && <div className="ph-empty">Loading…</div>}
         {data && (
           <>
+            {data.setup.some(s => !s.done) && (
+              <section>
+                <h2>Getting set up</h2>
+                <ul className="ph-steps">
+                  {data.setup.map(s => (
+                    <li key={s.key} className={s.done ? 'done' : ''}>
+                      <span aria-hidden>{s.done ? '✓' : '○'}</span>
+                      <span><b>{s.label}</b>{!s.done && <small>{s.hint}</small>}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             <section>
               <h2>Your mobile</h2>
               <p>Your own phone — where calls ring and where IRC rings you to start a call. Never shown to customers.</p>
@@ -489,10 +524,10 @@ function SettingsView({ onBack, say, notify, onEnableNotify }: { onBack: () => v
             </section>
             <section>
               <h2>Notifications</h2>
-              {notify === 'on' && <p>On for this phone.</p>}
+              {notify === 'on' && <p>On for this phone. <button className="ph-link" disabled={saving} onClick={() => run('/api/phone/push/test', () => 'Test sent — it should show on your phone now.')}>Send a test</button></p>}
               {notify === 'ask' && <button onClick={onEnableNotify}>Turn on notifications</button>}
-              {notify === 'install' && <p>Add IRC Phone to your Home Screen first (Share → Add to Home Screen), then open it from there.</p>}
-              {notify === 'denied' && <p>Turned off in the iPhone’s Settings → Notifications → IRC Phone.</p>}
+              {notify === 'install' && <p>Add IRC to your Home Screen first (Share → Add to Home Screen), then open it from there.</p>}
+              {notify === 'denied' && <p>Turned off in the iPhone’s Settings → Notifications → IRC.</p>}
               {(notify === 'unsupported' || notify === 'off-server') && <p>{notify === 'off-server' || !data.pushReady ? 'Notifications aren’t set up on the server yet.' : 'This browser can’t get notifications.'}</p>}
             </section>
             {data.canEdit && line && (
@@ -509,8 +544,10 @@ function SettingsView({ onBack, say, notify, onEnableNotify }: { onBack: () => v
                     </span>
                   ))}
                 </label>
-                <label>Ring for (seconds) — less than your phone’s own voicemail<input type="number" min={5} max={60} value={line.ring_seconds} onChange={e => set({ ring_seconds: Number(e.target.value) })} /></label>
-                <label className="ph-check"><input type="checkbox" checked={line.screen_calls} onChange={e => set({ screen_calls: e.target.checked })} />“Press 1 to answer” — so your own voicemail never takes a work call</label>
+                <label>Ring for (seconds), then IRC voicemail<input type="number" min={5} max={60} value={line.ring_seconds} onChange={e => set({ ring_seconds: Number(e.target.value) })} /></label>
+                <p className="ph-hint">Your phone shows who’s calling — just pick up. Set this a few seconds shorter than your phone rings before its own voicemail answers (time it: often about 20–25 seconds), so missed work calls go to IRC’s voicemail.</p>
+                <label className="ph-check"><input type="checkbox" checked={line.screen_calls} onChange={e => set({ screen_calls: e.target.checked })} />Ask me to press 1 to answer</label>
+                <p className="ph-hint">Only needed if work calls still reach your own voicemail — when you decline a call, your phone is off or out of signal, or you’re on another call. With it on, a call only connects after you press 1, so anything else goes to IRC’s voicemail.</p>
                 <label>Your phone shows
                   <select value={line.show_caller} onChange={e => set({ show_caller: e.target.value })}>
                     <option value="caller">The caller’s number</option>
@@ -521,6 +558,7 @@ function SettingsView({ onBack, say, notify, onEnableNotify }: { onBack: () => v
                 <label>Email unread texts after (minutes, 0 = never)<input type="number" min={0} value={line.unread_email_minutes} onChange={e => set({ unread_email_minutes: Number(e.target.value) })} /></label>
                 <label>…to<input value={line.unread_email_to ?? ''} onChange={e => set({ unread_email_to: e.target.value })} placeholder="The office email" inputMode="email" /></label>
                 <button disabled={saving} onClick={() => save({ line }, 'Phone settings saved.')}>Save</button>
+                {data.twilioReady && data.line && <button className="ph-secondary" disabled={saving} onClick={() => run('/api/settings/phone/connect', r => r.message ?? 'Checked.')}>Check connection</button>}
               </section>
             )}
           </>
@@ -566,10 +604,10 @@ const CSS = `
   .ph-call-mini { min-width: 52px; min-height: 52px; border: 0; background: none; font-size: 20px; }
   .ph-act { margin-right: 8px; min-height: 40px; padding: 8px 14px; border-radius: 20px; border: 0.5px solid var(--line-strong, #ccc); background: var(--paper); font-size: 15px; }
 
-  .ph-tabs { display: flex; border-top: 0.5px solid var(--line-faint); background: var(--paper); padding-bottom: env(safe-area-inset-bottom); }
-  .ph-tabs button { flex: 1; border: 0; background: none; padding: 8px 0 6px; font-size: 20px; display: flex; flex-direction: column; align-items: center; gap: 2px; opacity: .45; }
-  .ph-tabs button span { font-size: 11px; }
-  .ph-tabs button.on { opacity: 1; }
+  .ph-segwrap { padding: 10px 12px 0; background: var(--surface-3); }
+  .ph-segwrap .mp-seg { margin-bottom: 6px; }
+  .ph-segwrap .ph-line { background: none; padding: 0 0 6px; }
+  .ph-scroll.tabbed { padding-bottom: calc(env(safe-area-inset-bottom) + ${TAB_BAR_HEIGHT + 16}px); }
 
   .thread { padding: 10px 10px 16px; background: var(--paper); }
   .ph-time { text-align: center; font-size: 12px; color: var(--subtle); margin: 14px 0 6px; }
@@ -601,6 +639,16 @@ const CSS = `
   .ph-set input:not([type=checkbox]), .ph-set select, .ph-set textarea { font-size: 16px; padding: 10px 12px; border-radius: 10px; border: 0.5px solid var(--line-strong, #ccc); background: var(--surface-3); color: var(--ink); font-family: inherit; }
   .ph-set .ph-check { display: flex; flex-direction: row; align-items: center; gap: 10px; color: var(--ink); font-size: 15px; }
   .ph-set .ph-check input { width: 22px; height: 22px; flex-shrink: 0; }
+  .ph-set p.ph-hint { font-size: 13px; margin-top: -4px; }
+  .ph-set button.ph-secondary { background: none; color: var(--ink); border: 0.5px solid var(--line-strong, #ccc); }
+  .ph-set button.ph-link { background: none; border: 0; padding: 0; color: var(--ink); text-decoration: underline; font-size: 14px; }
+  .ph-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  .ph-steps li { display: flex; gap: 10px; font-size: 14px; }
+  .ph-steps li > span:first-child { width: 20px; flex-shrink: 0; text-align: center; color: var(--subtle); }
+  .ph-steps li.done > span:first-child { color: #2f6f46; font-weight: 700; }
+  .ph-steps li > span:last-child { display: flex; flex-direction: column; gap: 2px; }
+  .ph-steps li.done b { font-weight: 500; color: var(--subtle); }
+  .ph-steps small { font-size: 13px; color: #6b665e; line-height: 1.35; }
   .ph-set button { min-height: 44px; border: 0; border-radius: 22px; background: var(--ink); color: var(--cream); font-size: 15px; font-weight: 600; }
   .ph-set button:disabled { opacity: .5; }
 
