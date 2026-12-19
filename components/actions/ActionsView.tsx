@@ -1,10 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { CATEGORIES, type CardCategory, type CardView, type CardWithContext } from '@/lib/actions/cards'
+import type { CardView, CardWithContext } from '@/lib/actions/cards'
 import { ApprovalsPanel } from '@/components/approvals/approvals-panel'
 import { ActionCardView } from './ActionCardView'
-import { StarIcon } from './Star'
 import { FollowUps } from './FollowUps'
 import { NewTodo } from './NewTodo'
 import { AutoConfirmBanner } from '@/components/learning/AutoConfirm'
@@ -29,7 +28,6 @@ export function ActionsView({ onOpenConversation, onToast, onCount }: {
   onCount?(pending: number): void
 }) {
   const [view, setView] = useState<CardView>('pending')
-  const [category, setCategory] = useState<CardCategory | null>(null)
   const [cards, setCards] = useState<CardWithContext[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
@@ -40,7 +38,7 @@ export function ActionsView({ onOpenConversation, onToast, onCount }: {
   const load = useCallback(async () => {
     if (view === 'upcoming') return
     try {
-      const res = await fetch(`/api/actions?view=${view}${category ? `&category=${category}` : ''}`)
+      const res = await fetch(`/api/actions?view=${view}`)
       const body = await res.json()
       if (!res.ok) throw new Error(body.error ?? 'Could not load action cards')
       setCards(body.cards)
@@ -49,7 +47,7 @@ export function ActionsView({ onOpenConversation, onToast, onCount }: {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load action cards')
     }
-  }, [view, category, onCount])
+  }, [view, onCount])
 
   useEffect(() => {
     setCards(null)
@@ -64,7 +62,6 @@ export function ActionsView({ onOpenConversation, onToast, onCount }: {
       setCards(prev => {
         if (!prev) return prev
         const stillHere = (view === 'pending' ? ['queued', 'generating', 'pending', 'running', 'failed'].includes(card.status) : true)
-          && (!category || card.category === category)
         // A card not on the list yet (the job's next card, §26) goes in at the top, in view
         if (stillHere) {
           if (prev.some(c => c.id === card.id)) return prev.map(c => (c.id === card.id ? card : c))
@@ -104,14 +101,6 @@ export function ActionsView({ onOpenConversation, onToast, onCount }: {
             <button key={v.key} role="tab" aria-selected={view === v.key} className={view === v.key ? 'on' : ''} onClick={() => setView(v.key)}>{v.label}</button>
           ))}
         </div>
-        {view !== 'upcoming' && <div className="av-stars" role="group" aria-label="Filter by star">
-          <button className={!category ? 'on' : ''} onClick={() => setCategory(null)}>All</button>
-          {CATEGORIES.map(c => (
-            <button key={c.key} className={category === c.key ? 'on' : ''} onClick={() => setCategory(c.key)}>
-              <StarIcon category={c.key} size={14} /> {c.label}
-            </button>
-          ))}
-        </div>}
         {!adding && <button className="av-new" onClick={() => setAdding(true)} title="Add something to do — a call, an idea, a job to remember">+ To-do</button>}
       </div>
       <div className="av-list" ref={listRef}>
@@ -128,7 +117,7 @@ export function ActionsView({ onOpenConversation, onToast, onCount }: {
         {view !== 'upcoming' && cards === null && !error && <div className="mail-empty">Loading…</div>}
         {error && <div className="mail-empty is-error">{error}</div>}
         {view !== 'upcoming' && shown?.length === 0 && (
-          <div className="mail-empty">{view === 'pending' ? (category ? 'Nothing starred here.' : 'All caught up — nothing needs you right now.') : 'Nothing done yet.'}</div>
+          <div className="mail-empty">{view === 'pending' ? 'All caught up — nothing needs you right now.' : 'Nothing done yet.'}</div>
         )}
         {view !== 'upcoming' && shown?.map(card => (
           <ActionCardView key={card.id} card={card} onChanged={changed} onOpenConversation={onOpenConversation}
@@ -142,12 +131,8 @@ export function ActionsView({ onOpenConversation, onToast, onCount }: {
         .av-tabs button { font: inherit; font-size: 12px; color: var(--grey-600); background: var(--paper); border: none; border-right: 0.5px solid var(--line-faint); padding: 5px 14px; cursor: pointer; }
         .av-tabs button:last-child { border-right: none; }
         .av-tabs button.on { background: var(--ink); color: var(--cream); }
-        .av-stars { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; }
-        .av-stars button { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 12px; color: var(--grey-600); background: none; border: 0.5px solid transparent; border-radius: 14px; padding: 4px 10px; cursor: pointer; }
-        .av-stars button:hover { background: var(--surface-2); }
         .av-new { margin-left: auto; font: inherit; font-size: 12px; font-weight: 600; color: var(--ink); background: var(--paper); border: 0.5px solid var(--line-strong); border-radius: 14px; padding: 4px 12px; cursor: pointer; }
         .av-new:hover { background: var(--surface-2); }
-        .av-stars button.on { border-color: var(--line-strong); background: var(--surface-2); color: var(--ink); font-weight: 600; }
       `}</style>
     </div>
   )

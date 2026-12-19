@@ -54,14 +54,11 @@ const MOBILE_CSS = `
   .mac-n { font-size: 13px; font-weight: 700; background: var(--gold); color: var(--ink); border-radius: 12px; padding: 2px 9px; }
   .mac-full { margin-left: auto; font-size: 13px; color: var(--cream); opacity: .75; text-decoration: none; padding: 8px 0 8px 12px; }
 
-  /* Toolbar: tabs full width, stars scroll sideways, + To-do beside them */
+  /* Toolbar: tabs, + To-do beside them */
   .mac .av { flex: 1; min-height: 0; }
   .mac .mail-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; background: var(--paper); border-bottom: 0.5px solid var(--line-faint); }
-  .mac .av-tabs { display: flex; width: 100%; border-radius: 10px; }
-  .mac .av-tabs button { flex: 1; font-size: 14px; padding: 10px 6px; min-height: 40px; }
-  .mac .av-stars { flex: 1; min-width: 0; margin-left: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-  .mac .av-stars::-webkit-scrollbar { display: none; }
-  .mac .av-stars button { flex-shrink: 0; white-space: nowrap; font-size: 13px; padding: 8px 12px; min-height: 36px; border-color: var(--line-faint); }
+  .mac .av-tabs { display: flex; flex: 1; min-width: 0; border-radius: 10px; }
+  .mac .av-tabs button { flex: 1; font-size: 13px; padding: 10px 4px; min-height: 40px; }
   .mac .av-new { font-size: 14px; padding: 8px 14px; min-height: 36px; flex-shrink: 0; }
   .mac .av-list { padding: 12px 10px calc(env(safe-area-inset-bottom) + 72px); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
   .mac .mail-empty { padding: 56px 20px; text-align: center; font-size: 15px; color: var(--subtle); }
@@ -146,6 +143,5 @@ const MOBILE_CSS = `
   .mac-toast.err { background: var(--danger-dark); color: #fff; }
 
   @media (hover: none) {
-    .mac .av-stars button:hover, .mac .av-new:hover { background: inherit; }
-  }
+    }
 `

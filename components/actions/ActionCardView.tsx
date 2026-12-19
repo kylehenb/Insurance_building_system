@@ -2,9 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { cardThreadId, THEN_TOOL, type CardCategory, type CardWithContext } from '@/lib/actions/cards'
+import { cardThreadId, THEN_TOOL, type CardWithContext } from '@/lib/actions/cards'
 import { spokenDue } from '@/lib/actions/followups'
-import { StarButton } from './Star'
 import { EmailStep } from './EmailStep'
 import { OriginalEmail } from './OriginalEmail'
 import { StepPanel } from './StepPanel'
@@ -12,7 +11,7 @@ import { RemindMe } from './RemindMe'
 import { GotIt, TellIRC, teachCard, type Told } from './TeachIRC'
 import type { DebriefPoint } from '@/lib/learning/debrief'
 
-// One action card: its star (category — click to change), what the email
+// One action card: what the email
 // says (and the email itself, opened in place), the AI's suggested steps —
 // each can be unticked, opened to see exactly what it will do, and changed
 // right there (an email's text too; its composer for more) — and Do steps /
@@ -211,11 +210,6 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
     await post(`/api/actions/${t.id}/skip`)
     onChanged(null, `Done: ${t.title}`)
   })
-  const recategorise = (category: CardCategory | null) => run('star', async () => {
-    if (!category) return
-    await post(`/api/actions/${card.id}/category`, { category })
-    onChanged({ ...card, category }, 'Star changed.')
-  })
   const retry = () => run('retry', async () => {
     const which = card.source === 'email' ? { threadId: card.source_ref } : { cardId: card.id }
     const { card: updated } = await post('/api/actions/suggest', which)
@@ -255,7 +249,6 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
     <article id={`ac-${card.id}`} className={`ac${compact ? ' compact' : ''}${card.priority && card.priority >= 80 ? ' high' : ''} st-${card.status}`}>
       {isJobCard ? (
       <header className="ac-head">
-        {live && !compact && <StarButton category={card.category} cycleOff={false} disabled={!!busy} onCycle={recategorise} />}
         <div className="ac-titles">
           <div className="ac-place">
             {card.priority && card.priority >= 80 ? <span className="ac-urgent" title="Urgent">●</span> : null}
@@ -271,7 +264,6 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
       </header>
       ) : (
       <header className="ac-head">
-        {live && !compact && <StarButton category={card.category} cycleOff={false} disabled={!!busy} onCycle={recategorise} />}
         <div className="ac-titles">
           <div className="ac-title">
             {card.priority && card.priority >= 80 ? <span className="ac-urgent" title="Urgent">●</span> : null}
@@ -504,7 +496,6 @@ const CARD_CSS = `
   .ac.compact { padding: 12px; margin-bottom: 0; }
   .ac.st-done, .ac.st-skipped, .ac.st-no_action { opacity: .75; }
   .ac-head { display: flex; gap: 8px; align-items: flex-start; }
-  .ac-head > .star-btn { margin: -2px 0 0 -4px; }
   .ac-titles { min-width: 0; flex: 1; }
   .ac-title { font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.35; }
   .ac.compact .ac-title { font-size: 13px; }
