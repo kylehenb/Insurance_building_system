@@ -9,7 +9,7 @@ import {
 } from '@/lib/phone/calls'
 import { logError } from '@/lib/health/errors'
 
-// Twilio's webhooks for the business number (tech spec §29, lib/phone).
+// Twilio's webhooks for the business number (tech spec §30, lib/phone).
 // Public (proxy.ts lets /api/webhooks/ through): every request must carry
 // Twilio's signature over this exact URL, worked out on NEXT_PUBLIC_APP_URL.
 //

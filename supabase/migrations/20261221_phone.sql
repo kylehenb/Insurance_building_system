@@ -1,5 +1,5 @@
 -- The business phone: calls and texts on the office's mobile number, through
--- Twilio (tech spec §29, lib/phone). Texts and calls are communications
+-- Twilio (tech spec §30, lib/phone). Texts and calls are communications
 -- (type 'sms' / 'phone') so they sit on the job's Comms feed with everything
 -- else; these columns tie them to Twilio. The phone web app (/phone) sends
 -- notifications to the devices people turned them on for.

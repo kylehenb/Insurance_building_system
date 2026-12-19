@@ -7,7 +7,7 @@ import { jobPhoneContact } from '@/lib/phone/match'
 import { displayPhone, toE164 } from '@/lib/phone/numbers'
 import { PhoneNotConfiguredError, TwilioError } from '@/lib/phone/twilio'
 
-// The business phone by voice (tech spec §29): texting from the office's
+// The business phone by voice (tech spec §30): texting from the office's
 // mobile number, reading texts and calls, and starting a call (IRC rings the
 // user's own phone, then connects them). The same lib/phone functions as the
 // Phone app's buttons.

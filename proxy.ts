@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse, userAgent } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import type { Database } from "@/lib/supabase/database.types";
 import { CRON_ROUTES } from "@/lib/cron-routes";
+import { phonePage } from "@/lib/mobile/routes";
 
 export async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
@@ -78,37 +79,20 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(dashboardUrl);
   }
 
-  // Phones opening an order link (e.g. from a notification email) get the
-  // mobile review page. "?desktop=1" lets the user opt back into the full view.
-  const openOrderId = request.nextUrl.searchParams.get("open");
-  if (
-    user &&
-    pathname === "/dashboard/insurer-orders" &&
-    openOrderId &&
-    request.nextUrl.searchParams.get("desktop") !== "1" &&
-    userAgent(request).device.type === "mobile"
-  ) {
-    const mobileUrl = new URL(
-      `/m/insurer-orders/${encodeURIComponent(openOrderId)}`,
-      request.url
-    );
-    const redirectResponse = NextResponse.redirect(mobileUrl);
-    supabaseResponse.cookies.getAll().forEach((cookie) => {
-      redirectResponse.cookies.set(cookie);
-    });
-    return redirectResponse;
+  // Phones (tech spec §29). "?desktop=1" chooses the full site and
+  // "?mobile=1" the phone pages; the choice is kept in a cookie, so links
+  // inside the full site stay there until "Phone view" is chosen.
+  const params = request.nextUrl.searchParams;
+  const isPhone = userAgent(request).device.type === "mobile";
+  const choice = params.get("desktop") === "1" ? "desktop" : params.get("mobile") === "1" ? "mobile" : null;
+  const prefersDesktop = choice ? choice === "desktop" : request.cookies.get(VIEW_COOKIE)?.value === "desktop";
+  if (choice) {
+    supabaseResponse.cookies.set(VIEW_COOKIE, choice, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
   }
 
-  // Phones opening the dashboard home (the action cards) get the phone
-  // version of the cards. Any query string, "?desktop=1" included, keeps
-  // the full view (a conversation link, a folder).
-  if (
-    user &&
-    pathname === "/dashboard" &&
-    !request.nextUrl.search &&
-    userAgent(request).device.type === "mobile"
-  ) {
-    const redirectResponse = NextResponse.redirect(new URL("/m/actions", request.url));
+  const phoneUrl = user && isPhone && !prefersDesktop ? phonePage(pathname, params) : null;
+  if (phoneUrl) {
+    const redirectResponse = NextResponse.redirect(new URL(phoneUrl, request.url));
     supabaseResponse.cookies.getAll().forEach((cookie) => {
       redirectResponse.cookies.set(cookie);
     });
@@ -117,6 +101,8 @@ export async function proxy(request: NextRequest) {
 
   return supabaseResponse;
 }
+
+const VIEW_COOKIE = "irc_view";
 
 export const config = {
   matcher: [

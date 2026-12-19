@@ -129,6 +129,10 @@ describe('mcp route', () => {
       'list_health_suggestions',
       'decide_health_suggestion',
       'get_automation_board',
+      'list_bills',
+      'get_bill',
+      'decide_bill',
+      'get_job_costs',
     ])
 
     const note = await post(`Bearer ${SECRET}`, { jsonrpc: '2.0', method: 'notifications/initialized' })

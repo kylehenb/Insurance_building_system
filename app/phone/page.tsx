@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: 'IRC Phone', statusBarStyle: 'black-translucent' },
 }
 
-// The business phone on an iPhone (tech spec §29): texts and calls on the
+// The business phone on an iPhone (tech spec §30): texts and calls on the
 // office's number, every one on its job. Calls ring people's own phones;
 // this is where they text, start calls, see missed calls and voicemails,
 // and get notifications.

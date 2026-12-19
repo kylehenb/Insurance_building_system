@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { fakeSupabase, type Row } from './fake-supabase'
 
-// The business phone by voice (tech spec §29): send_text, list_texts and
+// The business phone by voice (tech spec §30): send_text, list_texts and
 // call_phone use the same lib/phone functions as the Phone app.
 
 const sendSms = vi.fn(async (_p: { from: string; to: string; body: string }) => ({ sid: 'SM1', status: 'queued' }))

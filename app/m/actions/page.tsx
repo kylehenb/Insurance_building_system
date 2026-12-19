@@ -14,7 +14,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: 'IRC — To do',
   // Added to the iPhone Home Screen it opens full screen, like an app
-  appleWebApp: { capable: true, title: 'IRC To do', statusBarStyle: 'black-translucent' },
+  appleWebApp: { capable: true, title: 'IRC', statusBarStyle: 'black-translucent' },
 }
 
 // Phone-optimised action cards — the same cards, steps and buttons as the

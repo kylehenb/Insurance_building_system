@@ -43,6 +43,7 @@ import { recordSentMessage } from '@/lib/communications/record-sent'
 import { insertLinkedCommunication, uploadAttachments, type StoredAttachment } from '@/lib/communications/inbound-email'
 import { getMailboxByEmail, mailDb, syncMailbox } from '@/lib/mail/sync'
 import { onMailArrivals } from '@/lib/actions/cards'
+import { intakeFromInboundEmail } from '@/lib/bills/intake'
 import { drainCardQueue } from '@/lib/actions/propose'
 
 export const maxDuration = 300
@@ -403,7 +404,9 @@ async function processWebhook(body: PubSubBody): Promise<void> {
         // re-enters the order pipeline. It inherits the thread's job, or is
         // matched on its own content (which then links the whole thread).
         if (await threadExists(rawDb, tenantId, msg.threadId)) {
-          await insertLinkedCommunication(rawDb, tenantId, communicationId, msg, storedAttachments)
+          const link = await insertLinkedCommunication(rawDb, tenantId, communicationId, msg, storedAttachments)
+          // A trade's invoice is often a reply on the work order email's thread
+          if (link) await intakeFromInboundEmail(rawDb, tenantId, communicationId, msg, storedAttachments, link.job_id)
           continue
         }
       }
@@ -470,7 +473,8 @@ async function processWebhook(body: PubSubBody): Promise<void> {
             // Matched an order rule but isn't a new order (a remittance advice,
             // a reply on an authorised job…): keep it on the comms log, linked
             // to its job, rather than dropping it.
-            await insertLinkedCommunication(rawDb, tenantId, communicationId, msg, storedAttachments)
+            const link = await insertLinkedCommunication(rawDb, tenantId, communicationId, msg, storedAttachments)
+            if (link) await intakeFromInboundEmail(rawDb, tenantId, communicationId, msg, storedAttachments, link.job_id)
           }
         } catch (err) {
           console.error(`[email-inbound] order pipeline error for ${msgId}:`, err)
@@ -495,7 +499,9 @@ async function processWebhook(body: PubSubBody): Promise<void> {
           }
         }
       } else {
-        await insertLinkedCommunication(rawDb, tenantId, communicationId, msg, storedAttachments)
+        const link = await insertLinkedCommunication(rawDb, tenantId, communicationId, msg, storedAttachments)
+        // Trade and supplier invoices become bills to pay (lib/bills, tech spec §28)
+        if (link) await intakeFromInboundEmail(rawDb, tenantId, communicationId, msg, storedAttachments, link.job_id)
       }
     } catch (err) {
       console.error(`[email-inbound] error processing message ${msgId}:`, err)

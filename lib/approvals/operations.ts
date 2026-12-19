@@ -30,6 +30,10 @@ import { updateFieldJobDetails } from '@/lib/jobs/field-job-details'
 import { describeJobEdit, saveJobEdit, type JobEdit } from '@/lib/jobs/details'
 import { CLOSED_LABELS, type ClosedReason } from '@/lib/jobs/phase'
 import { decideSuggestion, type Decision } from '@/lib/health/suggestions'
+import { approveBill, declineBill, editBill, holdBill, reopenBill, setBillMatch } from '@/lib/bills/decide'
+import { approveBankChange, enterBankDetails, rejectBankChange } from '@/lib/bills/bank-changes'
+import type { OverAllocationReason } from '@/lib/bills/types'
+import type { SupabaseClient as AnyClient } from '@supabase/supabase-js'
 import { sendText } from '@/lib/phone/texts'
 import { displayPhone, toE164 } from '@/lib/phone/numbers'
 
@@ -433,6 +437,75 @@ async function voiceDetail(tool: string, args: Record<string, unknown>, ctx: Ope
   return { text: shown || 'no details', jobId: null }
 }
 
+// Trade and supplier invoices (lib/bills). Admin-only by default, so these
+// are logged rather than queued; run() is the same shared function as the
+// Bills to pay screen's button.
+type BillDecision =
+  | { billId: string; decision: 'approve'; overAllocationReason?: OverAllocationReason | null; note?: string | null; acknowledged?: string[] }
+  | { billId: string; decision: 'decline'; reason: string; note?: string | null }
+  | { billId: string; decision: 'edit'; edit: Record<string, unknown> }
+  | { billId: string; decision: 'match'; jobId: string | null; workOrderId: string | null; tradeId?: string | null }
+  | { billId: string; decision: 'hold'; onHold: boolean; note?: string | null }
+  | { billId: string; decision: 'reopen' }
+
+const BILL_VERBS: Record<BillDecision['decision'], string> = { approve: 'Approve', decline: 'Decline', edit: 'Correct', match: 'Match', hold: 'Hold', reopen: 'Reopen' }
+
+const billDecide: Operation<BillDecision> = {
+  async describe(p, ctx) {
+    const db = ctx.service as unknown as AnyClient
+    const { data: bill } = await db.from('bills').select('job_id, trade_id, supplier_name, invoice_number, amount_inc_gst, kind').eq('tenant_id', ctx.tenantId).eq('id', p.billId).maybeSingle()
+    const { data: trade } = bill?.trade_id ? await db.from('trades').select('business_name').eq('tenant_id', ctx.tenantId).eq('id', bill.trade_id).maybeSingle() : { data: null }
+    const who = (trade?.business_name as string | undefined) ?? (bill?.supplier_name as string | undefined) ?? 'a trade'
+    const amount = bill?.amount_inc_gst != null ? ` ($${Number(bill.amount_inc_gst).toLocaleString('en-AU', { minimumFractionDigits: 2 })})` : ''
+    const verb = p.decision === 'hold' ? (p.onHold ? 'Put on hold' : 'Take off hold') : BILL_VERBS[p.decision]
+    const jobId = p.decision === 'match' ? p.jobId : (bill?.job_id as string | null) ?? null
+    const extra = p.decision === 'decline' ? ` — ${p.reason}` : p.decision === 'approve' && p.overAllocationReason ? ` over its allocation (${p.overAllocationReason.replace('_', ' ')})` : ''
+    return { summary: `${verb} ${who}'s ${bill?.kind === 'deposit' ? 'deposit ' : ''}invoice ${bill?.invoice_number ?? ''}${amount} on ${await jobNumber(ctx, jobId)}${extra}`.replace(/\s+/g, ' '), jobId }
+  },
+  async run(p, ctx) {
+    const db = ctx.service as unknown as AnyClient
+    const base = { tenantId: ctx.tenantId, userId: ctx.requesterId ?? '', billId: p.billId }
+    if (p.decision === 'approve') await approveBill(db, { ...base, overAllocationReason: p.overAllocationReason, note: p.note, acknowledged: p.acknowledged })
+    else if (p.decision === 'decline') await declineBill(db, { ...base, reason: p.reason, note: p.note })
+    else if (p.decision === 'edit') await editBill(db, { ...base, edit: p.edit })
+    else if (p.decision === 'match') await setBillMatch(db, { ...base, jobId: p.jobId, workOrderId: p.workOrderId, tradeId: p.tradeId })
+    else if (p.decision === 'hold') await holdBill(db, { ...base, onHold: p.onHold, note: p.note })
+    else await reopenBill(db, base)
+    return 'Done.'
+  },
+}
+
+type BankDecision =
+  | { decision: 'approve'; changeId: string; confirmedWith?: string | null; note?: string | null }
+  | { decision: 'reject'; changeId: string; note?: string | null }
+  | { decision: 'enter'; tradeId: string; bsb: string; accountNumber: string; accountName?: string | null; confirmedWith?: string | null }
+
+const bankDecide: Operation<BankDecision> = {
+  async describe(p, ctx) {
+    const db = ctx.service as unknown as AnyClient
+    let tradeId: string | null = p.decision === 'enter' ? p.tradeId : null
+    let isChange = false
+    if (p.decision !== 'enter') {
+      const { data } = await db.from('trade_bank_changes').select('trade_id, old_account_number').eq('tenant_id', ctx.tenantId).eq('id', p.changeId).maybeSingle()
+      tradeId = (data?.trade_id as string | undefined) ?? null
+      isChange = !!data?.old_account_number
+    }
+    const { data: trade } = tradeId ? await db.from('trades').select('business_name').eq('tenant_id', ctx.tenantId).eq('id', tradeId).maybeSingle() : { data: null }
+    const who = (trade?.business_name as string | undefined) ?? 'a trade'
+    const what = p.decision === 'enter' ? `Enter bank details for ${who}` : `${p.decision === 'approve' ? 'Approve' : 'Reject'} ${isChange ? 'changed' : 'new'} bank details for ${who}`
+    const confirmed = p.decision !== 'reject' && p.confirmedWith ? ` (confirmed by phone with ${clip(p.confirmedWith, 60)})` : ''
+    return { summary: `${what}${confirmed}`, jobId: null }
+  },
+  async run(p, ctx) {
+    const db = ctx.service as unknown as AnyClient
+    const userId = ctx.requesterId ?? ''
+    if (p.decision === 'approve') await approveBankChange(db, { tenantId: ctx.tenantId, userId, changeId: p.changeId, confirmedWith: p.confirmedWith, note: p.note })
+    else if (p.decision === 'reject') await rejectBankChange(db, { tenantId: ctx.tenantId, userId, changeId: p.changeId, note: p.note })
+    else await enterBankDetails(db, { tenantId: ctx.tenantId, userId, tradeId: p.tradeId, bsb: p.bsb, accountNumber: p.accountNumber, accountName: p.accountName, confirmedWith: p.confirmedWith })
+    return 'Done.'
+  },
+}
+
 export const OPERATIONS = {
   'work_order.send': workOrderSend,
   'documents.send': documentsSend,
@@ -455,6 +528,8 @@ export const OPERATIONS = {
   'auto_confirm.set': autoConfirmSet,
   'job_plans.set': jobPlansSet,
   'health.suggestion': healthSuggestion,
+  'bill.decide': billDecide,
+  'bank.decide': bankDecide,
   'voice.tool': voiceTool,
 } satisfies Record<string, Operation<never>>
 
@@ -488,4 +563,6 @@ export const OPERATION_ACTIONS: Record<Exclude<OperationKey, 'voice.tool'>, Perm
   'auto_confirm.set': 'settings.edit',
   'job_plans.set': 'settings.edit',
   'health.suggestion': 'health.view',
+  'bill.decide': 'bills.approve',
+  'bank.decide': 'bills.bank_details',
 }
