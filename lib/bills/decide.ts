@@ -6,7 +6,7 @@ import { payBy } from './dates'
 import { refreshFlags, refreshRelated } from './checks'
 import { proposeFromBill } from './bank-changes'
 import { BILL_READ_FEATURE } from './read'
-import { BILL_KINDS, OVER_ALLOCATION_REASONS, type Bill, type BillFlag, type BillKind, type OverAllocationReason } from './types'
+import { ACKNOWLEDGE_FLAGS, BILL_KINDS, OVER_ALLOCATION_REASONS, type Bill, type BillKind, type OverAllocationReason } from './types'
 
 // What the owner does with a bill (tech spec §28.3): match it to a job, edit
 // what was read, approve, decline, hold, or undo a decision. Each is one
@@ -19,8 +19,7 @@ export const BILL_DECISION_FEATURE = 'bill-decision'
 export const BILL_MATCH_FEATURE = 'bill-match'
 export { BILL_READ_FEATURE }
 
-/** Flags that must each be ticked "I've checked this" before approving */
-export const ACKNOWLEDGE_FLAGS: BillFlag['code'][] = ['duplicate', 'deposit_not_deducted', 'unreadable']
+export { ACKNOWLEDGE_FLAGS }
 
 export class BillError extends Error {
   constructor(message: string, readonly status = 400) {

@@ -74,7 +74,14 @@ export async function POST(req: NextRequest, { params }: Params) {
         break
       }
       case 'match': {
-        const jobId = str(body.jobId)
+        let jobId = str(body.jobId)
+        // A job typed by its number (a supplier's bill, or a job the trade has no work order on)
+        const jobNumber = str(body.jobNumber)
+        if (!jobId && jobNumber) {
+          const { data: job } = await db.from('jobs').select('id').eq('tenant_id', me.tenantId).ilike('job_number', jobNumber.replace(/[%_]/g, '')).maybeSingle()
+          if (!job) return NextResponse.json({ error: `No job ${jobNumber} was found.` }, { status: 404 })
+          jobId = job.id as string
+        }
         const workOrderId = str(body.workOrderId)
         const tradeId = body.tradeId === undefined ? undefined : str(body.tradeId)
         payload = { billId, decision: 'match', jobId, workOrderId, tradeId }

@@ -152,6 +152,9 @@ export interface Bill {
   updated_at: string
 }
 
+/** Flags that must each be ticked "I've checked this" before approving */
+export const ACKNOWLEDGE_FLAGS: BillFlag['code'][] = ['duplicate', 'deposit_not_deducted', 'unreadable']
+
 /** Whether any flag stops the bill being approved (or paid) without a closer look */
 export const hasBlockingFlag = (flags: BillFlag[]): boolean => flags.some(f => f.severity === 'block')
 

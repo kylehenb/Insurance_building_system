@@ -288,6 +288,7 @@ export function Sidebar({ user, tenantId, assistantVisible = false, onToggleAssi
     { label: 'Clients', href: '/dashboard/clients', icon: 'clients' },
     { label: 'Scope Library', href: '/dashboard/scope-library', icon: 'scope' },
     { label: 'Trades', href: '/dashboard/trades', icon: 'trades' },
+    { label: 'Bills to pay', href: '/dashboard/bills', icon: 'finance' },
     { label: 'Finance', href: '/dashboard/finance', icon: 'finance' },
     { label: 'Settings', href: '/dashboard/settings', icon: 'settings' },
   ]
