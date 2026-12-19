@@ -113,6 +113,12 @@ const ICONS = {
     </>
   ),
   signout: <path d="M10 3h3v10h-3M7 11l4-3-4-3M11 8H3" />,
+  phone: (
+    <>
+      <rect x="4.5" y="1.5" width="7" height="13" rx="1.5" />
+      <path d="M7 12.5h2" />
+    </>
+  ),
 }
 
 function Icon({ name, size = 18 }: { name: keyof typeof ICONS; size?: number }) {
@@ -289,6 +295,8 @@ export function Sidebar({ user, tenantId, assistantVisible = false, onToggleAssi
     { label: 'Scope Library', href: '/dashboard/scope-library', icon: 'scope' },
     { label: 'Trades', href: '/dashboard/trades', icon: 'trades' },
     { label: 'Bills to pay', href: '/dashboard/bills', icon: 'finance' },
+    // The business phone's texts, calls and settings (/m/phone — made for an iPhone, works here too)
+    { label: 'Phone', href: '/m/phone?mobile=1', icon: 'phone' },
     { label: 'Finance', href: '/dashboard/finance', icon: 'finance' },
     { label: 'Settings', href: '/dashboard/settings', icon: 'settings' },
     // The phone pages (§29); on a computer they just show narrow

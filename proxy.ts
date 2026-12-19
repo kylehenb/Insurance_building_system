@@ -61,7 +61,11 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith("/api/sign/") ||
     // Document preview links from the voice connector: a signed, day-long
     // token for one document (lib/documents/preview.ts)
-    pathname.startsWith("/api/preview/");
+    pathname.startsWith("/api/preview/") ||
+    // The phone app's service worker and manifest: fetched by the browser
+    // itself (no redirect allowed); they hold nothing private
+    pathname === "/phone-sw.js" ||
+    pathname === "/phone.webmanifest";
 
   // Redirect unauthenticated users to login
   if (!user && !isPublicRoute) {

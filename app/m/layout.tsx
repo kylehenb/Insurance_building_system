@@ -13,6 +13,9 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: 'IRC',
+  // One Home Screen app for every phone page; its worker shows the phone's notifications (tech spec §30)
+  manifest: '/phone.webmanifest',
+  icons: { apple: '/phone-apple-icon.png' },
   appleWebApp: { capable: true, title: 'IRC', statusBarStyle: 'black-translucent' },
 }
 

@@ -13,4 +13,5 @@ export const CRON_ROUTES = new Set([
   '/api/health/watch',
   '/api/health/daily',
   '/api/health/reviews',
+  '/api/phone/unread-email',
 ])

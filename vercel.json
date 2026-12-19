@@ -59,6 +59,10 @@
     {
       "path": "/api/health/reviews",
       "schedule": "13 17 * * *"
+    },
+    {
+      "path": "/api/phone/unread-email",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

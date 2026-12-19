@@ -25,6 +25,7 @@ export default async function MobileMorePage() {
       <div className="mp-section">On the phone</div>
       <div className="mp-list">
         <Link href="/m/actions" className="mp-row"><div className="mp-row-main"><div className="mp-row-title">To do</div><div className="mp-row-sub">Action cards, follow-ups, approvals</div></div><span className="mp-chev">›</span></Link>
+        <Link href="/m/phone" className="mp-row"><div className="mp-row-main"><div className="mp-row-title">Phone</div><div className="mp-row-sub">Texts, calls and voicemail on the business number</div></div><span className="mp-chev">›</span></Link>
         <Link href="/m/jobs" className="mp-row"><div className="mp-row-main"><div className="mp-row-title">Jobs</div><div className="mp-row-sub">Search, contacts, notes, costs</div></div><span className="mp-chev">›</span></Link>
         <Link href="/m/bills" className="mp-row"><div className="mp-row-main"><div className="mp-row-title">Bills to pay</div><div className="mp-row-sub">Approve trade and supplier invoices</div></div><span className="mp-chev">›</span></Link>
         <Link href="/m/schedule" className="mp-row"><div className="mp-row-main"><div className="mp-row-title">Schedule</div><div className="mp-row-sub">Inspections and trade visits</div></div><span className="mp-chev">›</span></Link>
