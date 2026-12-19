@@ -33,6 +33,8 @@ import { decideSuggestion, type Decision } from '@/lib/health/suggestions'
 import { approveBill, declineBill, editBill, holdBill, reopenBill, setBillMatch } from '@/lib/bills/decide'
 import { approveBankChange, enterBankDetails, rejectBankChange } from '@/lib/bills/bank-changes'
 import type { OverAllocationReason } from '@/lib/bills/types'
+import { cancelRun, createRun, exportRun, markRunPaid, removeLine, savePaymentSettings } from '@/lib/bills/runs'
+import { sendRemittances } from '@/lib/bills/remittance'
 import type { SupabaseClient as AnyClient } from '@supabase/supabase-js'
 import { sendText } from '@/lib/phone/texts'
 import { displayPhone, toE164 } from '@/lib/phone/numbers'
@@ -506,6 +508,66 @@ const bankDecide: Operation<BankDecision> = {
   },
 }
 
+type PaymentRunAction =
+  | { action: 'create'; payDate: string; billIds: string[]; note?: string | null }
+  | { action: 'remove_line'; runId: string; lineId: string }
+  | { action: 'export'; runId: string }
+  | { action: 'mark_paid'; runId: string; paidDate: string }
+  | { action: 'cancel'; runId: string }
+  | { action: 'settings'; settings: Record<string, unknown> }
+
+const paymentRunAct: Operation<PaymentRunAction> = {
+  async describe(p, ctx) {
+    const db = ctx.service as unknown as AnyClient
+    if (p.action === 'settings') return { summary: 'Change the payment settings (NAB direct entry details)', jobId: null }
+    if (p.action === 'create') return { summary: `Make a payment run of ${p.billIds.length} invoice${p.billIds.length === 1 ? '' : 's'} to pay on ${p.payDate}`, jobId: null }
+    const { data: run } = await db.from('payment_runs').select('run_number, total').eq('tenant_id', ctx.tenantId).eq('id', p.runId).maybeSingle()
+    const name = run ? `payment run ${run.run_number} ($${Number(run.total).toLocaleString('en-AU', { minimumFractionDigits: 2 })})` : 'a payment run'
+    const summary = p.action === 'remove_line' ? `Take a trade out of ${name}`
+      : p.action === 'export' ? `Download the NAB ABA file for ${name}`
+      : p.action === 'mark_paid' ? `Mark ${name} paid on ${p.paidDate}`
+      : `Cancel ${name}`
+    return { summary, jobId: null }
+  },
+  async run(p, ctx) {
+    const db = ctx.service as unknown as AnyClient
+    const userId = ctx.requesterId ?? ''
+    if (p.action === 'create') {
+      const { run } = await createRun(db, { tenantId: ctx.tenantId, userId, payDate: p.payDate, billIds: p.billIds, note: p.note })
+      return `Payment run ${run.run_number} made.`
+    }
+    if (p.action === 'remove_line') await removeLine(db, { tenantId: ctx.tenantId, runId: p.runId, lineId: p.lineId })
+    else if (p.action === 'export') await exportRun(db, { tenantId: ctx.tenantId, userId, runId: p.runId })
+    else if (p.action === 'mark_paid') await markRunPaid(db, { tenantId: ctx.tenantId, userId, runId: p.runId, paidDate: p.paidDate })
+    else if (p.action === 'cancel') await cancelRun(db, { tenantId: ctx.tenantId, userId, runId: p.runId })
+    else await savePaymentSettings(db, ctx.tenantId, userId, p.settings)
+    return 'Done.'
+  },
+}
+
+type RemittanceSend = { runId: string; lineId?: string | null }
+
+const remittanceSend: Operation<RemittanceSend> = {
+  async describe(p, ctx) {
+    const db = ctx.service as unknown as AnyClient
+    const { data: run } = await db.from('payment_runs').select('run_number').eq('tenant_id', ctx.tenantId).eq('id', p.runId).maybeSingle()
+    let who = 'every trade'
+    if (p.lineId) {
+      const { data: line } = await db.from('payment_run_lines').select('trade_id').eq('tenant_id', ctx.tenantId).eq('id', p.lineId).maybeSingle()
+      const { data: trade } = line?.trade_id ? await db.from('trades').select('business_name').eq('tenant_id', ctx.tenantId).eq('id', line.trade_id).maybeSingle() : { data: null }
+      who = (trade?.business_name as string | undefined) ?? 'a trade'
+    }
+    return { summary: `Email the remittance for payment run ${run?.run_number ?? ''} to ${who}`.replace(/\s+/g, ' '), jobId: null }
+  },
+  async run(p, ctx) {
+    const db = ctx.service as unknown as AnyClient
+    const results = await sendRemittances(db, { tenantId: ctx.tenantId, userId: ctx.requesterId ?? '', runId: p.runId, lineId: p.lineId })
+    const sent = results.filter(r => r.status === 'sent').length
+    const problems = results.filter(r => r.status === 'failed' || r.status === 'no_email').map(r => `${r.trade_name ?? 'A trade'}: ${r.error}`)
+    return `${sent} sent.${problems.length ? ` ${problems.join(' ')}` : ''}`
+  },
+}
+
 export const OPERATIONS = {
   'work_order.send': workOrderSend,
   'documents.send': documentsSend,
@@ -530,6 +592,8 @@ export const OPERATIONS = {
   'health.suggestion': healthSuggestion,
   'bill.decide': billDecide,
   'bank.decide': bankDecide,
+  'payment_run.act': paymentRunAct,
+  'remittance.send': remittanceSend,
   'voice.tool': voiceTool,
 } satisfies Record<string, Operation<never>>
 
@@ -565,4 +629,6 @@ export const OPERATION_ACTIONS: Record<Exclude<OperationKey, 'voice.tool'>, Perm
   'health.suggestion': 'health.view',
   'bill.decide': 'bills.approve',
   'bank.decide': 'bills.bank_details',
+  'payment_run.act': 'bills.pay',
+  'remittance.send': 'bills.remittance',
 }

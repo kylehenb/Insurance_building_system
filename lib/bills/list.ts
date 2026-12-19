@@ -74,7 +74,8 @@ async function allocations(db: SupabaseClient, tenantId: string, workOrderIds: s
   return out
 }
 
-async function decorate(db: SupabaseClient, tenantId: string, bills: Bill[]): Promise<BillRow[]> {
+/** Bills with their trade, job, work order and allocation */
+export async function decorate(db: SupabaseClient, tenantId: string, bills: Bill[]): Promise<BillRow[]> {
   const ids = (key: 'trade_id' | 'job_id' | 'work_order_id') => [...new Set(bills.map(b => b[key]).filter((v): v is string => !!v))]
   const [tradeIds, jobIds, woIds] = [ids('trade_id'), ids('job_id'), ids('work_order_id')]
   const [{ data: trades }, { data: jobs }, { data: wos }, allocs] = await Promise.all([

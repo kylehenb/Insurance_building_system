@@ -119,6 +119,7 @@ export function cleanEdit(edit: Record<string, unknown>): BillEdit {
 export async function editBill(db: SupabaseClient, p: { tenantId: string; userId: string; billId: string; edit: Record<string, unknown> }): Promise<Bill> {
   const bill = await loadBill(db, p.tenantId, p.billId)
   if (bill.status === 'paid') throw new BillError('A paid invoice can\'t be changed.')
+  notInRun(bill)
   const edit = cleanEdit(p.edit)
   if (!Object.keys(edit).length) return bill
   const changes: Partial<Bill> = { ...edit }
@@ -230,6 +231,11 @@ export async function approveBill(db: SupabaseClient, p: {
   return saved
 }
 
+/** A bill in a payment run that isn't paid yet can't change under it: take it out of the run first */
+function notInRun(bill: Bill) {
+  if (bill.payment_run_id && bill.status === 'approved') throw new BillError('It\'s in a payment run — take it out of the run first.')
+}
+
 function payable(b: Bill): number | null {
   const v = b.amount_to_pay ?? b.amount_inc_gst
   return v == null ? null : Number(v)
@@ -237,6 +243,7 @@ function payable(b: Bill): number | null {
 
 export async function declineBill(db: SupabaseClient, p: { tenantId: string; userId: string; billId: string; reason: string; note?: string | null }): Promise<Bill> {
   const bill = await loadBill(db, p.tenantId, p.billId)
+  notInRun(bill)
   if (bill.status === 'paid') throw new BillError('A paid invoice can\'t be declined.')
   if (!p.reason?.trim()) throw new BillError('Say why it\'s declined.')
   const saved = await save(db, bill, { status: 'rejected', decided_at: new Date().toISOString(), decided_by: p.userId, decline_reason: p.reason.trim().slice(0, 300), decision_note: p.note?.trim() || null })
@@ -252,6 +259,7 @@ export async function declineBill(db: SupabaseClient, p: { tenantId: string; use
 
 export async function holdBill(db: SupabaseClient, p: { tenantId: string; userId: string; billId: string; onHold: boolean; note?: string | null }): Promise<Bill> {
   const bill = await loadBill(db, p.tenantId, p.billId)
+  notInRun(bill)
   if (bill.status === 'paid') throw new BillError('A paid invoice can\'t be put on hold.')
   return save(db, bill, { on_hold: p.onHold, ...(p.note ? { decision_note: p.note.trim() } : {}) })
 }
@@ -259,6 +267,7 @@ export async function holdBill(db: SupabaseClient, p: { tenantId: string; userId
 /** Undo an approval or a decline: back to needing approval */
 export async function reopenBill(db: SupabaseClient, p: { tenantId: string; userId: string; billId: string }): Promise<Bill> {
   const bill = await loadBill(db, p.tenantId, p.billId)
+  notInRun(bill)
   if (bill.status === 'paid') throw new BillError('It\'s been paid — that can\'t be undone here.')
   if (bill.status !== 'approved' && bill.status !== 'rejected') return bill
   let saved = await save(db, bill, { status: bill.job_id ? 'received' : 'needs_matching', decided_at: null, decided_by: null, over_allocation_reason: null, decline_reason: null })

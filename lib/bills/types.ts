@@ -150,6 +150,8 @@ export interface Bill {
   support: BillSupport | null
   /** The to-do raised to claim the extra from the insurer (lib/bills/variation.ts) */
   variation_card_id?: string | null
+  /** The payment run it's in (lib/bills/runs.ts) */
+  payment_run_id?: string | null
   created_at: string
   updated_at: string
 }

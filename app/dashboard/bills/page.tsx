@@ -116,6 +116,7 @@ export default function BillsPage() {
           <span className="bl-title">Bills to pay</span>
           <span className="bl-sub">Trade and supplier invoices — paid within 14 days of arriving</span>
           <span style={{ flex: 1 }} />
+          <Link href="/dashboard/bills/runs" className="bl-btn bl-btn-ghost">Payment runs</Link>
           <Link href="/dashboard/bills/bank" className="bl-btn bl-btn-ghost">Bank details</Link>
           <input ref={fileRef} type="file" accept="application/pdf,image/*" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) upload(f) }} />
           <button className="bl-btn" onClick={() => fileRef.current?.click()} disabled={!!busy}>Add an invoice</button>
@@ -175,6 +176,7 @@ export default function BillsPage() {
                             <td>
                               <div className="bl-strong">{b.trade_name ?? b.supplier_name ?? b.from_email ?? '—'}</div>
                               <div className="bl-muted">{BILL_KIND_LABELS[b.kind]}{b.on_hold ? ' · on hold' : ''}</div>
+                              {b.payment_run_id && b.status === 'approved' && <span className="bl-chip bl-chip-info">In a payment run</span>}
                             </td>
                             <td>
                               {b.job_number ? <><div className="bl-mono">{b.job_number}</div><div className="bl-muted bl-clip">{b.address}</div></> : <span className="bl-muted">Not matched</span>}
