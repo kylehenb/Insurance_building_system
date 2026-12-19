@@ -30,6 +30,8 @@ import { updateFieldJobDetails } from '@/lib/jobs/field-job-details'
 import { describeJobEdit, saveJobEdit, type JobEdit } from '@/lib/jobs/details'
 import { CLOSED_LABELS, type ClosedReason } from '@/lib/jobs/phase'
 import { decideSuggestion, type Decision } from '@/lib/health/suggestions'
+import { sendText } from '@/lib/phone/texts'
+import { displayPhone, toE164 } from '@/lib/phone/numbers'
 
 // What an approval request does once approved. Each operation calls the same
 // shared function as the button (or voice tool) the request came from, so an
@@ -283,6 +285,18 @@ const voiceTool: Operation<{ tool: string; args: Record<string, unknown>; via?: 
   },
 }
 
+// A text from the business number (the Phone app or a job)
+const textSend: Operation<{ to: string; body: string; jobId?: string | null; name?: string | null }> = {
+  async describe(p) {
+    const who = p.name ? `${p.name} (${displayPhone(toE164(p.to) ?? p.to)})` : displayPhone(toE164(p.to) ?? p.to)
+    return { summary: `Text ${who}: "${clip(p.body, 140)}"`, jobId: p.jobId ?? null }
+  },
+  async run(p, ctx) {
+    const sent = await sendText(ctx.service, { tenantId: ctx.tenantId, userId: ctx.requesterId, to: p.to, body: p.body, jobId: p.jobId ?? null, name: p.name ?? null })
+    return `Text sent to ${sent.name || displayPhone(sent.to)}.`
+  },
+}
+
 // An email written on the Mail page; it waits in Gmail's drafts until approved
 const mailSend: Operation<{ draftId: string }> = {
   async describe(p) {
@@ -435,6 +449,7 @@ export const OPERATIONS = {
   'invoice.generate': invoiceGenerate,
   'invoice.void': invoiceVoid,
   'mail.send': mailSend,
+  'text.send': textSend,
   'mail.schedule': mailSchedule,
   'lesson.status': lessonStatus,
   'auto_confirm.set': autoConfirmSet,
@@ -467,6 +482,7 @@ export const OPERATION_ACTIONS: Record<Exclude<OperationKey, 'voice.tool'>, Perm
   'invoice.generate': 'invoices.manage',
   'invoice.void': 'invoices.manage',
   'mail.send': 'mail.send',
+  'text.send': 'send.texts',
   'mail.schedule': 'mail.send',
   'lesson.status': 'settings.edit',
   'auto_confirm.set': 'settings.edit',

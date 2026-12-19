@@ -1,0 +1,16 @@
+{
+  "name": "IRC Phone",
+  "short_name": "IRC Phone",
+  "description": "Texts and calls on the Insurance Repair Co business number",
+  "id": "/phone",
+  "start_url": "/phone",
+  "scope": "/phone",
+  "display": "standalone",
+  "background_color": "#f5f0e8",
+  "theme_color": "#1a1a1a",
+  "icons": [
+    { "src": "/phone-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/phone-icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/phone-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -59,6 +59,8 @@ export const PERMISSION_ACTIONS = [
   { key: 'send.documents', group: 'Sending', label: 'Send quotes, reports and invoices', description: 'Email documents to insurers or homeowners (or mark them as sent)', levels: ALL, enforced: true },
   { key: 'send.signing', group: 'Sending', label: 'Send documents for signature', description: 'Send, resend or cancel homeowner signing requests (contracts, scope authorisations)', levels: ALL, enforced: true },
   { key: 'send.replies', group: 'Sending', label: 'Reply to emails', description: 'Reply to emails on a job', levels: ALL, enforced: true },
+  { key: 'send.texts', group: 'Sending', label: 'Send texts', description: 'Text people from the business mobile number (the Phone app, a job, by voice). Needs approval means an admin approves each text', levels: ALL, enforced: true },
+  { key: 'phone.calls', group: 'Sending', label: 'Phone calls on the business number', description: 'Call people from the business number (your phone rings, then connects them) and have incoming calls ring your phone', levels: ON_OFF, enforced: true },
   // Money
   { key: 'financials.view', group: 'Money', label: 'See amounts and margins', description: 'See quote, invoice and work order amounts, margins and the accounts', levels: ON_OFF, enforced: false },
   { key: 'invoices.manage', group: 'Money', label: 'Create and sync invoices', description: 'Raise and edit invoices and push them to the accounting system. Needs approval means an admin does it — browser edits can\'t be queued', levels: ALL, enforced: true },
@@ -113,6 +115,8 @@ export const BUILT_IN_DEFAULTS: Record<Role, Record<PermissionKey, PermissionLev
     'manual.view': 'blocked',
     'bills.approve': 'blocked',
     'bills.bank_details': 'blocked',
+    'send.texts': 'allowed',
+    'phone.calls': 'allowed',
   },
   inspector: {
     'jobs.notes': 'allowed',
@@ -138,6 +142,8 @@ export const BUILT_IN_DEFAULTS: Record<Role, Record<PermissionKey, PermissionLev
     'manual.view': 'blocked',
     'bills.approve': 'blocked',
     'bills.bank_details': 'blocked',
+    'send.texts': 'approval',
+    'phone.calls': 'blocked',
   },
 }
 

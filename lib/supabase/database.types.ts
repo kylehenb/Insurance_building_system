@@ -690,6 +690,11 @@ export type Database = {
           thread_id: string | null
           to_email: string | null
           type: string
+          provider_sid: string | null
+          delivery_status: string | null
+          call_seconds: number | null
+          recording_sid: string | null
+          unread_emailed_at: string | null
           work_order_id: string | null
         }
         Insert: {
@@ -723,6 +728,11 @@ export type Database = {
           thread_id?: string | null
           to_email?: string | null
           type: string
+          provider_sid?: string | null
+          delivery_status?: string | null
+          call_seconds?: number | null
+          recording_sid?: string | null
+          unread_emailed_at?: string | null
           work_order_id?: string | null
         }
         Update: {
@@ -756,6 +766,11 @@ export type Database = {
           thread_id?: string | null
           to_email?: string | null
           type?: string
+          provider_sid?: string | null
+          delivery_status?: string | null
+          call_seconds?: number | null
+          recording_sid?: string | null
+          unread_emailed_at?: string | null
           work_order_id?: string | null
         }
         Relationships: [
@@ -2251,6 +2266,57 @@ export type Database = {
           },
         ]
       }
+      phone_lines: {
+        Row: {
+          active: boolean
+          created_at: string
+          id: string
+          label: string | null
+          number: string
+          ring_seconds: number
+          ring_user_ids: string[]
+          screen_calls: boolean
+          show_caller: string
+          tenant_id: string
+          unread_email_minutes: number
+          unread_email_to: string | null
+          updated_at: string
+          voicemail_greeting: string | null
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          label?: string | null
+          number: string
+          ring_seconds?: number
+          ring_user_ids?: string[]
+          screen_calls?: boolean
+          show_caller?: string
+          tenant_id: string
+          unread_email_minutes?: number
+          unread_email_to?: string | null
+          updated_at?: string
+          voicemail_greeting?: string | null
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          label?: string | null
+          number?: string
+          ring_seconds?: number
+          ring_user_ids?: string[]
+          screen_calls?: boolean
+          show_caller?: string
+          tenant_id?: string
+          unread_email_minutes?: number
+          unread_email_to?: string | null
+          updated_at?: string
+          voicemail_greeting?: string | null
+        }
+        Relationships: []
+      }
       photos: {
         Row: {
           client_id: string | null
@@ -2499,6 +2565,42 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      push_subscriptions: {
+        Row: {
+          auth: string
+          created_at: string
+          endpoint: string
+          id: string
+          last_ok_at: string | null
+          p256dh: string
+          tenant_id: string
+          user_agent: string | null
+          user_id: string
+        }
+        Insert: {
+          auth: string
+          created_at?: string
+          endpoint: string
+          id?: string
+          last_ok_at?: string | null
+          p256dh: string
+          tenant_id: string
+          user_agent?: string | null
+          user_id: string
+        }
+        Update: {
+          auth?: string
+          created_at?: string
+          endpoint?: string
+          id?: string
+          last_ok_at?: string | null
+          p256dh?: string
+          tenant_id?: string
+          user_agent?: string | null
+          user_id?: string
+        }
+        Relationships: []
       }
       quote_note_templates: {
         Row: {
