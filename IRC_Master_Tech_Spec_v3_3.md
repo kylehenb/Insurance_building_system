@@ -5080,11 +5080,49 @@ A staff handbook IRC writes and keeps up to date itself, from what the office do
 - Readable with **`manual.view`** (Admin group; blocked for Office and Inspector by default; `user_permission_level` matches).
 - Pages grouped by section, each page's history, what's been taught since the last write, and **Tell IRC** on a page (the debrief, feature `office`, needs `actions.review`).
 
+## 28. Bills — trade and supplier invoices (`lib/bills`)
+
+Plan and owner's rules: `docs/trade-invoices-plan.md`. Phase 1 (intake, checks, approval, bank details) is built; job costs, payment runs (NAB ABA), remittances and voice tools are later phases.
+
+### 28.1 Tables (migration `20261220_bills.sql`, `_bills_sweep`, `_bills_support`)
+- `bills`: one row per invoice file. A separate table from `invoices`, because the readers of `invoices` don't filter on direction. Fields: job / work order / trade, kind (`deposit | progress | final | supplier`), number, dates, `pay_by`, ABN, amounts (`amount_to_pay` after "less paid"), the bank details printed on it, lines, `status` (`needs_matching | received | approved | rejected | paid`), `on_hold`, `flags` (jsonb), `match_candidates`, `ai_reading` (the AI's original reading, kept for learning), `read_status` (`read | failed | manual`), the source email, the PDF (`job-files` bucket, sha256 `pdf_hash`, unique per file), the over-allocation reason (`variation | scope_change | absorb`), the decision fields, `support` (cached evidence for over-allocation).
+- `trade_bank_accounts`: one verified account per trade (BSB 6 digits, account 5–9), with who verified it.
+- `trade_bank_changes`: every proposed new or changed account (source `invoice | email_sweep | manual`), `pending | approved | rejected | superseded`, `confirmed_with` (how the change was confirmed with the trade). Rows can't be deleted (trigger).
+- `trades.bank_sweep_checked_at`: the trade's past emails have been searched for bank details.
+- All three tables: RLS on, no browser access. Everything goes through the API with the service client.
+
+### 28.2 Intake
+- Gmail feed (`lib/communications/inbound-email.ts`) and the inbound webhook call `intakeFromInboundEmail` after an email is linked. `mightHoldBill` is a no-AI filter on the sender, subject, body and file names. `readBillFile` reads each PDF or image with Gemini Flash (feature `bill-read`, with lessons). A file whose hash is already stored is skipped. An unreadable file that looks like an invoice is kept as `read_status 'failed'` so it can't be lost.
+- Upload by hand: `POST /api/bills/upload`.
+- Matching (`lib/bills/match.ts`): trade by ABN, then email, then domain, then name. Job by work order ref (`WO-…`), then job number / claim, then the email thread's job, then the site address, then the trade's only open work order. Midcity and cancelled jobs are never matched. No match: `needs_matching`, with candidates.
+- After saving: flags, the bank details are proposed, a final invoice moves the work order to `invoice_received`, the email is filed on the job, and the system event `bill.received` is recorded.
+- Pay-by date (`lib/bills/dates.ts`): received + 14 days (Perth), whatever the invoice says; deposits are due on the day received.
+
+### 28.3 Checks (`computeFlags`, refreshed on every change and before approving)
+Block: `over_allocation` (ex-GST total of the work order's non-rejected bills against its allocation, `workOrderAmountFor`), `duplicate` (same number or amount from the trade), `bank_changed` (differs from the verified account), `bank_unverified`, `unreadable`. Warn: `deposit_not_deducted`, `abn_mismatch`, `gst_unexpected`, `works_incomplete` (only when known: visits not complete), `arithmetic`, `no_work_order`, `no_allocation`.
+- Over allocation needs a reason. `findSupport` (feature `bill-support`) searches the job's emails, notes, quotes and work order notes for anything agreeing to more, and shows exact quotes, each one checked against its source.
+- `duplicate`, `deposit_not_deducted` and `unreadable` must be ticked as checked to approve. A bank flag can't be ticked: the bank details have to be approved.
+
+### 28.4 Deciding (`lib/bills/decide.ts`)
+- Approve, decline (with reason and a drafted reply to the trade), edit, change job/work order, hold, reopen. Recorded with `recordLearning` as `bill-read` (the reading against what was kept), `bill-match` and `bill-decision`.
+- Permissions: **`bills.approve`** and **`bills.bank_details`** (Money group; blocked for office and inspector by default, so only admins). Approval operations `bill.decide` and `bank.decide`. Logged with `recordOperation`.
+- API: `GET /api/bills?tab=&jobId=`, `GET|POST /api/bills/[billId]` (actions `approve | decline | edit | match | hold | reopen | support | decline_draft`), `GET|POST /api/bills/bank` (`approve | reject | enter | sweep`). Bank account numbers are shown in full only with `bills.bank_details`.
+
+### 28.5 Bank details (`lib/bills/bank-changes.ts`)
+- Details read from an invoice are proposed, never saved straight away. Approving a change to an already verified account needs `confirmed_with` (e.g. "phoned Dave on his known number"). Approving re-checks the trade's bills.
+- Entering existing details by hand: `enterBankDetails`, proposed and approved in one step.
+- The assistant (`sweepBankDetails`, feature `bill-bank-sweep`) searches the past two years of Gmail for invoices from trades with no saved account, reads up to two per trade, and proposes what it finds for approval.
+
+### 28.6 Screens
+- **Bills to pay** (`/dashboard/bills`, sidebar): totals (to approve, approved, overdue, due this week), tabs (to approve, needs a job, approved, on hold, paid, declined), bulk approve for bills with no flags, add an invoice. The side panel (`BillPanel.tsx`) shows the PDF, checks, the evidence for over allocation, the match, the allocation and other bills on the work order, the bank details, editable fields and the decisions.
+- **Bank details** (`/dashboard/bills/bank`): proposals waiting for approval, the email sweep, every trade with its account and an entry form, recent decisions.
+
 ---
 
 *Spec version: 3.3 — May 3, 2026*
 *Built for: Windsurf / Cursor AI-assisted development*
 *Owner: Kyle Bindon — Insurance Repair Co, Perth WA*
+*Changes (Dec 2026): Added Section 28 (Bills — trade and supplier invoices): `bills`, `trade_bank_accounts`, `trade_bank_changes`; intake from email, matching, checks, approval with evidence for over-allocation, protected bank details and the email sweep; `bills.approve` and `bills.bank_details` permissions; the Bills to pay and Bank details screens.*
 *Changes (Dec 2026): Added §24.11 (standards and slips): `office_standards` set from the owner's words, each job step timed against them, slips in the health summary and panel, `get_health_check`, the written review and the briefing.*
 *Changes (Dec 2026): Added §24.10 (learning from everything the office does): observed actions, cards comparing themselves with what was done by hand or voice (done, done another way, missed), and counted patterns read by the nightly review and the office manual.*
 *Changes (Dec 2026): Added §24.9 (sorting what the owner says): `pass_on`, `owner_said` on changing tools, the chat learning from what's typed, provisional lessons, `learning_questions` asked in the briefing; `update_manual`; the briefing brings the manual's standards.*
