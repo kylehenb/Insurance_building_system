@@ -4,10 +4,11 @@ import { sessionUser, unauthorized } from '@/lib/auth/session'
 import { permissionDenied } from '@/lib/permissions/http'
 import { createServiceClient } from '@/lib/supabase/server'
 import { recordActivity } from '@/lib/activity/log'
-import { AutoActionError, undoAutoAction } from '@/lib/automation/auto-bookings'
+import { autoActionKind, AutoActionError, undoAutoAction } from '@/lib/automation/auto-bookings'
 
 // POST { id, reason? } — undo something IRC did by itself (tech spec §23.19),
-// the same undoAutoAction as undo_done_for_you by voice. jobs.edit (on/off).
+// the same undoAutoAction as undo_done_for_you by voice. jobs.edit (on/off),
+// and bills.approve for an invoice that approved itself.
 export async function POST(req: NextRequest) {
   const me = await sessionUser()
   if (!me) return unauthorized()
@@ -17,6 +18,11 @@ export async function POST(req: NextRequest) {
   const denied = await permissionDenied(me.tenantId, me.userId, 'jobs.edit')
   if (denied) return denied
   const service = createServiceClient()
+  // An invoice that approved itself is put back only by someone who approves invoices
+  if (await autoActionKind(service as unknown as SupabaseClient, me.tenantId, id) === 'bill_approved') {
+    const noBills = await permissionDenied(me.tenantId, me.userId, 'bills.approve')
+    if (noBills) return noBills
+  }
   try {
     const reason = typeof body?.reason === 'string' ? body.reason.slice(0, 2000) : undefined
     const undone = await undoAutoAction(service as unknown as SupabaseClient, me.tenantId, id, me.userId, reason)

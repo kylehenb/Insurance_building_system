@@ -138,6 +138,7 @@ describe('mcp route', () => {
       'create_payment_run',
       'update_payment_run',
       'send_remittances',
+      'bill_auto_approve',
     ])
 
     const note = await post(`Bearer ${SECRET}`, { jsonrpc: '2.0', method: 'notifications/initialized' })

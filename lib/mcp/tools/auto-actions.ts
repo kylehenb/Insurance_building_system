@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { McpContext, McpTool, McpToolResult } from '@/lib/mcp/server'
-import { AutoActionError, listAutoActions, undoAutoAction } from '@/lib/automation/auto-bookings'
+import { autoActionKind, AutoActionError, listAutoActions, undoAutoAction } from '@/lib/automation/auto-bookings'
+import { permissionLevel, refusalMessage } from '@/lib/permissions/resolve'
 import { spokenSendAt } from '@/lib/mail/schedule-rules'
 
 // Done for you by voice and chat (tech spec §23.19): what IRC did by itself
@@ -14,7 +15,7 @@ export const listDoneForYou: McpTool = {
   name: 'list_done_for_you',
   title: 'What IRC did by itself',
   description: [
-    'What IRC did by itself from the office\'s own words, newest first — "what did IRC put in the schedule?", "what have you done for me this week?". Today: trades\' days put on the schedule because an email the office sent stated or agreed to them ("the painter will be there Tuesday", "yes, Thursday works"), each with the words it went on.',
+    'What IRC did by itself, newest first — "what did IRC put in the schedule?", "what have you done for me this week?", "which invoices approved themselves?". Trades\' days put on the schedule because an email the office sent stated or agreed to them ("the painter will be there Tuesday", "yes, Thursday works"), each with the words it went on; and trade invoices approved by themselves (trades switched to auto-approve, within the allocation, every check passed).',
     'days: how far back (default 14). Undo one with undo_done_for_you.',
   ].join(' '),
   inputSchema: {
@@ -40,7 +41,7 @@ export const undoDoneForYou: McpTool = {
   name: 'undo_done_for_you',
   title: 'Undo something IRC did by itself',
   description: [
-    'Undoes something IRC did by itself (list_done_for_you): a trade\'s day goes back to what it was, or off the schedule if it had none.',
+    'Undoes something IRC did by itself (list_done_for_you): a trade\'s day goes back to what it was, or off the schedule if it had none; an invoice that approved itself goes back to needing approval and that trade\'s auto-approve is switched off.',
     'reason, in the user\'s words, teaches IRC why it was wrong ("that was the homeowner\'s suggestion, not a booking") — ask for one briefly if they don\'t say. Read back what will be undone and get a yes first.',
   ].join(' '),
   inputSchema: {
@@ -57,8 +58,14 @@ export const undoDoneForYou: McpTool = {
 
   async run(args, ctx): Promise<McpToolResult> {
     try {
+      const kind = await autoActionKind(db(ctx), ctx.tenantId, str(args.id))
+      if (kind === 'bill_approved') {
+        const level = await permissionLevel(ctx.tenantId, ctx.userId, 'bills.approve', ctx.supabase)
+        if (level !== 'allowed') return { text: refusalMessage('bills.approve', level), isError: true }
+      }
       const undone = await undoAutoAction(db(ctx), ctx.tenantId, str(args.id), ctx.userId, str(args.reason) || undefined)
-      return { text: `Undone: ${undone.summary}.${undone.before ? ' It\'s back to its earlier day.' : ' It\'s off the schedule.'}`, data: { id: undone.id, status: undone.status } }
+      const after = kind === 'bill_approved' ? ' It\'s back to needing approval, and auto-approve for that trade is off.' : undone.before ? ' It\'s back to its earlier day.' : ' It\'s off the schedule.'
+      return { text: `Undone: ${undone.summary}.${after}`, data: { id: undone.id, status: undone.status } }
     } catch (err) {
       if (err instanceof AutoActionError) return { text: err.message, isError: true }
       throw err

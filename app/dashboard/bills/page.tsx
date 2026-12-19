@@ -50,6 +50,13 @@ export default function BillsPage() {
     if (id) setOpenId(id)
   }, [])
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  // Trades ready for auto-approve (§28.10), asked about once
+  const [suggested, setSuggested] = useState<{ trade_id: string; trade_name: string }[]>([])
+  useEffect(() => {
+    fetch('/api/bills/auto-approve').then(r => (r.ok ? r.json() : { trades: [] }))
+      .then(j => setSuggested(((j.trades ?? []) as { trade_id: string; trade_name: string; suggested: boolean }[]).filter(t => t.suggested)))
+      .catch(() => null)
+  }, [])
   const [busy, setBusy] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -117,10 +124,18 @@ export default function BillsPage() {
           <span className="bl-sub">Trade and supplier invoices — paid within 14 days of arriving</span>
           <span style={{ flex: 1 }} />
           <Link href="/dashboard/bills/runs" className="bl-btn bl-btn-ghost">Payment runs</Link>
+          <Link href="/dashboard/bills/auto" className="bl-btn bl-btn-ghost">Auto-approve</Link>
           <Link href="/dashboard/bills/bank" className="bl-btn bl-btn-ghost">Bank details</Link>
           <input ref={fileRef} type="file" accept="application/pdf,image/*" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) upload(f) }} />
           <button className="bl-btn" onClick={() => fileRef.current?.click()} disabled={!!busy}>Add an invoice</button>
         </div>
+
+        {suggested.length > 0 && (
+          <div className="bp-flag bp-flag-info" style={{ marginBottom: 14 }}>
+            {suggested.map(t => t.trade_name).join(', ')} {suggested.length === 1 ? 'has' : 'have'} had invoice after invoice approved exactly as read.
+            Let their clean invoices approve themselves? <Link href="/dashboard/bills/auto">Auto-approve</Link>
+          </div>
+        )}
 
         {totals && (
           <div className="bl-totals">
@@ -177,6 +192,7 @@ export default function BillsPage() {
                               <div className="bl-strong">{b.trade_name ?? b.supplier_name ?? b.from_email ?? '—'}</div>
                               <div className="bl-muted">{BILL_KIND_LABELS[b.kind]}{b.on_hold ? ' · on hold' : ''}</div>
                               {b.payment_run_id && b.status === 'approved' && <span className="bl-chip bl-chip-info">In a payment run</span>}
+                              {b.auto_approved && b.status !== 'received' && <span className="bl-chip bl-chip-info" title="Its trade is on auto-approve and every check passed. Open it to undo.">Approved by itself</span>}
                             </td>
                             <td>
                               {b.job_number ? <><div className="bl-mono">{b.job_number}</div><div className="bl-muted bl-clip">{b.address}</div></> : <span className="bl-muted">Not matched</span>}

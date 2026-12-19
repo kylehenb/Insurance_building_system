@@ -153,7 +153,8 @@ export function MobileBill({ billId }: { billId: string }) {
         <div className="mp-btns" style={{ marginTop: 10 }}>
           {b.status === 'received' && <button className="mp-btn ok" disabled={busy} onClick={() => setMode('approve')}>Approve</button>}
           {b.status !== 'rejected' && <button className="mp-btn danger" disabled={busy} onClick={() => setMode('decline')}>Decline</button>}
-          {decided && <button className="mp-btn" disabled={busy} onClick={() => run({ action: 'reopen' }, 'Undone.')}>Undo {b.status === 'approved' ? 'approval' : 'decline'}</button>}
+          {decided && b.auto_approved && b.status === 'approved' && <div className="mp-note" style={{ flexBasis: '100%' }}>Approved by itself — its trade is on auto-approve. Undoing it turns that off.</div>}
+          {decided && <button className="mp-btn" disabled={busy} onClick={() => run({ action: 'reopen' }, b.auto_approved && b.status === 'approved' ? 'Undone — auto-approve for this trade is off.' : 'Undone.')}>Undo {b.status === 'approved' ? 'approval' : 'decline'}</button>}
           <button className="mp-btn" disabled={busy} onClick={() => run({ action: 'hold', onHold: !b.on_hold }, b.on_hold ? 'Taken off hold.' : 'On hold.')}>{b.on_hold ? 'Take off hold' : 'Hold'}</button>
         </div>
       )}

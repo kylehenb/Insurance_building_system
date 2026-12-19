@@ -309,7 +309,16 @@ export function BillPanel({ billId, onClose, onChanged }: { billId: string; onCl
               <div className="bp-actions">
                 {bill.status === 'received' && <button className="bl-btn bl-btn-ok" disabled={busy || dirty} onClick={() => setMode(mode === 'approve' ? null : 'approve')}>Approve…</button>}
                 {bill.status !== 'rejected' && <button className="bl-btn bl-btn-danger" disabled={busy} onClick={() => setMode(mode === 'decline' ? null : 'decline')}>Decline…</button>}
-                {decided && <button className="bl-btn bl-btn-ghost" disabled={busy} onClick={() => run({ action: 'reopen' })}>Undo {bill.status === 'approved' ? 'approval' : 'decline'}</button>}
+                {decided && bill.auto_approved && bill.status === 'approved' && (
+                  <span className="bl-muted">Approved by itself (its trade is on auto-approve). Undoing it turns that off.</span>
+                )}
+                {decided && <button className="bl-btn bl-btn-ghost" disabled={busy} onClick={() => {
+                  if (bill.auto_approved && bill.status === 'approved') {
+                    const why = prompt('Why shouldn\'t it have approved itself? (optional — it helps IRC learn)')
+                    if (why === null) return
+                    void run({ action: 'reopen', note: why })
+                  } else void run({ action: 'reopen' })
+                }}>Undo {bill.status === 'approved' ? 'approval' : 'decline'}</button>}
                 <button className="bl-btn bl-btn-ghost" disabled={busy} onClick={() => run({ action: 'hold', onHold: !bill.on_hold })}>{bill.on_hold ? 'Take off hold' : 'Put on hold'}</button>
                 {dirty && <span className="bl-muted">Save or undo your changes first.</span>}
               </div>

@@ -96,7 +96,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       }
       case 'reopen': {
         payload = { billId, decision: 'reopen' }
-        result = await reopenBill(db, base)
+        result = await reopenBill(db, { ...base, reason: str(body.note) })
         break
       }
       case 'support': {

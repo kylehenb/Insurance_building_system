@@ -7,6 +7,7 @@ import { matchBill, type MatchResult } from './match'
 import { payBy } from './dates'
 import { refreshFlags, refreshRelated } from './checks'
 import { proposeFromBill } from './bank-changes'
+import { tryAutoApprove } from './auto-approve'
 import type { Bill, BillKind, BillStatus } from './types'
 
 // Incoming invoices, from the email they came in (tech spec §28.1). Called
@@ -164,6 +165,8 @@ export async function intakeBillsFromEmail(
         continue
       }
       await afterSave(db, saved as Bill)
+      // A trade switched to auto-approve, and nothing to look at: it approves itself (§28.10)
+      if (!opts.force) await tryAutoApprove(db, saved as Bill)
       result.billIds.push((saved as Bill).id)
     }
   } catch (err) {

@@ -67,6 +67,7 @@ export default async function MobileBillsPage({ searchParams }: Props) {
                       ? flags.map(f => <span key={f.code} className={`mp-chip ${f.severity}`}>{f.message.split(/[.—]/)[0]}</span>)
                       : b.status === 'received' ? <span className="mp-chip ok">Checks pass</span> : null}
                     {b.on_hold && <span className="mp-chip warn">On hold</span>}
+                    {b.auto_approved && b.status !== 'received' && <span className="mp-chip ok">Approved by itself</span>}
                   </div>
                 </div>
                 <div className="mp-row-end">
@@ -79,6 +80,10 @@ export default async function MobileBillsPage({ searchParams }: Props) {
           })}
         </div>
       )}
+      <div className="mp-btns" style={{ marginBottom: 8 }}>
+        {mayPay && <Link href="/m/bills/runs" className="mp-btn">Payment runs</Link>}
+        <Link href="/m/bills/auto" className="mp-btn">Auto-approve</Link>
+      </div>
       <Link href="/dashboard/bills?desktop=1" className="mp-btn" style={{ width: '100%' }}>Open Bills to pay on the full site</Link>
     </MobileShell>
   )

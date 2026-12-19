@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { recordLearning, type Situation } from '@/lib/learning/events'
+import { autoApprovalUndone } from './auto-approve'
 import { FIELD_APP_INSURER } from '@/lib/jobs/field-app'
 import { normaliseAccount, normaliseBsb } from './bank'
 import { payBy } from './dates'
@@ -265,14 +266,17 @@ export async function holdBill(db: SupabaseClient, p: { tenantId: string; userId
 }
 
 /** Undo an approval or a decline: back to needing approval */
-export async function reopenBill(db: SupabaseClient, p: { tenantId: string; userId: string; billId: string }): Promise<Bill> {
+export async function reopenBill(db: SupabaseClient, p: { tenantId: string; userId: string; billId: string; reason?: string | null }): Promise<Bill> {
   const bill = await loadBill(db, p.tenantId, p.billId)
   notInRun(bill)
   if (bill.status === 'paid') throw new BillError('It\'s been paid — that can\'t be undone here.')
   if (bill.status !== 'approved' && bill.status !== 'rejected') return bill
-  let saved = await save(db, bill, { status: bill.job_id ? 'received' : 'needs_matching', decided_at: null, decided_by: null, over_allocation_reason: null, decline_reason: null })
+  const approvedItself = !!bill.auto_approved && bill.status === 'approved'
+  let saved = await save(db, bill, { status: bill.job_id ? 'received' : 'needs_matching', decided_at: null, decided_by: null, over_allocation_reason: null, decline_reason: null, auto_approved: false })
   saved = { ...saved, flags: await refreshFlags(db, saved) }
   await refreshRelated(db, saved)
+  // It approved itself: Done for you shows it undone and the trade's auto-approve goes off (§28.10)
+  if (approvedItself) await autoApprovalUndone(db, saved, p.userId, p.reason)
   return saved
 }
 

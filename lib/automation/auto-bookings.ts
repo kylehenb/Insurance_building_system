@@ -3,6 +3,7 @@ import { recordSystemEvent } from '@/lib/activity/log'
 import { formatCases, recordLearning, similarCases, type Likeness, type Situation } from '@/lib/learning/events'
 import { activeLessons, formatLessons } from '@/lib/learning/lessons'
 import { dayLabel } from '@/lib/schedule/schedule'
+import { BillError, reopenBill } from '@/lib/bills/decide'
 import { findTradeWorkOrder, normaliseTime, scheduleTradeVisit, VisitScheduleError } from '@/lib/work-orders/visits'
 
 // Done for you (tech spec §23.19): a trade's day put on the schedule because
@@ -21,8 +22,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
 export type FoundBooking = { trade: string; start_date: string; end_date?: string | null; start_time?: string | null; evidence?: string | null }
 
 export type AutoAction = {
-  id: string; tenant_id: string; job_id: string | null; kind: 'trade_visit'; summary: string; source: 'sent_email'; source_ref: string | null
-  evidence: string | null; target: { work_order_id?: string; visit_number?: number }; before: Days | null; after: Days | null
+  id: string; tenant_id: string; job_id: string | null; kind: 'trade_visit' | 'bill_approved'; summary: string; source: 'sent_email' | 'bill'; source_ref: string | null
+  evidence: string | null; target: { work_order_id?: string; visit_number?: number; bill_id?: string }; before: Days | null; after: Days | null
   status: 'done' | 'undone'; undone_at: string | null; undone_by: string | null; created_at: string
 }
 type Days = { start_date: string; end_date: string | null; start_time: string | null }
@@ -121,6 +122,12 @@ export async function listAutoActions(db: SupabaseClient, tenantId: string, opts
 
 export class AutoActionError extends Error {}
 
+/** Its kind, so the caller can check the right permission before undoing (bills need bills.approve) */
+export async function autoActionKind(db: SupabaseClient, tenantId: string, id: string): Promise<AutoAction['kind'] | null> {
+  const { data } = await db.from('auto_actions').select('kind').eq('tenant_id', tenantId).eq('id', id).maybeSingle()
+  return (data as { kind: AutoAction['kind'] } | null)?.kind ?? null
+}
+
 /**
  * Undoes something done for you: the visit goes back to the day(s) it had,
  * or off the schedule if it had none. Recorded for the learning module, with
@@ -131,6 +138,19 @@ export async function undoAutoAction(db: SupabaseClient, tenantId: string, id: s
   const action = data as AutoAction | null
   if (!action) throw new AutoActionError('Not found.')
   if (action.status === 'undone') throw new AutoActionError('That was already undone.')
+  // An invoice that approved itself: back to needing approval, the trade's auto-approve off (§28.10)
+  if (action.kind === 'bill_approved') {
+    const billId = action.target.bill_id
+    if (!billId) throw new AutoActionError('Nothing to undo.')
+    try {
+      await reopenBill(db, { tenantId, userId: userId ?? '', billId, reason })
+    } catch (err) {
+      if (err instanceof BillError) throw new AutoActionError(err.message)
+      throw err
+    }
+    const { data: after } = await db.from('auto_actions').select(COLUMNS).eq('tenant_id', tenantId).eq('id', id).single()
+    return after as AutoAction
+  }
   const workOrderId = action.target.work_order_id
   if (!workOrderId) throw new AutoActionError('Nothing to undo.')
   const visitNumber = action.target.visit_number

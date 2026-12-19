@@ -47,6 +47,7 @@ export function billLine(b: BillRow): string {
     b.job_number ? ` on ${b.job_number}${b.address ? ` (${b.address})` : ''}` : ' — not on a job yet',
     `, ${dueWords(b)}`,
     b.on_hold ? ', on hold' : '',
+    b.auto_approved && b.status !== 'received' ? ', approved by itself' : '',
     flags.length ? ` — ${flags.map(f => f.message).join(' ')}` : b.status === 'received' ? ' — checks pass' : '',
   ].join('')
 }
@@ -224,10 +225,12 @@ export const decideBillTool: McpTool = {
           saved = await holdBill(db(ctx), { ...base, onHold: decision === 'hold', note })
           text = decision === 'hold' ? 'On hold — it won\'t be paid until it\'s released.' : 'Taken off hold.'
           break
-        case 'undo':
-          saved = await reopenBill(db(ctx), base)
-          text = `Back to ${saved.status === 'needs_matching' ? 'needing a job' : 'needing approval'}.`
+        case 'undo': {
+          const wasAuto = (await db(ctx).from('bills').select('auto_approved, status').eq('tenant_id', ctx.tenantId).eq('id', base.billId).maybeSingle()).data as { auto_approved?: boolean; status: string } | null
+          saved = await reopenBill(db(ctx), { ...base, reason: str(args.note) || null })
+          text = `Back to ${saved.status === 'needs_matching' ? 'needing a job' : 'needing approval'}.${wasAuto?.auto_approved && wasAuto.status === 'approved' ? ' It had approved itself, so auto-approve for that trade is now off.' : ''}`
           break
+        }
         case 'set_amount': {
           const amount = typeof args.amount === 'number' ? args.amount : NaN
           if (!(amount > 0)) return { text: 'What amount should be paid (inc GST)?', isError: true }

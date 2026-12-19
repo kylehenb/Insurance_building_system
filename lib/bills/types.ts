@@ -152,6 +152,8 @@ export interface Bill {
   variation_card_id?: string | null
   /** The payment run it's in (lib/bills/runs.ts) */
   payment_run_id?: string | null
+  /** Approved by itself (per-trade auto-approve, §28.10) */
+  auto_approved?: boolean
   created_at: string
   updated_at: string
 }

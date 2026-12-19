@@ -35,6 +35,7 @@ import { approveBankChange, enterBankDetails, rejectBankChange } from '@/lib/bil
 import type { OverAllocationReason } from '@/lib/bills/types'
 import { cancelRun, createRun, exportRun, markRunPaid, removeLine, savePaymentSettings } from '@/lib/bills/runs'
 import { sendRemittances } from '@/lib/bills/remittance'
+import { setTradeAutoApprove } from '@/lib/bills/auto-approve'
 import type { SupabaseClient as AnyClient } from '@supabase/supabase-js'
 import { sendText } from '@/lib/phone/texts'
 import { displayPhone, toE164 } from '@/lib/phone/numbers'
@@ -568,6 +569,20 @@ const remittanceSend: Operation<RemittanceSend> = {
   },
 }
 
+type BillAutoApprove = { tradeId: string; enabled: boolean }
+
+const billAutoApprove: Operation<BillAutoApprove> = {
+  async describe(p, ctx) {
+    const db = ctx.service as unknown as AnyClient
+    const { data: trade } = await db.from('trades').select('business_name').eq('tenant_id', ctx.tenantId).eq('id', p.tradeId).maybeSingle()
+    return { summary: `Turn ${p.enabled ? 'on' : 'off'} auto-approve for ${(trade?.business_name as string | undefined) ?? 'a trade'}'s invoices`, jobId: null }
+  },
+  async run(p, ctx) {
+    await setTradeAutoApprove(ctx.service as unknown as AnyClient, { tenantId: ctx.tenantId, userId: ctx.requesterId ?? '', tradeId: p.tradeId, enabled: p.enabled })
+    return 'Done.'
+  },
+}
+
 export const OPERATIONS = {
   'work_order.send': workOrderSend,
   'documents.send': documentsSend,
@@ -594,6 +609,7 @@ export const OPERATIONS = {
   'bank.decide': bankDecide,
   'payment_run.act': paymentRunAct,
   'remittance.send': remittanceSend,
+  'bill.auto_approve': billAutoApprove,
   'voice.tool': voiceTool,
 } satisfies Record<string, Operation<never>>
 
@@ -631,4 +647,5 @@ export const OPERATION_ACTIONS: Record<Exclude<OperationKey, 'voice.tool'>, Perm
   'bank.decide': 'bills.bank_details',
   'payment_run.act': 'bills.pay',
   'remittance.send': 'bills.remittance',
+  'bill.auto_approve': 'bills.approve',
 }

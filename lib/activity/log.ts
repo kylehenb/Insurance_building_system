@@ -137,6 +137,7 @@ export const SYSTEM_EVENTS = {
   'invoice.paid': 'Invoice paid',
   'schedule.auto': 'Put on the schedule from your email',
   'bill.received': 'Trade invoice received',
+  'bill.auto_approved': 'Trade invoice approved by itself',
 } as const
 export type SystemEvent = keyof typeof SYSTEM_EVENTS
 
