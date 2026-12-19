@@ -33,7 +33,12 @@ export async function recordSentMessage(params: {
 
   // Replies sent through the app already wrote their own outbound row
   if (msg.threadId) {
-    const since = new Date(new Date(msg.receivedAt).getTime() - APP_REPLY_DEDUP_WINDOW_MS).toISOString()
+    // Only an app reply sent around the same time: with no upper bound, one
+    // reply sent through the app hid every earlier email the office sent from
+    // Gmail in the same thread (same "Re:" subject)
+    const at = new Date(msg.receivedAt).getTime()
+    const since = new Date(at - APP_REPLY_DEDUP_WINDOW_MS).toISOString()
+    const until = new Date(at + APP_REPLY_DEDUP_WINDOW_MS).toISOString()
     const { count } = await db
       .from('communications')
       .select('id', { count: 'exact', head: true })
@@ -43,6 +48,7 @@ export async function recordSentMessage(params: {
       .eq('source', 'manual_reply')
       .eq('subject', msg.subject)
       .gte('created_at', since)
+      .lte('created_at', until)
     if ((count ?? 0) > 0) return 'duplicate_app_reply'
   }
 
