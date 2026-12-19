@@ -243,7 +243,7 @@ export async function listActivity(
       createdAt: r.created_at,
       user: { id: r.user_id, name: r.user_id ? names.get(r.user_id) ?? null : null },
       action: r.action,
-      actionLabel: r.action === 'approval.decide' ? 'Decide an approval' : SYSTEM_EVENTS[r.action as SystemEvent] ?? permissionAction(r.action)?.label ?? r.action,
+      actionLabel: r.action === 'approval.decide' ? 'Decide an approval' : r.action === 'job.milestone' ? 'Job milestone' : SYSTEM_EVENTS[r.action as SystemEvent] ?? permissionAction(r.action)?.label ?? r.action,
       summary: r.summary,
       via: r.via as ActivityVia,
       outcome: r.outcome as ActivityOutcome,

@@ -5,6 +5,7 @@ import { isFieldAppJob } from '@/lib/jobs/field-app'
 import { mailDb } from '@/lib/mail/sync'
 import { AI_FEATURE, planJob, type PlanResult } from './planner'
 import { triageJob } from './triage'
+import { fillJobThreads } from '@/lib/communications/fill-thread'
 import type { JobPlan } from './plan'
 import { planSettings, plansOn, plansTenants } from './settings'
 
@@ -58,9 +59,12 @@ export async function lookAtJob(db: SupabaseClient, tenantId: string, jobId: str
   const { data } = await db.from('jobs').select('id, job_number, insurer, plan').eq('tenant_id', tenantId).eq('id', jobId).maybeSingle()
   const job = data as { id: string; job_number: string; insurer: string | null; plan: JobPlan | null } | null
   if (!job || isFieldAppJob(job)) return { jobId, job: job?.job_number ?? '', made: false, size: 'none' }
+  // Every message of the job's conversations on the feed first, so the first
+  // look sees what was missing too (planJob is then told not to do it again)
+  await fillJobThreads(db, tenantId, jobId)
   const sorted = opts.size ? { size: opts.size, why: '' } : await triageJob(db, { tenantId, jobId, jobNumber: job.job_number, plan: job.plan, signals: opts.signals, client: opts.client })
   if (sorted.size === 'none') return { jobId, job: job.job_number, made: false, size: 'none', why: sorted.why }
-  const out = await planJob(db, tenantId, jobId, { client: opts.client, at: opts.at, signals: opts.signals, size: sorted.size, hint: sorted.why || undefined })
+  const out = await planJob(db, tenantId, jobId, { client: opts.client, at: opts.at, signals: opts.signals, size: sorted.size, hint: sorted.why || undefined, fill: false })
   return { ...out, size: sorted.size, why: sorted.why }
 }
 
