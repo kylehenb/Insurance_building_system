@@ -4,14 +4,17 @@ import { callTool, type McpContext, type McpTool } from '@/lib/mcp/server'
 import { MCP_TOOLS } from '@/lib/mcp/tools'
 import { fitJobAttachments, hasAttachArgs, loadJobAttachments, storeJobAttachments } from '@/lib/mcp/tools/job-attachments'
 import { plainTextToRichHtml } from '@/lib/email/rich-text'
+import { stripSignOff } from '@/lib/email/sign-off'
 import { ComposeError, discardDraft, openDraft, startCompose } from '@/lib/mail/compose'
 import { isComposeMode, type ComposeStart } from '@/lib/mail/compose-rules'
 import { getThreadDetail } from '@/lib/mail/list'
 import { getMailbox, mailDb } from '@/lib/mail/sync'
 import { randomUUID } from 'crypto'
+import { logError } from '@/lib/health/errors'
 import { CardError, cardThreadId, getCard, type ActionCard, type CardStep, type StepDraft } from './cards'
-import { describeStep, isStepTool } from './propose'
+import { cleanStepArgs, describeStep, isStepTool } from './propose'
 import { applyEdits, cleanEdits, stepFields, type StepField } from './step-fields'
+import { stepChanges, type StepChanges } from './step-changes'
 
 // One action card step, opened on the card: its details as a form, a preview
 // of what it acts on (the order to lodge, the standard email a work order or
@@ -54,6 +57,8 @@ export type StepDetail = {
   preview: { title: string; text: string } | null
   record: StepRecord | null
   note: string | null
+  /** A report or quote step: each thing it changes, as it is now and as it will be */
+  changes: StepChanges | null
 }
 
 function findStep(card: ActionCard | null, stepId: string): CardStep {
@@ -114,7 +119,15 @@ export async function stepDetail(
     }
   }
 
-  return { fields, preview, record, note: NOTES[step.tool] ?? null }
+  let changes: StepChanges | null = null
+  try {
+    changes = await stepChanges(step, tools, ctx)
+  } catch (err) {
+    await logError('action-step-changes', err, { tenantId, detail: { cardId, stepId } })
+    changes = { title: 'What will change', items: [], notes: ['What this step changes couldn\'t be read just now.'] }
+  }
+
+  return { fields, preview, record, note: NOTES[step.tool] ?? null, changes }
 }
 
 /** Steps can change until they've run, on a card still to do */
@@ -190,7 +203,7 @@ export async function addStep(
   if (card.steps.length >= MAX_CARD_STEPS) throw new CardError(`A card has at most ${MAX_CARD_STEPS} steps`)
   // The tool's own arguments only; a step about the conversation is about this card's
   const known = (tool.inputSchema.properties ?? {}) as Record<string, unknown>
-  const cleaned = Object.fromEntries(Object.entries(args).filter(([k, v]) => k in known && v !== null && v !== undefined && v !== ''))
+  const cleaned = cleanStepArgs(tool, Object.fromEntries(Object.entries(args).filter(([k, v]) => k in known && v !== null && v !== undefined && v !== '')))
   const thread = cardThreadId(card)
   if ('conversation_id' in known && !cleaned.conversation_id && thread) cleaned.conversation_id = thread
   const { summary, kind } = describeStep(tool, cleaned)
@@ -262,7 +275,8 @@ export async function stepCompose(tenantId: string, cardId: string, stepId: stri
     cc: typeof a.cc === 'string' ? a.cc : start.cc,
     bcc: typeof a.bcc === 'string' ? a.bcc : start.bcc,
     subject: s('subject') || start.subject,
-    body: s('body') ? plainTextToRichHtml(s('body')) : start.body,
+    // Cards written before sign-offs were taken out may still have one: the signature is added below
+    body: s('body') ? plainTextToRichHtml(stripSignOff(s('body'))) : start.body,
   }
   // The job photos, files and documents the AI chose, as send_email attaches them
   if (jobId && hasAttachArgs(a)) {

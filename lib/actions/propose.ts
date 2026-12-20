@@ -6,6 +6,8 @@ import type { McpContext, McpTool } from '@/lib/mcp/server'
 import { MCP_TOOLS } from '@/lib/mcp/tools'
 import { getJobSummary } from '@/lib/mcp/tools/jobs'
 import { readConversation } from '@/lib/mcp/tools/mailbox'
+import { REPORT_FIELD_LABELS } from '@/lib/mcp/tools/reports'
+import type { ReportTextField } from '@/lib/reports/edit'
 import { getThreadDetail } from '@/lib/mail/list'
 import { getMailbox, mailDb } from '@/lib/mail/sync'
 import type { Situation } from '@/lib/learning/events'
@@ -14,6 +16,8 @@ import { CATEGORIES, CardError, cardActor, claimQueued, getCard, isCategory, PRI
 import { cardLearning, cardSituation, recordCardInstruction } from './learning'
 import { orderUpdateBrief } from '@/lib/insurer-orders/order-update'
 import { trackAi } from '@/lib/health/ai-usage'
+import { stripSignOff } from '@/lib/email/sign-off'
+import { phoneConfigured } from '@/lib/phone/twilio'
 import { SET_ASIDE_RULE } from './set-aside'
 
 // Making an action card: Claude (Haiku) reads the conversation and the whole
@@ -47,10 +51,28 @@ const LEFT_OUT = new Set([
  */
 const RECORD_KEEPING = new Set(['add_job_note', 'file_conversation'])
 
+/**
+ * The business phone's actions: only offered once the virtual number is
+ * connected (tech spec §30), so a card never carries a text that can't go.
+ * They switch on by themselves when it is.
+ */
+const PHONE_ACTIONS = new Set(['send_text', 'call_phone'])
+
 /** The tools offered while making a card */
-export function cardTools(tools: McpTool[], source: ActionCard['source'], instructed: boolean): McpTool[] {
+export function cardTools(tools: McpTool[], source: ActionCard['source'], instructed: boolean, phone = phoneConfigured()): McpTool[] {
   return tools.filter(t => !LEFT_OUT.has(t.name)
+    && (phone || !PHONE_ACTIONS.has(t.name))
     && (instructed || !RECORD_KEEPING.has(t.name) || (source === 'appointment' && t.name === 'add_job_note')))
+}
+
+/**
+ * A step's arguments as recorded on a card. An email's body loses any sign-off
+ * the AI wrote: the company signature is added to every email, so it would
+ * carry two.
+ */
+export function cleanStepArgs(tool: Pick<McpTool, 'name'>, args: Record<string, unknown>): Record<string, unknown> {
+  if ((tool.name === 'send_email' || tool.name === 'save_draft') && typeof args.body === 'string') return { ...args, body: stripSignOff(args.body) }
+  return args
 }
 
 /** A tool a card can carry as a step: an action (not a read), and not one cards leave out */
@@ -97,10 +119,11 @@ export const CARD_SYSTEM_PROMPT = `You prepare action cards in IRC Master, the j
 How it works:
 - The conversation and the job file are below. Use the read tools to check anything else you need (other emails on the job, documents, work orders, signing, excess, orders). Don't guess facts.
 - To propose a step, call the tool you would use to do it (send_email, send_work_order, send_documents, send_for_signature, lodge_order, create_order_from_email, set_job_excess_decision, organise_emails…). Nothing runs: each call is recorded as a step on the card. Propose at most ${MAX_PROPOSED_STEPS} steps, in the order they should happen, and only steps the email or the job actually calls for.
-- Replies: send_email with mode "reply" and the conversation_id. Write the body as plain text in the office's voice — friendly, short, Australian English, a greeting with the person's first name. No sign-off or signature: the company signature is added. Don't promise dates, amounts or anything the job file doesn't support; if something needs the office to decide, leave a clear [placeholder] for them.
+- Replies: send_email with mode "reply" and the conversation_id. Write the body as plain text in the office's voice — friendly, short, Australian English, a greeting with the person's first name. No sign-off or signature: the company signature is added. Don't promise dates, amounts or anything the job file doesn't support. If something needs deciding, make the call from the job file and the emails and say why in reasoning (the office corrects it if it's wrong, and IRC learns from that); use a [placeholder] only for a fact nothing in the system can tell you.
 - Record-keeping is automatic, never a step: every email (in and out) and everything done on a job is already in the job's Comms feed. Don't propose job notes that record what an email says or what a step did, and don't propose filing. If the conversation isn't on a job and you're sure which job it's about, give its job_number in finish_card and it's filed there automatically; if it isn't job related at all, set admin true. If filing is all it needs, nothing needs doing (needs_action false).
 - If it's an insurer's new work order that hasn't become an order, propose create_order_from_email.
 - Notifications, newsletters, receipts, spam-like mail, thank-yous and FYIs need nothing: call finish_card with needs_action false (you may propose organise_emails archive if it's clutter).
+- DO IT RATHER THAN HAND IT BACK. A report to finish: propose update_report with the fields written out from the notes, photos and emails (not generate_from_notes, so the office sees the words). A quote to build or change: create_quote or edit_quote_items with the lines. Something to check or confirm: check it yourself with the read tools and say in reasoning what you found — or, if the evidence isn't there, the call you made and what you went on ("Couldn't confirm X — no email from Y; going with Z because …").
 - Pick the category the office files this to-do under: invoice (a bill to pay), attend_submit (a site to attend, or a report or quote to finish and submit), or other.
 - If the user starred the email themselves (said in the first message), it stays on their list whatever you decide — still say what it's about and suggest steps if any help.
 - The first message may show THE OFFICE MANUAL (how this office works, for this stage, insurer and people) and what was TAUGHT OR LEARNED SINCE it was written, or LESSONS FROM THE OFFICE'S PAST DECISIONS, and WHAT THE OFFICE DID IN SIMILAR PAST CASES. Their habits there outweigh your own defaults — who to write to and copy in, how they word things, which steps they keep, drop or add — but only where this case matches in the ways that matter. Say in reasoning when a past case shaped a step.
@@ -138,6 +161,33 @@ export function describeStep(tool: McpTool, args: Record<string, unknown>): { su
       const on = !when ? '' : /^\d+$/.test(when) ? ` in ${when} days` : /^\d+\s*[a-z]/i.test(when) ? ` in ${when}` : ` on ${when}`
       const note = s('note')
       return { summary: `Remind me${on}${s('who') ? ` to follow up with ${s('who')}` : ''}: ${note.length > 80 ? `${note.slice(0, 80)}…` : note}`, kind: 'change' }
+    }
+    case 'update_report': {
+      const fields = args.fields && typeof args.fields === 'object' ? Object.keys(args.fields as object) : []
+      const parts = [
+        ...(fields.length ? [`write ${fields.map(k => (REPORT_FIELD_LABELS[k as ReportTextField] ?? k).toLowerCase()).join(', ')}`] : []),
+        ...(typeof args.raw_notes === 'string' ? ['save the raw notes'] : []),
+        ...(args.generate_from_notes === true ? ['AI-write it from the notes'] : []),
+        ...(args.lock === true ? ['lock it'] : args.lock === false ? ['unlock it'] : []),
+      ]
+      return { summary: `Update the report${parts.length ? `: ${parts.join('; ')}` : ''}`, kind: 'change' }
+    }
+    case 'update_quote': {
+      const parts = [
+        ...(s('status') ? [`mark ${s('status').replace(/_/g, ' ')}`] : []),
+        ...(typeof args.builders_margin_pct === 'number' ? [`margin ${args.builders_margin_pct}%`] : []),
+        ...(typeof args.notes === 'string' ? ['change its notes'] : []),
+      ]
+      return { summary: `Update the quote${parts.length ? `: ${parts.join(', ')}` : ''}`, kind: 'change' }
+    }
+    case 'edit_quote_items': {
+      const n = (k: string) => (Array.isArray(args[k]) ? (args[k] as unknown[]).length : 0)
+      const parts = [
+        ...(n('add') ? [`add ${n('add')} line${n('add') === 1 ? '' : 's'}`] : []),
+        ...(n('update') ? [`change ${n('update')}`] : []),
+        ...(n('remove') ? [`remove ${n('remove')}`] : []),
+      ]
+      return { summary: `Edit the quote's lines${parts.length ? `: ${parts.join(', ')}` : ''}`, kind: 'change' }
     }
     case 'organise_emails':
       return { summary: `${s('action').replace('_', ' ') || 'Organise'} the conversation`.replace(/^./, c => c.toUpperCase()), kind: 'filing' }
@@ -265,8 +315,9 @@ export async function generateCard(
             text = `Not recorded: a card has at most ${MAX_PROPOSED_STEPS} steps. Call finish_card.`
             isError = true
           } else {
-            const { summary, kind } = describeStep(tool, args)
-            steps.push({ id: randomUUID(), tool: tool.name, args, summary, kind })
+            const recorded = cleanStepArgs(tool, args)
+            const { summary, kind } = describeStep(tool, recorded)
+            steps.push({ id: randomUUID(), tool: tool.name, args: recorded, summary, kind })
             text = `Recorded as step ${steps.length} ("${summary}") for the user to confirm. It has NOT been done.`
           }
         }

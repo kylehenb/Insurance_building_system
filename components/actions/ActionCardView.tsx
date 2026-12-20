@@ -37,10 +37,23 @@ interface Props {
   todos?: CardWithContext[]
 }
 
-/** A job's card text: what's going on, then the owner's own work ("Yours to do:" lines, lib/plans/apply.ts cardText) */
-export function splitJobText(description: string | null): { brief: string; desk: string[] } {
-  const [brief, rest] = (description ?? '').split(/\n\nYours to do:\n/)
-  return { brief: brief.trim(), desk: (rest ?? '').split('\n').map(l => l.replace(/^- /, '').trim()).filter(Boolean) }
+export type JobCheck = { result: 'confirmed' | 'assumed'; text: string }
+
+const lines = (block: string | undefined) => (block ?? '').split('\n').map(l => l.replace(/^- /, '').trim()).filter(Boolean)
+
+/**
+ * A job's card text (lib/plans/apply.ts cardText): what's going on, what IRC
+ * checked or decided itself ("IRC checked:" lines, each confirmed or assumed),
+ * then what only the owner can do ("Yours to do:" lines).
+ */
+export function splitJobText(description: string | null): { brief: string; checks: JobCheck[]; desk: string[] } {
+  const [head, rest] = (description ?? '').split(/\n\nYours to do:\n/)
+  const [brief, checked] = head.split(/\n\nIRC checked:\n/)
+  const checks = lines(checked).map(l => {
+    const m = l.match(/^\[(confirmed|assumed)\]\s*(.*)$/)
+    return m ? { result: m[1] as JobCheck['result'], text: m[2] } : { result: 'assumed' as const, text: l }
+  })
+  return { brief: brief.trim(), checks, desk: lines(rest) }
 }
 
 const STATUS_NOTE: Partial<Record<CardWithContext['status'], string>> = {
@@ -307,6 +320,21 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
                   <p className="ac-summary">{jobText.brief}</p>
                 </>
               )}
+              {jobText.checks.length > 0 && (
+                <>
+                  <div className="ac-sec">What IRC checked</div>
+                  <ul className="ac-checks">
+                    {jobText.checks.map(c => (
+                      <li key={c.text} className={`r-${c.result}`}>
+                        <span className="ac-check-tag" title={c.result === 'confirmed' ? 'The job file or emails show it' : 'No proof found — IRC made the call; correct it if it\'s wrong'}>
+                          {c.result === 'confirmed' ? '✓ Confirmed' : '? Assumed'}
+                        </span>
+                        <span>{c.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
               <div className="ac-sec">What needs doing</div>
               <div className="ac-task">{card.title}</div>
             </>
@@ -517,6 +545,11 @@ const CARD_CSS = `
   .ac-sec { margin: 12px 0 0; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--subtle); }
   .ac-sec + .ac-summary { margin-top: 3px; }
   .ac-task { margin-top: 3px; font-weight: 600; color: var(--ink); line-height: 1.4; }
+  .ac-checks { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .ac-checks li { display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--body); line-height: 1.4; }
+  .ac-check-tag { flex-shrink: 0; font-size: 10px; font-weight: 600; border-radius: 8px; padding: 0 6px; border: 0.5px solid var(--line-strong); }
+  .ac-checks .r-confirmed .ac-check-tag { color: var(--success, #3a7d44); border-color: currentColor; }
+  .ac-checks .r-assumed .ac-check-tag { color: var(--gold-dark, #8a6d1f); border-color: currentColor; background: var(--warn-bg, transparent); }
   .ac-desk { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .ac-desk li { display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--ink); line-height: 1.4; }
   .ac-desk-tag { flex-shrink: 0; font-size: 10px; font-weight: 600; color: var(--grey-600); border: 0.5px solid var(--line-strong); border-radius: 8px; padding: 0 6px; }

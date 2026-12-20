@@ -63,9 +63,13 @@ async function settle(db: SupabaseClient, card: OpenCard, v: ExistingVerdict, ti
   return 'closed'
 }
 
-/** The job's card as it'll read: the brief, then the owner's own work */
+/** The job's card as it'll read: the brief, what IRC checked or decided itself (and on what), then what only the owner can do */
 export const cardText = (card: JobCard) =>
-  [card.brief, card.desk.length ? `Yours to do:\n${card.desk.map(d => `- ${d}`).join('\n')}` : ''].filter(Boolean).join('\n\n') || null
+  [
+    card.brief,
+    card.checks?.length ? `IRC checked:\n${card.checks.map(c => `- [${c.result}] ${c.what}${c.why ? ` — ${c.why}` : ''}`).join('\n')}` : '',
+    card.desk.length ? `Yours to do:\n${card.desk.map(d => `- ${d}`).join('\n')}` : '',
+  ].filter(Boolean).join('\n\n') || null
 
 export async function applyPlan(db: SupabaseClient, p: {
   tenantId: string

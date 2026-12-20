@@ -31,6 +31,7 @@ vi.mock('@/lib/mcp/tools', () => ({ MCP_TOOLS: TOOLS }))
 vi.mock('../propose', () => ({
   describeStep: (t: { title: string }, a: Row) => ({ summary: `${t.title}${a.to ? ` to ${a.to}` : ''}${a.note ? ` — ${a.note}` : ''}`, kind: 'change' }),
   isStepTool: (t: { annotations: { readOnlyHint?: boolean } }) => !t.annotations.readOnlyHint,
+  cleanStepArgs: (_t: unknown, a: Row) => a,
 }))
 vi.mock('@/lib/mail/sync', () => ({ getMailbox: async () => ({ id: 'mb1', tenant_id: 't1' }), mailDb: () => db }))
 vi.mock('@/lib/mail/list', () => ({ getThreadDetail: async () => ({ messages: [{ id: 'm1', labelIds: ['INBOX'] }, { id: 'm2', labelIds: ['DRAFT'] }] }) }))

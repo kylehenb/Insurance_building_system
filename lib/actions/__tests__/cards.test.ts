@@ -274,6 +274,23 @@ describe('generateCard', () => {
     expect(names('appointment', false)).not.toContain('file_conversation')
   })
 
+  it('offers texting and calls only once the business number is connected', async () => {
+    const { cardTools } = await import('../propose')
+    const phone = [{ name: 'send_text', annotations: {} }, { name: 'call_phone', annotations: {} }, { name: 'send_email', annotations: {} }]
+    expect(cardTools(phone as never, 'plan', false, false).map(t => t.name)).toEqual(['send_email'])
+    expect(cardTools(phone as never, 'plan', false, true).map(t => t.name)).toEqual(['send_text', 'call_phone', 'send_email'])
+  })
+
+  it('records an email step without a sign-off (the signature is added) and says what a report or quote step changes', async () => {
+    const { cleanStepArgs, describeStep } = await import('../propose')
+    expect(cleanStepArgs({ name: 'send_email' }, { body: 'Hi Casey,\n\nBooked.\n\nKind regards,\nIRC', to: 'a@b.c' })).toEqual({ body: 'Hi Casey,\n\nBooked.', to: 'a@b.c' })
+    expect(cleanStepArgs({ name: 'add_job_note' }, { note: 'Regards' })).toEqual({ note: 'Regards' })
+    const t = (name: string) => ({ name, title: name }) as never
+    expect(describeStep(t('update_report'), { report_id: 'r1', fields: { cause_of_damage: 'x', conclusion: 'y' }, lock: true }).summary).toBe('Update the report: write cause of damage, conclusion; lock it')
+    expect(describeStep(t('update_quote'), { quote_id: 'q1', status: 'ready', builders_margin_pct: 22 }).summary).toBe('Update the quote: mark ready, margin 22%')
+    expect(describeStep(t('edit_quote_items'), { quote_id: 'q1', add: [{}, {}], remove: ['i1'] }).summary).toBe('Edit the quote\'s lines: add 2 lines, remove 1')
+  })
+
   it("follows the office's instructions over its own view, with the earlier suggestion for context", async () => {
     tables.action_queue = [{ id: 'k1', tenant_id: 't1', source: 'email', source_ref: 'th1', status: 'generating', attempts: 1, title: 'Reply to Casey',
       steps: [{ id: 's1', tool: 'send_email', args: {}, summary: 'Reply to casey@gmail.com', kind: 'email' }] }]

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { categoryFor, nextLook, perthTime, priorityFor, readCard, readKept, readPlan, readVerdicts } from '../plan'
+import { categoryFor, nextLook, perthTime, priorityFor, readCard, readChecks, readKept, readPlan, readVerdicts } from '../plan'
+import { cardText } from '../apply'
 import { breaksAt, groupBriefing } from '../briefing'
 import { readyToPlan, QUIET_MS, MAX_WAIT_MS, PRESENT_MAX_MS } from '../run'
 
@@ -13,9 +14,24 @@ describe('reading the plan', () => {
     expect(perthTime('nonsense')).toBeNull()
   })
 
+  it('reads what IRC checked or decided itself, and writes it on the card between the brief and the owner\'s lines', () => {
+    const checks = readChecks([
+      { what: 'Homeowner knows Friday', result: 'confirmed', why: 'Trufix email Thu 3 Dec' },
+      { what: 'Accept the new date', result: 'maybe', why: 'calm job, first slip' },
+      { what: '', result: 'confirmed' },
+    ])
+    expect(checks).toEqual([
+      { what: 'Homeowner knows Friday', result: 'confirmed', why: 'Trufix email Thu 3 Dec' },
+      { what: 'Accept the new date', result: 'assumed', why: 'calm job, first slip' },
+    ])
+    expect(cardText({ title: 't', brief: 'Moved to Fri.', desk: ['Be on site'], checks, breaks_at: null, why_then: null, who: null })).toBe(
+      'Moved to Fri.\n\nIRC checked:\n- [confirmed] Homeowner knows Friday — Trufix email Thu 3 Dec\n- [assumed] Accept the new date — calm job, first slip\n\nYours to do:\n- Be on site',
+    )
+  })
+
   it('reads the job\'s one card, or none when there\'s nothing to do', () => {
     expect(readCard({ title: 'Move the plasterer to Fri', brief: 'Sparky can\'t do Monday.', breaks_at: '2026-12-05', desk: ['Finish the BAR', '', 7] })).toEqual({
-      title: 'Move the plasterer to Fri', brief: 'Sparky can\'t do Monday.', desk: ['Finish the BAR'], breaks_at: '2026-12-05T00:00:00.000Z', why_then: null, who: null,
+      title: 'Move the plasterer to Fri', brief: 'Sparky can\'t do Monday.', desk: ['Finish the BAR'], checks: [], breaks_at: '2026-12-05T00:00:00.000Z', why_then: null, who: null,
     })
     expect(readCard(undefined)).toBeNull()
     expect(readCard({ title: '  ' })).toBeNull()

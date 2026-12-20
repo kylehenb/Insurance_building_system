@@ -8,7 +8,7 @@ import { getJobHistory, getJobSummary } from '@/lib/mcp/tools/jobs'
 import { fillJobThreads } from '@/lib/communications/fill-thread'
 import { cardActor, CARD_COLUMNS, isPersonsOwn, THEN_TOOL, type ActionCard, type CardStep } from '@/lib/actions/cards'
 import { cardLearning, cardSituation } from '@/lib/actions/learning'
-import { cardTools, describeStep } from '@/lib/actions/propose'
+import { cardTools, cleanStepArgs, describeStep } from '@/lib/actions/propose'
 import { spokenDue } from '@/lib/actions/followups'
 import { isFieldAppJob } from '@/lib/jobs/field-app'
 import { trackAi } from '@/lib/health/ai-usage'
@@ -78,7 +78,20 @@ const FINISH: Anthropic.Beta.BetaTool = {
         properties: {
           title: { type: 'string', description: 'What needs doing, a few words: "Move the plasterer to Fri 11th".' },
           brief: { type: 'string', description: 'What\'s going on, short — one or two spoken sentences: what happened and what it means for the job, with the reason for what you suggest. The title and steps say what to do; the card already shows the address and job number.' },
-          desk: { type: 'array', items: { type: 'string' }, description: 'Work only the owner does, nothing to send (finish a report or quote). Usually none.' },
+          desk: { type: 'array', items: { type: 'string' }, description: 'Only what no tool can do: be on site, sign something in person, a call that truly can\'t be a message. Say why IRC can\'t do it. Usually none — reports, quotes, decisions and checks are IRC\'s to do.' },
+          checks: {
+            type: 'array',
+            description: 'What you checked or decided yourself instead of leaving it to the owner, with the evidence: confirmed when the job file or emails show it, assumed when you made the call without proof (say what you went on and what would prove it).',
+            items: {
+              type: 'object',
+              properties: {
+                what: { type: 'string', description: 'The thing checked or decided: "Homeowner knows about Monday\'s install", "Accept Trufix\'s new date".' },
+                result: { type: 'string', enum: ['confirmed', 'assumed'] },
+                why: { type: 'string', description: 'The evidence or reasoning, short: "Trufix\'s email Thu 3 Dec: booked with Wendy" / "no reply from the homeowner; trade usually books direct".' },
+              },
+              required: ['what', 'result', 'why'],
+            },
+          },
           breaks_at: { type: 'string', description: 'Perth date or date-time when leaving it undone starts to cost: a trade arriving, an insurer KPI, a promised date.' },
           why_then: { type: 'string', description: 'What breaks then, in a line.' },
           who: { type: 'string', description: 'Who it mainly concerns.' },
@@ -126,12 +139,17 @@ WHAT TO RECORD.
 - The job's card: one decision for the owner with every step that goes out. Record a step by calling the action tool (send_email, send_work_order, book_trade_visit, set_follow_up…). Steps are NOT run — they are recorded for the owner to confirm. Usually 1-4 steps.
 - If the job already has a card (shown with its steps), rewrite it for the job as it is now: keep_steps lists the steps still right exactly as they are (don't record them again); record only new or changed ones.
 - A STEP THAT NEEDS AN EARLIER ONE DONE FIRST: when something can only be prepared once a step before it has run — the work orders don't exist until the quote is approved, so they can't be sent yet; an invoice can't go before it's made — record the earlier step as usual, then call then_step for what follows (e.g. "Send the work orders to the trades"). Don't leave it off the card or say it in the brief instead: the owner says yes to the whole thing at once, and IRC prepares the then-steps, ready to check, the moment the earlier ones are done.
-- Before writing an email, read get_office_memory for who it's to and follow it. Emails are short and plain, in the office's voice, signed off as the office. Reply in the existing conversation when there is one.
-- Work only the owner does (finish a report or quote after a visit) goes in the card's desk lines, with no step. When rewriting the card, keep the desk lines that are still to do.
+- Before writing an email, read get_office_memory for who it's to and follow it. Emails are short and plain, in the office's voice, with a greeting but NO sign-off or signature (no "Kind regards, IRC"): the company signature is added to every email automatically. Reply in the existing conversation when there is one.
+- DO THE WORK, DON'T HAND IT BACK. The owner wants IRC to do everything it possibly can; desk lines ("Yours") are the last resort.
+  - A report to write or finish: record update_report with the fields written out in full (from the site notes, photos, field app, emails and job file) — not generate_from_notes, so the owner sees the exact words on the card. Only a report with nothing at all to write from is a desk line.
+  - A quote to build or change: record create_quote or edit_quote_items with the lines (find_line_items for library and earlier lines and rates). Mark what you couldn't price in the line's description rather than leaving the quote to the owner.
+  - A decision (accept or push back on a date, which trade, whether to chase): make it, record the steps that carry it out, and say the reason in the brief. If it's wrong the owner corrects it on the card, and IRC learns from that.
+  - Something to "check" or "confirm": check it yourself with the read tools (emails, notes, work orders, schedule, signing, excess, documents). Put each in checks: confirmed with the evidence, or — when the evidence isn't there — assumed, with what you went on, and carry on as if it's true (adding a step that gets the proof, e.g. asking the trade, when it matters). Never make "check X" or "confirm X" a desk line.
+  - Desk lines only for what no tool can do (be on site, sign in person, a call that truly can't be a message), each saying why IRC can't. When rewriting the card, keep the desk lines that are still to do and turn any IRC can now do into steps.
 - No card when there is nothing for the owner to do: the job is waiting on someone with a follow-up set, or what came in was a thank-you or a bare acknowledgement. Never "check progress" or "see how it's going".
 - breaks_at: when leaving it undone starts to cost. Be concrete: the floorer arrives Monday 7am, so the lockbox code must be sent by Sunday.
 - The other cards, waits and checks open on the job are listed: give each a verdict. What the job's card now does is covered.
-- THE OFFICE'S OWN TO-DOS AND REMINDERS belong on the job's card, in context with the rest — not beside it. Work each one in where it fits: a step if IRC can do it (an email, a booking), or a desk line if only the owner can (a call, finishing a quote), worded with what's going on now, and say covered. A to-do still to do means there IS something for the owner: make the card. Say done when it has clearly happened, or the job has moved on so it no longer makes sense (stale, overtaken, irrelevant) — the reason says which, plainly. Keep only when it truly can't go on the card yet.
+- THE OFFICE'S OWN TO-DOS AND REMINDERS belong on the job's card, in context with the rest — not beside it. Work each one in where it fits: a step if IRC can do it (an email, a booking, a report or quote drafted), or a desk line only if no tool can (a site visit, a call that can't be a message), worded with what's going on now, and say covered. A to-do still to do means there IS something for the owner: make the card. Say done when it has clearly happened, or the job has moved on so it no longer makes sense (stale, overtaken, irrelevant) — the reason says which, plainly. Keep only when it truly can't go on the card yet.
 - next_look_at: when to look again if nothing happens.
 - Use the read tools for anything you need that isn't shown (an email in full, the schedule, a work order, a trade's contact). Don't guess emails or numbers.
 - THE OFFICE MANUAL, LESSONS and PAST CASES, if shown, are how this office works and has treated cards like these: follow them (what was taught since the manual was written wins where they differ).
@@ -326,8 +344,9 @@ export async function planJob(
               text = `Not recorded: at most ${MAX_STEPS} new steps on the card.`
               isError = true
             } else {
-              const { summary, kind } = describeStep(tool, args)
-              steps.push({ id: randomUUID(), tool: tool.name, args, summary, kind })
+              const recorded = cleanStepArgs(tool, args)
+              const { summary, kind } = describeStep(tool, recorded)
+              steps.push({ id: randomUUID(), tool: tool.name, args: recorded, summary, kind })
               text = `Recorded as step ${steps.length} ("${summary}") for the owner to confirm. It has NOT been done.`
             }
           }

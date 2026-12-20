@@ -6,7 +6,8 @@ import type { StepDetail } from '@/lib/actions/steps'
 import type { StepField } from '@/lib/actions/step-fields'
 
 // A step on an action card, opened: what it will do in full (the note's
-// text, the order to lodge, the work order or documents and their email),
+// text, the order to lodge, the work order or documents and their email,
+// and for a report or quote step each change beside what's there now),
 // with its details editable before it runs. Saving changes the step, not the
 // job — that happens when the step is done; Do steps on the card saves what's
 // still unsaved here first. An order can be corrected
@@ -106,7 +107,18 @@ export function StepPanel({ card, step, editable, onCard, onMessage, registerFlu
   if (error) return <div className="sp sp-note is-error">{error}</div>
   if (!detail) return <div className="sp sp-note">Loading…</div>
 
-  const empty = !detail.fields.length && !detail.preview && !detail.record && !detail.note
+  const changes = detail.changes
+  // Fields a change row shows in its place ("Proposed"), not again in the form below
+  const inRows = new Set((changes?.items ?? []).map(i => i.field).filter((f): f is string => !!f && detail.fields.some(d => d.key === f)))
+  const formFields = detail.fields.filter(f => !inRows.has(f.key))
+  const empty = !formFields.length && !detail.preview && !detail.record && !detail.note && !changes
+  const stepButtons = editable && Object.keys(stepChanges).length > 0 && (
+    <div className="sp-actions">
+      <button type="button" className="ac-btn primary" disabled={!!busy} onClick={saveStep}>{busy === 'step' ? 'Saving…' : 'Save changes'}</button>
+      <button type="button" className="ac-btn" disabled={!!busy} onClick={() => setValues(valuesOf(detail.fields))}>Undo changes</button>
+      <span className="sp-hint">Nothing is done until you do the step.</span>
+    </div>
+  )
 
   return (
     <div className="sp">
@@ -127,17 +139,43 @@ export function StepPanel({ card, step, editable, onCard, onMessage, registerFlu
         </section>
       )}
 
-      {detail.fields.length > 0 && (
+      {changes && (
         <section className="sp-section">
-          {(detail.record || detail.preview) && <div className="sp-title">This step</div>}
-          <Form fields={detail.fields} values={values} disabled={!editable || !!busy} onChange={(k, v) => setValues(r => ({ ...r, [k]: v }))} />
-          {editable && Object.keys(stepChanges).length > 0 && (
-            <div className="sp-actions">
-              <button type="button" className="ac-btn primary" disabled={!!busy} onClick={saveStep}>{busy === 'step' ? 'Saving…' : 'Save changes'}</button>
-              <button type="button" className="ac-btn" disabled={!!busy} onClick={() => setValues(valuesOf(detail.fields))}>Undo changes</button>
-              <span className="sp-hint">Nothing is done until you do the step.</span>
+          <div className="sp-title">{changes.title}</div>
+          {changes.items.length > 0 && (
+            <div className="sp-changes">
+              {changes.items.map((c, i) => {
+                const field = c.field ? detail.fields.find(f => f.key === c.field) : undefined
+                return (
+                  <div key={`${c.label}-${i}`} className={`sp-change k-${c.kind}`}>
+                    <div className="sp-change-label">{c.label}</div>
+                    <div className="sp-change-cols">
+                      <div className="sp-change-col was">
+                        <span className="sp-change-tag">Now</span>
+                        <div className="sp-change-text">{c.before ?? <i>{c.kind === 'add' ? 'Nothing yet' : 'Empty'}</i>}</div>
+                      </div>
+                      <div className="sp-change-col will">
+                        <span className="sp-change-tag">{c.kind === 'remove' ? 'Removed' : 'Proposed'}</span>
+                        {field
+                          ? <FieldInput field={field} value={values[field.key]} disabled={!editable || !!busy} onChange={v => setValues(r => ({ ...r, [field.key]: v }))} />
+                          : <div className="sp-change-text">{c.after ?? <i>{c.kind === 'remove' ? 'Taken off' : 'Cleared'}</i>}</div>}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
             </div>
           )}
+          {changes.notes.map(n => <div key={n} className="sp-note sp-change-note">{n}</div>)}
+          {inRows.size > 0 && stepButtons}
+        </section>
+      )}
+
+      {formFields.length > 0 && (
+        <section className="sp-section">
+          {(detail.record || detail.preview || changes) && <div className="sp-title">This step</div>}
+          <Form fields={formFields} values={values} disabled={!editable || !!busy} onChange={(k, v) => setValues(r => ({ ...r, [k]: v }))} />
+          {stepButtons}
         </section>
       )}
 
@@ -154,6 +192,29 @@ export function StepPanel({ card, step, editable, onCard, onMessage, registerFlu
   )
 }
 
+/** One field's control, as the form and a change row show it */
+function FieldInput({ field: f, value: v, disabled, onChange }: {
+  field: StepField
+  value: Values[string] | undefined
+  disabled: boolean
+  onChange(value: string | boolean): void
+}) {
+  const text = v === null || v === undefined ? '' : String(v)
+  return f.type === 'textarea' ? (
+    <textarea value={text} disabled={disabled} rows={Math.min(14, Math.max(3, text.split('\n').length + 1))} onChange={e => onChange(e.target.value)} />
+  ) : f.type === 'select' ? (
+    <select value={text} disabled={disabled} onChange={e => onChange(e.target.value)}>
+      <option value="">—</option>
+      {f.options?.map(o => <option key={o} value={o}>{o.replace(/_/g, ' ')}</option>)}
+    </select>
+  ) : f.type === 'checkbox' ? (
+    <input type="checkbox" checked={v === true} disabled={disabled} onChange={e => onChange(e.target.checked)} />
+  ) : (
+    <input value={text} disabled={disabled} inputMode={f.type === 'number' ? 'decimal' : undefined}
+      placeholder={f.type === 'list' ? 'Comma separated' : undefined} onChange={e => onChange(e.target.value)} />
+  )
+}
+
 function Form({ fields, values, disabled, onChange }: {
   fields: StepField[]
   values: Values
@@ -162,28 +223,12 @@ function Form({ fields, values, disabled, onChange }: {
 }) {
   return (
     <div className="sp-form">
-      {fields.map(f => {
-        const v = values[f.key]
-        const text = v === null || v === undefined ? '' : String(v)
-        return (
-          <label key={f.key} className={`sp-field t-${f.type}`} title={f.hint}>
-            <span>{f.label}</span>
-            {f.type === 'textarea' ? (
-              <textarea value={text} disabled={disabled} rows={Math.min(14, Math.max(3, text.split('\n').length + 1))} onChange={e => onChange(f.key, e.target.value)} />
-            ) : f.type === 'select' ? (
-              <select value={text} disabled={disabled} onChange={e => onChange(f.key, e.target.value)}>
-                <option value="">—</option>
-                {f.options?.map(o => <option key={o} value={o}>{o.replace(/_/g, ' ')}</option>)}
-              </select>
-            ) : f.type === 'checkbox' ? (
-              <input type="checkbox" checked={v === true} disabled={disabled} onChange={e => onChange(f.key, e.target.checked)} />
-            ) : (
-              <input value={text} disabled={disabled} inputMode={f.type === 'number' ? 'decimal' : undefined}
-                placeholder={f.type === 'list' ? 'Comma separated' : undefined} onChange={e => onChange(f.key, e.target.value)} />
-            )}
-          </label>
-        )
-      })}
+      {fields.map(f => (
+        <label key={f.key} className={`sp-field t-${f.type}`} title={f.hint}>
+          <span>{f.label}</span>
+          <FieldInput field={f} value={values[f.key]} disabled={disabled} onChange={v => onChange(f.key, v)} />
+        </label>
+      ))}
     </div>
   )
 }
@@ -209,5 +254,24 @@ const PANEL_CSS = `
   .sp-actions .ac-btn { font-size: 12px; padding: 4px 12px; }
   .sp-hint { font-size: 11px; color: var(--faint); }
   .sp-preview { margin: 0; max-height: 280px; overflow: auto; font: inherit; font-size: 12px; line-height: 1.5; color: var(--body); white-space: pre-wrap; }
-  @media (max-width: 560px) { .sp-field { flex-direction: column; align-items: stretch; } .sp-field > span { width: auto; } }
+  .sp-changes { display: flex; flex-direction: column; gap: 10px; }
+  .sp-change { border-left: 3px solid var(--line-strong); padding-left: 10px; }
+  .sp-change.k-add { border-left-color: var(--success, #3a7d44); }
+  .sp-change.k-remove { border-left-color: var(--danger-dark); }
+  .sp-change.k-change { border-left-color: var(--gold); }
+  .sp-change-label { font-size: 12px; font-weight: 600; color: var(--ink); margin-bottom: 4px; }
+  .sp-change-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .sp-change-col { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .sp-change-tag { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--faint); }
+  .sp-change-text { font-size: 12px; line-height: 1.5; color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .sp-change-col.was .sp-change-text { color: var(--subtle); }
+  .k-remove .sp-change-col.was .sp-change-text { text-decoration: line-through; }
+  .sp-change-col.will .sp-change-text { color: var(--ink); }
+  .sp-change-col textarea, .sp-change-col input:not([type=checkbox]), .sp-change-col select { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; line-height: 1.5; color: var(--ink); padding: 5px 8px; border: 0.5px solid var(--line-strong); border-radius: 6px; background: var(--paper); resize: vertical; }
+  .sp-change-col :disabled { background: var(--surface-3); color: var(--body); }
+  .sp-change-note { margin-top: 8px; }
+  @media (max-width: 560px) {
+    .sp-field { flex-direction: column; align-items: stretch; } .sp-field > span { width: auto; }
+    .sp-change-cols { grid-template-columns: 1fr; }
+  }
 `

@@ -48,11 +48,28 @@ export type JobCard = {
   title: string
   /** What happened and what it means for the job, with the reason for accepting or pushing back. Spoken-friendly */
   brief: string
-  /** Work only the owner does (finish a report or quote): lines on the card, nothing to send */
+  /** Work only a person can do (attend site, a call that can't be a message): lines on the card, nothing to send */
   desk: string[]
+  /** What IRC checked or decided itself before writing the card, and on what evidence */
+  checks: PlanCheck[]
   breaks_at: string | null
   why_then: string | null
   who: string | null
+}
+
+/** How sure IRC is of something it checked: the evidence shows it, or it made the call without proof */
+export const CHECK_RESULTS = ['confirmed', 'assumed'] as const
+export type CheckResult = typeof CHECK_RESULTS[number]
+/** Something IRC checked or decided for the owner instead of asking them: "Trufix has the lockbox code" — confirmed, "their email of Thu 3 Dec quotes it" */
+export type PlanCheck = { what: string; result: CheckResult; why: string }
+
+export function readChecks(v: unknown): PlanCheck[] {
+  return (Array.isArray(v) ? v : []).slice(0, 6).flatMap(raw => {
+    const x = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+    const what = clip(str(x.what), 200)
+    if (!what) return []
+    return [{ what, result: oneOf(CHECK_RESULTS, x.result, 'assumed'), why: clip(str(x.why), 300) }]
+  })
 }
 
 /** The job's card's source_ref: one live card per job */
@@ -87,6 +104,7 @@ export function readCard(v: unknown): JobCard | null {
     title,
     brief: clip(str(x.brief), 900),
     desk: (Array.isArray(x.desk) ? x.desk : []).map(d => clip(str(d), 200)).filter(Boolean).slice(0, 5),
+    checks: readChecks(x.checks),
     breaks_at: breaks ? breaks.toISOString() : null,
     why_then: clip(str(x.why_then), 300) || null,
     who: clip(str(x.who), 120) || null,

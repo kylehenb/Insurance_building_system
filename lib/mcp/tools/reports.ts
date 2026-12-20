@@ -24,7 +24,7 @@ import {
 /** Characters of each field read out; the data has them in full */
 const FIELD_TEXT_CHARS = 500
 
-const FIELD_LABELS: Record<ReportTextField, string> = {
+export const REPORT_FIELD_LABELS: Record<ReportTextField, string> = {
   attendance_date: 'Date of attendance', attendance_time: 'Time of attendance', person_met: 'Person met', assessor_name: 'Assessor',
   property_address: 'Property address', insured_name: 'Insured', claim_number: 'Claim number', loss_type: 'Loss type',
   property_description: 'Property description', incident_description: 'Incident description', cause_of_damage: 'Cause of damage',
@@ -69,8 +69,8 @@ function describe(v: ReportView): string {
   const filled = REPORT_TEXT_FIELDS.filter(k => typeof v.fields[k] === 'string' && (v.fields[k] as string).trim())
   return [
     headline(v),
-    ...filled.map(k => `${FIELD_LABELS[k]}: ${clip((v.fields[k] as string).trim())}`),
-    ...(v.empty_fields.length ? [`Still empty: ${v.empty_fields.map(k => FIELD_LABELS[k]).join(', ')}.`] : []),
+    ...filled.map(k => `${REPORT_FIELD_LABELS[k]}: ${clip((v.fields[k] as string).trim())}`),
+    ...(v.empty_fields.length ? [`Still empty: ${v.empty_fields.map(k => REPORT_FIELD_LABELS[k]).join(', ')}.`] : []),
   ].join('\n')
 }
 
@@ -128,7 +128,7 @@ export const getReport: McpTool = {
 const FIELDS_SCHEMA = {
   type: 'object',
   description: 'Report fields to set (each replaces what\'s there). Dates YYYY-MM-DD, times HH:MM.',
-  properties: Object.fromEntries(REPORT_TEXT_FIELDS.filter(k => k !== 'raw_report_notes').map(k => [k, { type: 'string', description: FIELD_LABELS[k] }])),
+  properties: Object.fromEntries(REPORT_TEXT_FIELDS.filter(k => k !== 'raw_report_notes').map(k => [k, { type: 'string', description: REPORT_FIELD_LABELS[k] }])),
   additionalProperties: false,
 }
 
@@ -143,7 +143,7 @@ async function writeReport(reportId: string, reportType: string, args: Record<st
 
   if (Object.keys(fields).length) {
     await updateReport(ctx.supabase, ctx.tenantId, reportId, fields)
-    done.push(...Object.keys(fields).map(k => FIELD_LABELS[k as ReportTextField].toLowerCase()))
+    done.push(...Object.keys(fields).map(k => REPORT_FIELD_LABELS[k as ReportTextField].toLowerCase()))
   }
 
   if (args.generate_from_notes === true) {
@@ -156,7 +156,7 @@ async function writeReport(reportId: string, reportType: string, args: Record<st
     for (const k of REPORT_TEXT_FIELDS) if (k !== 'raw_report_notes' && typeof draft[k] === 'string' && draft[k].trim()) drafted[k] = draft[k]
     if (Object.keys(drafted).length) {
       await updateReport(ctx.supabase, ctx.tenantId, reportId, drafted)
-      done.push(`AI draft written from the notes (${Object.keys(drafted).map(k => FIELD_LABELS[k as ReportTextField].toLowerCase()).join(', ')})`)
+      done.push(`AI draft written from the notes (${Object.keys(drafted).map(k => REPORT_FIELD_LABELS[k as ReportTextField].toLowerCase()).join(', ')})`)
     } else {
       done.push('AI draft returned nothing to fill in')
     }

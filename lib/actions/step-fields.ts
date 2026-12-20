@@ -14,7 +14,7 @@ export type StepField = {
   value: string | number | boolean | null
 }
 
-type Schema = { type?: string; enum?: unknown[]; description?: string; items?: { type?: string } }
+type Schema = { type?: string; enum?: unknown[]; description?: string; items?: { type?: string }; properties?: Record<string, Schema> }
 
 /** Never changed by hand: which conversation or message, and the tools' own "are you sure" switches */
 const FIXED = new Set(['conversation_id', 'message_id', 'draft_only', 'draft_id', 'send_anyway', 'resend'])
@@ -41,11 +41,41 @@ function fieldType(prop: Schema): StepFieldType | null {
 
 const properties = (schema: Record<string, unknown>) => (schema.properties ?? {}) as Record<string, Schema>
 
-/** The step's details a person may change, as a form */
-export function stepFields(schema: Record<string, unknown>, args: Record<string, unknown>): StepField[] {
+/** An object made only of text (a report's fields): each one is a field of its own, "fields.cause_of_damage" */
+const isTextGroup = (prop: Schema | undefined) =>
+  prop?.type === 'object' && !!prop.properties && Object.values(prop.properties).length > 0 && Object.values(prop.properties).every(p => p.type === 'string' && !p.enum)
+
+/** Short text in a group (dates, names, numbers) is a line; the rest is a box */
+const SHORT_SUB = /date|time|name|number|address|type|template/
+
+/** A field's schema, including one inside a text group ("fields.conclusion") */
+function propFor(props: Record<string, Schema>, key: string): Schema | undefined {
+  const [top, sub] = key.split('.', 2)
+  return sub === undefined ? props[top] : isTextGroup(props[top]) ? props[top].properties![sub] : undefined
+}
+
+/**
+ * The step's details a person may change, as a form. A text group shows only
+ * the parts the step sets (a report step's fields it writes), unless every
+ * part is asked for (allGroups, for what a change may set).
+ */
+export function stepFields(schema: Record<string, unknown>, args: Record<string, unknown>, { allGroups = false }: { allGroups?: boolean } = {}): StepField[] {
   const fields: StepField[] = []
   for (const [key, prop] of Object.entries(properties(schema))) {
     if (FIXED.has(key) || ID_KEY.test(key)) continue
+    if (isTextGroup(prop)) {
+      const given = args[key] && typeof args[key] === 'object' ? args[key] as Record<string, unknown> : {}
+      for (const [sub, p] of Object.entries(prop.properties!)) {
+        if (!allGroups && typeof given[sub] !== 'string') continue
+        fields.push({
+          key: `${key}.${sub}`,
+          label: p.description ?? label(sub),
+          type: SHORT_SUB.test(sub) ? 'text' : 'textarea',
+          value: typeof given[sub] === 'string' ? given[sub] as string : null,
+        })
+      }
+      continue
+    }
     let type = fieldType(prop)
     if (!type) continue
     if (type === 'text' && LONG.has(key)) type = 'textarea'
@@ -64,7 +94,7 @@ export function stepFields(schema: Record<string, unknown>, args: Record<string,
 
 /** Names of the arguments a change may set */
 export function editableKeys(schema: Record<string, unknown>): string[] {
-  return stepFields(schema, {}).map(f => f.key)
+  return stepFields(schema, {}, { allGroups: true }).map(f => f.key)
 }
 
 /**
@@ -78,7 +108,7 @@ export function cleanEdits(schema: Record<string, unknown>, edits: Record<string
   for (const key of editableKeys(schema)) {
     if (!edits || !(key in edits)) continue
     const v = edits[key]
-    const type = fieldType(props[key])
+    const type = fieldType(propFor(props, key) ?? {})
     if (v === null || v === '' || v === undefined) { out[key] = null; continue }
     if (type === 'number') {
       const n = typeof v === 'number' ? v : Number(String(v).replace(/[$,\s]/g, ''))
@@ -96,7 +126,20 @@ export function cleanEdits(schema: Record<string, unknown>, edits: Record<string
 
 /** The step's arguments with those changes made (cleared ones taken out) */
 export function applyEdits(args: Record<string, unknown>, cleaned: Record<string, unknown>): Record<string, unknown> {
-  const next = { ...args, ...cleaned }
-  for (const [k, v] of Object.entries(cleaned)) if (v === null) delete next[k]
+  const next: Record<string, unknown> = { ...args }
+  for (const [k, v] of Object.entries(cleaned)) {
+    const [top, sub] = k.split('.', 2)
+    if (sub === undefined) {
+      if (v === null) delete next[top]
+      else next[top] = v
+      continue
+    }
+    // A part of a text group (a report field): set or cleared within it
+    const group = { ...(next[top] && typeof next[top] === 'object' ? next[top] as Record<string, unknown> : {}) }
+    if (v === null) delete group[sub]
+    else group[sub] = v
+    if (Object.keys(group).length) next[top] = group
+    else delete next[top]
+  }
   return next
 }

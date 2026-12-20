@@ -24,9 +24,9 @@ export const todo = {
 
 describe('the job\'s card', () => {
   it('splits what\'s going on from the owner\'s own work', () => {
-    expect(splitJobText(jobCard.description)).toEqual({ brief: 'Cabinets went in on 7 Dec and the plumber signed off on 10 Dec. Only the completion check is left.', desk: ['Finish the completion report'] })
-    expect(splitJobText('Just a brief')).toEqual({ brief: 'Just a brief', desk: [] })
-    expect(splitJobText(null)).toEqual({ brief: '', desk: [] })
+    expect(splitJobText(jobCard.description)).toEqual({ brief: 'Cabinets went in on 7 Dec and the plumber signed off on 10 Dec. Only the completion check is left.', checks: [], desk: ['Finish the completion report'] })
+    expect(splitJobText('Just a brief')).toEqual({ brief: 'Just a brief', checks: [], desk: [] })
+    expect(splitJobText(null)).toEqual({ brief: '', checks: [], desk: [] })
   })
 
   it('leads with the address, then what\'s going on, then what needs doing with the steps, desk work and to-dos', () => {
@@ -42,6 +42,24 @@ describe('the job\'s card', () => {
     expect(html).toContain('Your to-do')
     expect(html).toContain('Call insured about the splashback')
     expect(html).not.toContain('Yours to do:')
+  })
+
+  it('shows what IRC checked itself — confirmed or assumed — before what needs doing', () => {
+    const description = 'Trufix moved the install to Fri.\n\nIRC checked:\n- [confirmed] Homeowner knows Friday — Trufix\'s email Thu 3 Dec\n- [assumed] Painter can follow on Mon — no reply yet; asked in step 2\n\nYours to do:\n- Be on site for the handover'
+    expect(splitJobText(description)).toEqual({
+      brief: 'Trufix moved the install to Fri.',
+      checks: [
+        { result: 'confirmed', text: 'Homeowner knows Friday — Trufix\'s email Thu 3 Dec' },
+        { result: 'assumed', text: 'Painter can follow on Mon — no reply yet; asked in step 2' },
+      ],
+      desk: ['Be on site for the handover'],
+    })
+    const html = renderToStaticMarkup(<ActionCardView card={{ ...jobCard, description } as CardWithContext} onChanged={() => {}} />)
+    expect(html).toContain('What IRC checked')
+    expect(html).toContain('✓ Confirmed')
+    expect(html).toContain('? Assumed')
+    expect(html.indexOf('What IRC checked')).toBeLessThan(html.indexOf('What needs doing'))
+    expect(html).not.toContain('IRC checked:')
   })
 
   it('leaves other cards as they were', () => {

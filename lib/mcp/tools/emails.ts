@@ -2,6 +2,7 @@ import type { McpTool, McpToolResult } from '@/lib/mcp/server'
 import { spokenDate } from '@/lib/mcp/tools/work-orders'
 import { isToolResult, jobFromArgs } from '@/lib/mcp/tools/excess'
 import { ReplyError, replyToEmail } from '@/lib/communications/reply'
+import { stripSignOff } from '@/lib/email/sign-off'
 import { ATTACH_PROPERTIES, fitJobAttachments, hasAttachArgs, loadJobAttachments, skippedText, type JobAttachment } from '@/lib/mcp/tools/job-attachments'
 
 // Email by voice: what's come in on a job (or isn't on a job yet), reading
@@ -155,7 +156,7 @@ export const replyToEmailTool: McpTool = {
   title: 'Reply to email',
   description: [
     'Replies to an incoming email in the same conversation, to whoever sent it, from the office address, with the company signature and the email quoted underneath as a Gmail reply has — like the Reply box in the app — and records it on the job.',
-    'Write the reply as plain text in the user\'s words (a short greeting and sign-off are fine; don\'t add commitments they didn\'t make).',
+    'Write the reply as plain text in the user\'s words, with a short greeting but NO sign-off or signature — the company signature is added automatically. Don\'t add commitments they didn\'t make.',
     'ONLY call this after reading back who it goes to and the full reply, and the user has clearly said yes.',
     'attach_photos_pdf: ["all"] attaches all the email\'s job\'s photos as one photos PDF (numbers/labels for some); attach_photos ("2", "45-47", a label) / attach_files / attach_documents attach a few photos as separate files, uploaded files and quotes/reports/invoices (job_number if the email isn\'t on a job); say which in the read-back.',
     'The same reply on the same conversation within 10 minutes is refused as a likely repeat unless send_anyway: true.',
@@ -178,7 +179,8 @@ export const replyToEmailTool: McpTool = {
 
   async run(args, ctx): Promise<McpToolResult> {
     const id = typeof args.email_id === 'string' ? args.email_id.trim() : ''
-    const body = typeof args.body === 'string' ? args.body.trim() : ''
+    // The company signature is added: a sign-off in the text would make two
+    const body = typeof args.body === 'string' ? stripSignOff(args.body.trim()) : ''
     if (!UUID_RE.test(id)) return { text: 'Email not found — use list_job_emails for its id.', isError: true }
     if (!body) return { text: 'What should the reply say?', isError: true }
 

@@ -20,6 +20,7 @@ import {
 } from '@/lib/mcp/tools/job-attachments'
 import { CATEGORIES, cardsForThreads, isCategory, starredThreadIds, type RowStar } from '@/lib/actions/cards'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { stripSignOff } from '@/lib/email/sign-off'
 
 // The office mailbox by voice — the Mail page's own functions (lib/mail):
 // what's in a folder or a search, reading a conversation, archive / bin /
@@ -264,7 +265,7 @@ export const sendEmailTool: McpTool = {
   description: [
     'Writes and sends an email from the office mailbox, as the Mail page does: a new email, or a reply, reply all or forward of a message from read_conversation (the conversation_id alone answers its latest message).',
     'Replies go to the sender (reply_all adds everyone else) in the same conversation with the quoted email underneath; the company signature is added. to/cc/bcc replace the usual recipients.',
-    'Write the body as plain text in the user\'s words (a short greeting and sign-off are fine; don\'t add commitments they didn\'t make).',
+    'Write the body as plain text in the user\'s words, with a short greeting but NO sign-off or signature ("Kind regards, IRC") — the company signature is added automatically, and a sign-off at the end of the body is taken off. Don\'t add commitments they didn\'t make.',
     'send_at (Perth time, e.g. "2026-10-26T08:00") schedules it instead. To leave it for the user to review and send, use save_draft instead.',
     'Outside Perth send hours (weekdays 6:30am-7pm, weekends and public holidays 8am-4pm) it is scheduled for the next opening instead and the reply says when; send_now: true sends straight away — only when the user says so ("send it now", it\'s urgent).',
     'ONLY call this after reading back who it goes to, the subject, the whole text, the attachments and when it will send, and the user has clearly said yes.',
@@ -305,7 +306,8 @@ export const sendEmailTool: McpTool = {
     if (str(args.send_at) && !sendAt) return { text: 'send_at must be a date and time, e.g. 2026-10-26T08:00.', isError: true }
     const held = sendAt || args.draft_only === true ? null : await heldUntil(ctx, args.send_now === true)
     if (str(args.draft_id)) return sendSavedDraft(str(args.draft_id), sendAt, ctx, held)
-    const body = str(args.body)
+    // The company signature is added: a sign-off in the text would make two
+    const body = stripSignOff(str(args.body))
     if (!body) return { text: 'What should the email say?', isError: true }
 
     const mailbox = await getMailbox(ctx.tenantId)
@@ -448,7 +450,7 @@ export const saveDraftTool: McpTool = {
         if (typeof args.cc === 'string') state.cc = args.cc
         if (typeof args.bcc === 'string') state.bcc = args.bcc
         if (str(args.subject)) state.subject = str(args.subject)
-        if (str(args.body)) state.body = plainTextToRichHtml(str(args.body))
+        if (str(args.body)) state.body = plainTextToRichHtml(stripSignOff(str(args.body)))
         if (job) state.jobId = job.id
         else job = await jobById(ctx, state.jobId)
 
@@ -482,7 +484,7 @@ export const saveDraftTool: McpTool = {
           cc: typeof args.cc === 'string' ? args.cc : start.cc,
           bcc: typeof args.bcc === 'string' ? args.bcc : start.bcc,
           subject: str(args.subject) || start.subject,
-          body: plainTextToRichHtml(str(args.body)),
+          body: plainTextToRichHtml(stripSignOff(str(args.body))),
         }
         if (!job) job = await jobById(ctx, state.jobId)
       }
