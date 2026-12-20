@@ -337,6 +337,20 @@ export async function markDocumentSent(service: Service, tenantId: string, doc: 
       await markInvoiceSent(service, tenantId, ref.id)
       return { ref, description: `${doc.title} marked sent` }
     }
+    if (ref.kind === 'tcc') {
+      // The clearance certificate is the job's completion sign-off: the insured
+      // confirmed the repairs. Recorded once — a re-send keeps the first.
+      const call = ref.tcc ?? tccCallDetails({})
+      const notes = `Clearance certificate: ${call.method || 'contact'} on ${call.date || 'no date'}${call.time ? ` at ${call.time}` : ''}${call.completedBy ? `, completed by ${call.completedBy}` : ''}`
+      const { data } = await service
+        .from('jobs')
+        .update({ completion_approved_at: new Date().toISOString(), completion_approved_method: call.method || null, completion_approved_notes: notes })
+        .eq('id', doc.job.id).eq('tenant_id', tenantId).is('completion_approved_at', null)
+        .select('id')
+      if (!data?.length) return null
+      await recomputeAndSaveStage(doc.job.id)
+      return { ref, description: 'Completion sign-off recorded on the job' }
+    }
   } catch (err) {
     console.error(`[document-send] could not mark ${ref.kind} ${ref.id} sent:`, err)
   }

@@ -112,6 +112,7 @@ export const sendClearanceCertificate: McpTool = {
   description: [
     'Fills in and emails a job\'s clearance certificate (Telephone Clearance Certificate, TCC) as a PDF — the insured confirmed the repairs are complete and they\'re satisfied —',
     'exactly like the quote\'s "Telephone Clearance Certificate" → Email, to the insurer by the TCC template.',
+    'Sending it records the job\'s completion sign-off (the first time only), which moves the job on from awaiting sign-off.',
     'ONLY call this after get_clearance_certificate, once you have read back the call details, recipients and warnings and the user has clearly said yes.',
     'Pass the same call details as the preview. Leave out to, cc, subject and body for the standard email.',
     'The same certificate to the same people within 10 minutes is refused as a likely repeat; pass resend: true only if the user confirms.',

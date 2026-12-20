@@ -242,6 +242,24 @@ describe('sendDocumentEmail', () => {
     expect(result.statusChanges).toEqual([])
   })
 
+  it('records the clearance certificate as the job\'s completion sign-off, once', async () => {
+    const tcc = { kind: 'tcc' as const, id: fx.QUOTE_ID, tcc: { date: '18 December 2026', time: '10:15 AM', method: 'Email', completedBy: 'Sam' } }
+    const result = await sendDocumentEmail([tcc], ctx)
+    expect(db.jobs[0]).toMatchObject({
+      completion_approved_method: 'Email',
+      completion_approved_notes: 'Clearance certificate: Email on 18 December 2026 at 10:15 AM, completed by Sam',
+    })
+    expect(typeof db.jobs[0].completion_approved_at).toBe('string')
+    expect(result.statusChanges.map(c => c.description)).toEqual(['Completion sign-off recorded on the job'])
+    expect(recompute).toHaveBeenCalledWith(fx.JOB_ID)
+    expect(db.quotes[0].status).toBe('ready') // the quote isn't marked sent
+
+    db.jobs[0].completion_approved_at = '2026-12-01T00:00:00Z'
+    const again = await sendDocumentEmail([{ ...tcc, tcc: { ...tcc.tcc, method: 'Phone call' } }], ctx)
+    expect(again.statusChanges).toEqual([])
+    expect(db.jobs[0]).toMatchObject({ completion_approved_at: '2026-12-01T00:00:00Z', completion_approved_method: 'Email' })
+  })
+
   it('marks only a draft invoice sent (and so syncs it to accounting)', async () => {
     await sendDocumentEmail([{ kind: 'invoice', id: fx.INVOICE_ID }], ctx)
     expect(markInvoiceSent).toHaveBeenCalledWith(fakeClient, fx.TENANT_ID, fx.INVOICE_ID)
