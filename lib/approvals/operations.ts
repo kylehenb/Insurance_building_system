@@ -24,6 +24,8 @@ import { spokenSendAt } from '@/lib/mail/schedule-rules'
 import { getMailbox } from '@/lib/mail/sync'
 import { getLesson, setLessonActive } from '@/lib/learning/lessons'
 import { setAutoConfirm } from '@/lib/learning/auto-confirm'
+import { decideStage } from '@/lib/learning/promote'
+import { SITUATION_LABELS, STAGE_LABELS, isSituationType, type Stage } from '@/lib/learning/stages'
 import { setPlanSettings, type PlanSwitches } from '@/lib/plans/settings'
 import { closeJobs, reopenJob } from '@/lib/jobs/close'
 import { updateFieldJobDetails } from '@/lib/jobs/field-job-details'
@@ -370,6 +372,23 @@ const autoConfirmSet: Operation<{ feature: string; kind: string; enabled: boolea
   },
 }
 
+// Watch → try → on its own (tech spec §24.13): the owner's yes or not yet to
+// IRC's offer for a kind of job, or a stage set outright
+type CardStageChoice = { kind: string; accept?: boolean; stage?: Stage }
+const cardStageSet: Operation<CardStageChoice> = {
+  async describe(p) {
+    const label = isSituationType(p.kind) ? SITUATION_LABELS[p.kind].toLowerCase() : p.kind
+    const summary = p.stage ? `Set "${label}" jobs to ${STAGE_LABELS[p.stage].toLowerCase()}`
+      : p.accept ? `Say yes to IRC's offer on "${label}" jobs` : `Say not yet to IRC's offer on "${label}" jobs`
+    return { summary, jobId: null }
+  },
+  async run(p, ctx) {
+    if (!ctx.requesterId) throw new Error('Changing what IRC does needs someone to run as')
+    const choice = p.stage ? { stage: p.stage } : { accept: !!p.accept }
+    return (await decideStage(ctx.service as unknown as SupabaseClient, ctx.tenantId, ctx.requesterId, p.kind, choice)).text
+  },
+}
+
 // Job plans (tech spec §26): on or off, the daily cap and the insurer slip
 const jobPlansSet: Operation<Partial<PlanSwitches>> = {
   async describe(p) {
@@ -622,6 +641,7 @@ export const OPERATIONS = {
   'mail.schedule': mailSchedule,
   'lesson.status': lessonStatus,
   'auto_confirm.set': autoConfirmSet,
+  'card_stage.set': cardStageSet,
   'job_plans.set': jobPlansSet,
   'health.suggestion': healthSuggestion,
   'bill.decide': billDecide,
@@ -661,6 +681,7 @@ export const OPERATION_ACTIONS: Record<Exclude<OperationKey, 'voice.tool'>, Perm
   'mail.schedule': 'mail.send',
   'lesson.status': 'settings.edit',
   'auto_confirm.set': 'settings.edit',
+  'card_stage.set': 'settings.edit',
   'job_plans.set': 'settings.edit',
   'health.suggestion': 'health.view',
   'bill.decide': 'bills.approve',

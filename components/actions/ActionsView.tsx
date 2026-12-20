@@ -7,6 +7,7 @@ import { ActionCardView } from './ActionCardView'
 import { FollowUps } from './FollowUps'
 import { NewTodo } from './NewTodo'
 import { AutoConfirmBanner } from '@/components/learning/AutoConfirm'
+import { StageOffers } from '@/components/learning/StageOffers'
 
 // The Action cards view on the dashboard: everything that needs the office,
 // most urgent first — the AI's suggestions for incoming email (and, later,
@@ -112,6 +113,7 @@ export function ActionsView({ onOpenConversation, onToast, onCount }: {
           />
         )}
         {view === 'upcoming' && <FollowUps onMessage={onToast} />}
+        {view === 'pending' && <StageOffers onMessage={onToast} />}
         {view === 'pending' && <AutoConfirmBanner />}
         {view === 'pending' && <ApprovalsPanel />}
         {view !== 'upcoming' && cards === null && !error && <div className="mail-empty">Loading…</div>}
