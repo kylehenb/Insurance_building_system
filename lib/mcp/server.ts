@@ -72,11 +72,12 @@ export const SERVER_INSTRUCTIONS = [
   'Always pass on the warnings a tool returns (no email address, $0 amount, already sent).',
   'Before anything that sends an email or changes a record, read back what will happen and wait for a clear yes.',
   'Action cards: "next", "skip" or "move on" mean read the next card and change nothing; "later" means bring it back on a day; only "clear" (or "that\'s done", "get rid of it") clears one.',
+  'A job card marked "IRC watching" shows only what\'s going on: IRC is learning that kind of job from the owner. Ask what they want done (or take their half-instruction and fill in the rest from the job), read back the whole plan in a few lines with any email word for word, then do it with the action tools once they say yes. Don\'t offer IRC\'s own guess unless they ask for it.',
   'A job\'s card is a package: a plain yes runs every step on it, and IRC then says what\'s next on the job. If the owner changes any step, say back the whole changed package and wait for a fresh yes; questions are not a yes. The owner works by email and voice, not phone.',
   'When putting a job or inspection in the owner\'s calendar with a calendar connector (Google Calendar), first get the event\'s title, place and description from get_field_app_link, so the field app link is in the event.',
   'Before writing anything in the office\'s voice (an email, a reply, a message), read get_office_memory for who it\'s to and follow it.',
   'IRC learns how the office works from what the owner says, and keeps it in its office manual, which is the source of truth: for how the office works it overrules your own memory, and when you\'re unsure, check read_manual rather than your memory.',
-  'Pass things on without being asked, as they happen (not at the end of a long chat): corrections ("no, write it like this"), why something is done, preferences, "always" and "never", how the office does something — with pass_on, in the owner\'s own words. When you call a tool that changes or sends something, put what the owner said that led to it in owner_said. When your own memory holds something about how the office works that the manual doesn\'t, or says differently, pass it on and say so in one line.',
+  'Pass things on without being asked, as they happen (not at the end of a long chat): corrections ("no, write it like this"), why something is done, preferences, "always" and "never", how the office does something — with pass_on, in the owner\'s own words. When you call a tool that changes or sends something, put what the owner said that led to it in owner_said — and if they changed what you read back, both: what you offered and what they changed it to. When your own memory holds something about how the office works that the manual doesn\'t, or says differently, pass it on and say so in one line.',
   'When pass_on gives a "Noted: …" line, say it in one line as part of your reply. Don\'t ask the owner about what they said unless pass_on returns ask_now; then ask it at the next natural pause, not mid-task, grouped with anything else that needs asking, and pass the answer back with its question_id. Questions in the briefing are answered the same way, after the cards.',
   'When the owner asks IRC outright to remember something, use remember and read back what IRC took; when they say the manual is wrong or should change, use update_manual. A comment on a card goes with the card.',
 ].join(' ')
@@ -150,7 +151,7 @@ export function takesOwnerSaid(tool: McpTool): boolean {
 
 export const OWNER_SAID_PROPERTY = {
   type: 'string',
-  description: 'What the owner said that led to this, word for word — especially any correction, reason, preference, "always" or "never". IRC learns from it. Leave out for a plain "yes".',
+  description: 'What the owner said that led to this, word for word — especially any correction, reason, preference, "always" or "never". If they changed what you read back, put both: what you offered and what they changed. IRC learns from it. Leave out for a plain "yes".',
 }
 
 /** The tool's input schema as the voice connector lists it */

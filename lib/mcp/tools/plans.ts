@@ -93,6 +93,7 @@ function groupText(g: BriefingGroup, i: number): string {
     ? `${i + 1}. ${g.job_number}${g.address ? `, ${g.address}` : ''}${g.health ? ` (${HEALTH[g.health]})` : ''}${g.summary ? ` — ${g.summary}` : ''}`
     : `${i + 1}. Not on a job`
   const cards = g.cards.map(c => {
+    if (c.watching) return `   - [${c.breaks_said}] ${c.title}. (IRC watching — ask the owner what to do; card ${c.card_id})`
     const steps = c.steps.length ? ` Suggested: ${c.steps.filter(s => !s.done).map(s => s.summary).join('; ') || '(all done)'}.` : c.lane === 'desk' ? ' (Desk work — yours to do.)' : ''
     return `   - [${c.breaks_said}] ${c.title}.${c.brief ? ` ${c.brief}` : ''}${steps} (card ${c.card_id})`
   })

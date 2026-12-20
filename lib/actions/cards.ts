@@ -506,6 +506,15 @@ export type CardWithContext = ActionCard & {
   follow_up_for: string | null
   /** What's happened on its job since the card was written, oldest first (lib/actions/recheck.ts) */
   changed_since: { at: string; line: string }[]
+  /** A job card of a type IRC is still watching (lib/learning/stages.ts): it shows the situation, not IRC's guess, until the owner asks to see it */
+  watching: boolean
+  /** The stage of a job card's type, if it has one */
+  stage: 'watch' | 'supervised' | 'alone' | null
+}
+
+/** Is this a job card IRC is watching, with its guess not yet asked for? */
+export function isWatching(c: Pick<ActionCard, 'source' | 'situation'>, stage: string | null): boolean {
+  return c.source === 'plan' && !!c.situation?.type && stage === 'watch' && c.situation?.guess_seen !== 'yes'
 }
 
 /** Adds the job chip and the conversation (subject, sender) each card is about */
@@ -514,12 +523,15 @@ export async function withContext(db: SupabaseClient, tenantId: string, cards: A
   const threadIds = [...new Set(cards.map(cardThreadId).filter((id): id is string => !!id))]
   const userIds = [...new Set(cards.map(c => c.follow_up?.created_by).filter((id): id is string => !!id))]
   const { cardChanges, changeLine } = await import('./recheck-rules')
-  const [{ data: jobs }, { data: threads }, { data: users }, changes] = await Promise.all([
+  const typed = cards.some(c => c.source === 'plan' && c.situation?.type)
+  const [{ data: jobs }, { data: threads }, { data: users }, changes, { data: stageRows }] = await Promise.all([
     jobIds.length ? db.from('jobs').select('id, job_number, insured_name, property_address').eq('tenant_id', tenantId).in('id', jobIds) : Promise.resolve({ data: [] }),
     threadIds.length ? db.from('mail_threads').select('gmail_thread_id, subject, participants, last_message_at, unread').eq('tenant_id', tenantId).in('gmail_thread_id', threadIds) : Promise.resolve({ data: [] }),
     userIds.length ? db.from('users').select('id, name').eq('tenant_id', tenantId).in('id', userIds) : Promise.resolve({ data: [] }),
     cardChanges(db, tenantId, cards).catch((): Awaited<ReturnType<typeof cardChanges>> => new Map()),
+    typed ? db.from('card_stages').select('situation_type, stage').eq('tenant_id', tenantId) : Promise.resolve({ data: [] }),
   ])
+  const stageByType = new Map(((stageRows as { situation_type: string; stage: string }[] | null) ?? []).map(s => [s.situation_type, s.stage]))
   const nameById = new Map(((users as { id: string; name: string }[] | null) ?? []).map(u => [u.id, u.name]))
   type ThreadRow = { gmail_thread_id: string; subject: string | null; participants: { name: string; email: string; me: boolean }[]; last_message_at: string | null; unread: boolean }
   const jobById = new Map(((jobs as CardWithContext['job'][] | null) ?? []).map(j => [j!.id, j]))
@@ -534,6 +546,11 @@ export async function withContext(db: SupabaseClient, tenantId: string, cards: A
       conversation: t ? { subject: t.subject, from: sender ? sender.name || sender.email : null, last_message_at: t.last_message_at, unread: t.unread } : null,
       follow_up_for: c.follow_up?.created_by ? nameById.get(c.follow_up.created_by) ?? null : null,
       changed_since: (changes.get(c.id) ?? []).slice(-5).map(ch => ({ at: ch.at, line: changeLine(ch) })),
+      ...(() => {
+        const type = c.source === 'plan' ? c.situation?.type : null
+        const stage = type ? (stageByType.get(type) ?? 'watch') as CardWithContext['stage'] : null
+        return { stage, watching: isWatching(c, stage) }
+      })(),
     }
   })
 }

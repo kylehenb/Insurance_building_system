@@ -139,6 +139,11 @@ export async function tellCard(db: SupabaseClient, tenantId: string, userId: str
   const pinned = opts.stepId && card.steps.some(s => s.id === opts.stepId) ? opts.stepId : null
 
   const open = card.status === 'pending' || card.status === 'failed'
+  // A watched job card: what IRC would have done is frozen as its guess before the owner's words change it (lib/learning/guesses.ts)
+  if (open && card.source === 'plan' && card.job_id) {
+    const { snapshotGuess } = await import('@/lib/learning/guesses')
+    await snapshotGuess(db, { tenantId, jobId: card.job_id, card })
+  }
   const { data: job } = card.job_id ? await db.from('jobs').select('insurer').eq('tenant_id', tenantId).eq('id', card.job_id).maybeSingle() : { data: null }
   // Nothing to ask about a closed card that isn't on a job: it's teaching
   const routed: Routed = open || card.job_id

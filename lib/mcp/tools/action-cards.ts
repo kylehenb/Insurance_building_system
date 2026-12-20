@@ -41,7 +41,14 @@ const STATE: Record<string, string> = {
 
 const priorityWord = (p: number | null) => ((p ?? 50) >= 90 ? 'urgent' : (p ?? 50) <= 20 ? 'low' : null)
 
+/** A watched job card (§24.13): what's going on, and that the owner says what to do */
+const WATCH_NOTE = 'IRC is learning this kind of job: ask the owner what they want done and do it with the tools (put their words in owner_said). IRC\'s own guess stays hidden unless they ask (read_action_card with show_guess).'
+
 function cardLine(c: CardWithContext, i: number): string {
+  if (c.watching) {
+    const about = c.job?.job_number ? ` (${c.job.job_number}${c.job.property_address ? `, ${c.job.property_address}` : ''})` : ''
+    return `${i + 1}. ${c.situation?.line || c.title}${about} [IRC watching${priorityWord(c.priority) ? `, ${priorityWord(c.priority)}` : ''}].`
+  }
   const about = [c.job?.job_number, c.conversation ? `${c.conversation.from ?? 'unknown'}: "${c.conversation.subject || '(no subject)'}"` : null].filter(Boolean).join(', ')
   const flags = [categoryLabel(c.category), priorityWord(c.priority), c.status !== 'pending' ? STATE[c.status] : null, c.outcome].filter(Boolean)
   const steps = c.steps.length ? ` Steps: ${c.steps.map(s => s.summary).join('; ')}.` : ''
@@ -50,7 +57,9 @@ function cardLine(c: CardWithContext, i: number): string {
 
 const cardData = (c: CardWithContext) => ({
   card_id: c.id,
-  title: c.title,
+  // A watched job card shows what's going on, not IRC's guess (§24.13)
+  title: c.watching ? c.situation?.line || c.title : c.title,
+  watching: !!c.watching,
   status: c.status,
   category: c.category,
   category_label: categoryLabel(c.category),
@@ -60,8 +69,8 @@ const cardData = (c: CardWithContext) => ({
   conversation_id: c.source === 'email' ? c.source_ref : null,
   from: c.conversation?.from ?? null,
   subject: c.conversation?.subject ?? null,
-  summary: c.description,
-  steps: c.steps.map(s => ({ step_id: s.id, summary: s.summary, kind: s.kind, status: s.status ?? 'to do' })),
+  summary: c.watching ? c.situation?.line ?? null : c.description,
+  steps: c.watching ? [] : c.steps.map(s => ({ step_id: s.id, summary: s.summary, kind: s.kind, status: s.status ?? 'to do' })),
   outcome: c.outcome,
   error: c.error_log,
 })
@@ -112,7 +121,8 @@ export const listActionCards: McpTool = {
     const heading = view === 'pending'
       ? `${all.length} ${what}${all.length === 1 ? '' : 's'} need${all.length === 1 ? 's' : ''} you${all.length > cards.length ? ` — the first ${cards.length}` : ''}:`
       : `Done ${what}s:`
-    return { text: [heading, ...cards.map(cardLine)].join('\n'), data: { view, category, total: all.length, cards: cards.map(cardData) } }
+    const watched = cards.some(c => c.watching)
+    return { text: [heading, ...cards.map(cardLine), ...(watched ? ['', `Cards marked "IRC watching": ${WATCH_NOTE}`] : [])].join('\n'), data: { view, category, total: all.length, cards: cards.map(cardData) } }
   },
 }
 
@@ -122,12 +132,14 @@ export const readActionCard: McpTool = {
   description: [
     'One action card in full: what the email says, why these steps, and each step exactly as it would run — including the drafted email (to, subject, body).',
     'Give card_id from list_action_cards, or conversation_id from list_mailbox for that conversation\'s card. Read this before confirm_action_card so you can read the steps back.',
+    'A job card IRC is still learning ("IRC watching") shows only what\'s going on: ask the owner what they want done, read back what you\'ll do, then do it with the action tools (IRC learns from it). Only if the owner asks what IRC would do, read it again with show_guess: true.',
   ].join(' '),
   inputSchema: {
     type: 'object',
     properties: {
       card_id: { type: 'string', description: 'card_id from list_action_cards.' },
       conversation_id: { type: 'string', description: 'Or the conversation it\'s about.' },
+      show_guess: { type: 'boolean', description: 'true only when the owner asks what IRC would do on a card IRC is watching: shows its steps (IRC notes its guess was seen).' },
     },
     additionalProperties: false,
   },
@@ -135,8 +147,23 @@ export const readActionCard: McpTool = {
   permission: 'mail.view',
 
   async run(args, ctx): Promise<McpToolResult> {
-    const card = await findCard(args, ctx)
+    let card = await findCard(args, ctx)
     if (isResult(card)) return card
+    if (card.watching && args.show_guess === true) {
+      const { revealGuess } = await import('@/lib/learning/guesses')
+      await revealGuess(db(ctx), ctx.tenantId, card.id)
+      card = { ...card, watching: false }
+    }
+    if (card.watching) {
+      return {
+        text: [
+          `${card.job ? `${card.job.job_number}${card.job.property_address ? `, ${card.job.property_address}` : ''}: ` : ''}${card.situation?.line || card.title}.`,
+          card.changed_since?.length ? `Since then: ${card.changed_since.map(c => c.line).join('; ')}` : '',
+          WATCH_NOTE,
+        ].filter(Boolean).join('\n'),
+        data: cardData(card),
+      }
+    }
     const stepLines = card.steps.map((s, i) => {
       const a = s.args
       const lines = [`Step ${i + 1}${s.status ? ` (${s.status})` : ''}: ${s.summary}.`]

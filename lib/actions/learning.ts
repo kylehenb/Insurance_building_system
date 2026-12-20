@@ -212,10 +212,11 @@ export async function recordCardDecision(db: SupabaseClient, card: ActionCard, u
     userId,
     ...(reason ? { instruction: SKIP_REASONS[reason] } : {}),
   })
-  // A job card of a type IRC is trying (supervised) or doing alone: its grade by what was done with it (lib/learning/guesses.ts)
-  if (situation.type && reason !== 'done_elsewhere') {
-    const { recordSupervisedGrade } = await import('@/lib/learning/guesses')
-    await recordSupervisedGrade(db, card, outcome)
+  // A job card (lib/learning/guesses.ts): watched, its steps as IRC wrote them are its private guess, graded once the job
+  // goes quiet; trying (supervised) or doing alone, graded now by what was done with it
+  if (situation.type && card.job_id && reason !== 'done_elsewhere') {
+    const { recordSupervisedGrade, snapshotGuess } = await import('@/lib/learning/guesses')
+    if (!(await recordSupervisedGrade(db, card, outcome))) await snapshotGuess(db, { tenantId: card.tenant_id, jobId: card.job_id, card })
   }
   // "Done another way" says nothing about the steps: their record (and any auto-confirm streak) stays as it was
   // steps: false — each step's record was kept as it was done (done by hand, lib/learning/observed.ts)

@@ -67,4 +67,19 @@ describe('the job\'s card', () => {
     expect(html).not.toContain('What needs doing')
     expect(html).toContain('ac-job')
   })
+
+  it('shows only what\'s going on while IRC is watching, with a way to see its guess', () => {
+    const watched = { ...jobCard, watching: true, stage: 'watch', situation: { type: 'works_complete', line: 'Works done; completion check not sent yet' } } as unknown as CardWithContext
+    const html = renderToStaticMarkup(<ActionCardView card={watched} todos={[todo]} onChanged={() => {}} />)
+    expect(html).toContain('Works done; completion check not sent yet')
+    expect(html).toContain('IRC is learning this kind of job from you.')
+    expect(html).toContain('Show what IRC would do')
+    expect(html).not.toContain('Email Ian the completion check')
+    expect(html).not.toContain('What needs doing')
+    expect(html).not.toContain('Finish the completion report')
+    expect(html).not.toContain('Do this step')
+    // The office's own to-dos still show
+    expect(html).toContain('Call insured about the splashback')
+  })
 })
+

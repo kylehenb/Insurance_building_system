@@ -79,6 +79,8 @@ vi.mock('@/lib/actions/undo-auto', () => ({ undoAutoCard: (...a: unknown[]) => u
 const nextAfterCard = vi.fn(async (..._a: unknown[]): Promise<unknown> => null)
 vi.mock('@/lib/plans/run', () => ({ nextAfterCard: (...a: unknown[]) => nextAfterCard(...a) }))
 
+const revealGuess = vi.fn(async () => true)
+vi.mock('@/lib/learning/guesses', () => ({ revealGuess: (...a: unknown[]) => (revealGuess as (...x: unknown[]) => unknown)(...a) }))
 const ctx = { supabase: {} as never, tenantId: 't1', userId: 'u1', voiceKeyId: 'k9' }
 const { listActionCards, readActionCard, confirmActionCard, skipActionCard, starEmail, undoAutoActionCard, updateActionCard } = await import('../tools/action-cards')
 
@@ -287,5 +289,33 @@ describe('update_action_card', () => {
     expect(out).toMatchObject({ isError: true })
     expect(out.text).toBe('"get_job_summary" can\'t be a step. Before that: removed "Reply to casey@gmail.com".')
     expect((await updateActionCard.run({ card_id: CARD_ID }, ctx)).isError).toBe(true)
+  })
+})
+
+describe('a job card IRC is watching (§24.13)', () => {
+  const watched = () => card({
+    source: 'plan', source_ref: 'j1:job', title: 'Send the work orders', description: 'Signed. IRC would send the work orders.',
+    situation: { type: 'paperwork_signed', line: 'Signed and paid; no trades booked yet' }, watching: true, stage: 'watch',
+    job: { id: 'j1', job_number: 'IRC1001', insured_name: 'Casey Smith', property_address: '1 Main St' }, conversation: null,
+  })
+
+  it('lists and reads as what\'s going on, with IRC\'s guess kept back', async () => {
+    stored = watched()
+    const list = await listActionCards.run({}, ctx)
+    expect(list.text).toContain('1. Signed and paid; no trades booked yet (IRC1001, 1 Main St) [IRC watching, urgent].')
+    expect(list.text).toContain('ask the owner what they want done')
+    expect(list.text).not.toContain('Reply to casey')
+    expect((list.data as { cards: { steps: unknown[]; watching: boolean }[] }).cards[0]).toMatchObject({ steps: [], watching: true })
+    const read = await readActionCard.run({ card_id: CARD_ID }, ctx)
+    expect(read.text).toContain('IRC1001, 1 Main St: Signed and paid; no trades booked yet.')
+    expect(read.text).not.toContain('Hi Casey')
+    expect(revealGuess).not.toHaveBeenCalled()
+  })
+
+  it('shows the guess when the owner asks, and IRC notes it was seen', async () => {
+    stored = watched()
+    const read = await readActionCard.run({ card_id: CARD_ID, show_guess: true }, ctx)
+    expect(revealGuess).toHaveBeenCalledWith(ctx.supabase, 't1', CARD_ID)
+    expect(read.text).toContain('Body:\nHi Casey, Thursday works.')
   })
 })

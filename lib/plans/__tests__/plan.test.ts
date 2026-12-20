@@ -24,7 +24,7 @@ describe('reading the plan', () => {
       { what: 'Homeowner knows Friday', result: 'confirmed', why: 'Trufix email Thu 3 Dec' },
       { what: 'Accept the new date', result: 'assumed', why: 'calm job, first slip' },
     ])
-    expect(cardText({ title: 't', brief: 'Moved to Fri.', desk: ['Be on site'], checks, breaks_at: null, why_then: null, who: null })).toBe(
+    expect(cardText({ situation_type: 'other', situation_line: null, title: 't', brief: 'Moved to Fri.', desk: ['Be on site'], checks, breaks_at: null, why_then: null, who: null })).toBe(
       'Moved to Fri.\n\nIRC checked:\n- [confirmed] Homeowner knows Friday — Trufix email Thu 3 Dec\n- [assumed] Accept the new date — calm job, first slip\n\nYours to do:\n- Be on site',
     )
   })

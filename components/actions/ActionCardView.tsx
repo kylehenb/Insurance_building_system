@@ -100,6 +100,8 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
   // A job's card (§26) reads as the job: where, what's going on, what needs doing
   const isJobCard = card.source === 'plan' && !!card.job
   const jobText = splitJobText(card.description)
+  // IRC is still watching this type of situation (§24.13): only what's going on shows; you say what to do
+  const watching = isJobCard && !!card.watching
 
   const open = card.status === 'pending' || card.status === 'failed'
   const live = open || card.status === 'queued' || card.status === 'generating'
@@ -142,6 +144,21 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
   }, [])
   const toggleShown = (id: string) => setShown(x => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n })
   const message = useCallback((text: string, error?: boolean) => onChanged(null, text, error), [onChanged])
+
+  /** "Show what IRC would do": the card's steps show from now on, and IRC knows its guess was seen */
+  async function revealGuess() {
+    setBusy('guess')
+    try {
+      const res = await fetch(`/api/actions/${card.id}/guess`, { method: 'POST' })
+      const out = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(out.error || 'Couldn\'t show it')
+      if (out.card) setEdited(out.card)
+    } catch (err) {
+      message(err instanceof Error ? err.message : 'Couldn\'t show it', true)
+    } finally {
+      setBusy(null)
+    }
+  }
 
   async function run(what: string, fn: () => Promise<void>) {
     setBusy(what)
@@ -312,7 +329,18 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
               ⏰ Follow-up you set {setOn(card.created_at)}{card.due_at ? ` for ${spokenDue(card.due_at)}` : ''}{f.who ? `, with ${f.who}` : ''}: <b>{f.note}</b>
             </div>
           )}
-          {isJobCard ? (
+          {watching ? (
+            <>
+              <div className="ac-sec">What&apos;s going on</div>
+              <p className="ac-summary">{card.situation?.line || jobText.brief}</p>
+              <div className="ac-watch">
+                <b>IRC is learning this kind of job from you.</b> Say what you want done, in Claude or in the box below, and IRC will learn from how you handle it.
+                <button type="button" className="ac-link" disabled={!!busy} onClick={revealGuess} title="See the steps IRC would take. It still learns from what you do">
+                  {busy === 'guess' ? 'Showing…' : 'Show what IRC would do'}
+                </button>
+              </div>
+            </>
+          ) : isJobCard ? (
             <>
               {jobText.brief && (
                 <>
@@ -345,16 +373,16 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
               <ul>{card.changed_since.map(c => <li key={c.at + c.line}>{c.line}</li>)}</ul>
             </div>
           )}
-          <div className="ac-why">
+          {!watching && <div className="ac-why">
             {card.reasoning && <button onClick={() => setShowWhy(w => !w)}>{showWhy ? 'Hide why' : 'Why?'}</button>}
             {!compact && thread && (
               <button onClick={() => setShowEmail(e => !e)}>{showEmail ? 'Hide the email' : 'Show the email'}</button>
             )}
             {showWhy && card.reasoning && <p>{card.reasoning}</p>}
-          </div>
+          </div>}
           {showEmail && thread && <OriginalEmail threadId={thread} onOpenConversation={onOpenConversation} />}
 
-          {card.steps.length > 0 && (
+          {!watching && card.steps.length > 0 && (
             <ol className="ac-steps">
               {card.steps.map(step => {
                 const done = step.status === 'done' || step.status === 'waiting'
@@ -402,9 +430,9 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
             </ol>
           )}
 
-          {isJobCard && (jobText.desk.length > 0 || todos.length > 0) && (
+          {isJobCard && ((!watching && jobText.desk.length > 0) || todos.length > 0) && (
             <ul className="ac-desk">
-              {jobText.desk.map(d => <li key={d}><span className="ac-desk-tag">Yours</span>{d}</li>)}
+              {!watching && jobText.desk.map(d => <li key={d}><span className="ac-desk-tag">Yours</span>{d}</li>)}
               {todos.map(t => (
                 <li key={t.id}>
                   <span className="ac-desk-tag">Your {t.follow_up?.kind === 'todo' ? 'to-do' : 'reminder'}</span>
@@ -479,12 +507,12 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
                 {busy === 'reopen' ? 'Putting back…' : 'Put back on the list'}
               </button>
             )}
-            {open && card.steps.length > 0 && !askChanged && (
+            {open && !watching && card.steps.length > 0 && !askChanged && (
               <button className="ac-btn primary" disabled={!!busy || toDo === 0} onClick={() => confirm()}>
                 {busy === 'confirm' ? 'Working…' : toDo === 1 ? 'Do this step' : `Do ${toDo} steps`}
               </button>
             )}
-            {open && !skipping && <button className="ac-btn" disabled={!!busy} onClick={() => (card.steps.length ? setSkipping(true) : skip())} title="Nothing more to do: take it off the list">{card.steps.length ? 'Clear' : 'Done'}</button>}
+            {open && !skipping && <button className="ac-btn" disabled={!!busy} onClick={() => (card.steps.length && !watching ? setSkipping(true) : skip(watching ? 'done_elsewhere' : undefined))} title={watching ? 'You dealt with it: take it off the list (IRC learns from what you did)' : 'Nothing more to do: take it off the list'}>{card.steps.length && !watching ? 'Clear' : 'Done'}</button>}
             {open && skipping && (
               <span className="ac-skip">
                 <span className="ac-skip-q">Why?</span>
@@ -539,6 +567,9 @@ const CARD_CSS = `
   .ac-followup { margin: 8px 0 0; font-size: 12px; color: var(--grey-600); background: var(--surface-3); border-radius: 6px; padding: 6px 10px; line-height: 1.5; }
   .ac-followup b { color: var(--ink); font-weight: 600; }
   .ac-summary { margin: 8px 0 0; line-height: 1.5; }
+  .ac-watch { margin: 10px 0 0; font-size: 12px; color: var(--grey-600); background: var(--surface-3); border-radius: 6px; padding: 8px 10px; line-height: 1.5; }
+  .ac-watch b { color: var(--ink); font-weight: 600; }
+  .ac-watch .ac-link { display: block; margin-top: 4px; }
   .ac-place { font-size: 15px; font-weight: 600; color: var(--ink); line-height: 1.3; }
   .ac-jobline { font-size: 12px; color: var(--subtle); margin-top: 2px; }
   .ac-jobline a { color: var(--teal); font-weight: 600; text-decoration: none; }

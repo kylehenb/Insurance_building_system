@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { CARD_COLUMNS, type ActionCard } from '@/lib/actions/cards'
+import { CARD_COLUMNS, isWatching, type ActionCard } from '@/lib/actions/cards'
 import { spokenDue } from '@/lib/actions/followups'
 import type { Health, JobPlan } from './plan'
 
@@ -23,6 +23,8 @@ export type BriefingCard = {
   /** desk: work only the owner does; pay: a bill; decide: say yes to what goes out */
   lane: 'decide' | 'desk' | 'pay'
   from_plan: boolean
+  /** A job card IRC is still watching (§24.13): only what's going on, the owner says what to do */
+  watching: boolean
   steps: { step_id: string; summary: string; done: boolean }[]
 }
 
@@ -54,19 +56,21 @@ export function breaksAt(card: Pick<Card, 'breaks_at' | 'status' | 'priority' | 
 
 const laneOf = (c: ActionCard): BriefingCard['lane'] => (c.category === 'attend_submit' ? 'desk' : c.category === 'invoice' ? 'pay' : 'decide')
 
-export function groupBriefing(cards: Card[], jobs: Map<string, { job_number: string; property_address: string | null; plan: JobPlan | null }>, at: Date): BriefingGroup[] {
+export function groupBriefing(cards: Card[], jobs: Map<string, { job_number: string; property_address: string | null; plan: JobPlan | null }>, at: Date, stages: Map<string, string> = new Map()): BriefingGroup[] {
   const groups = new Map<string, BriefingGroup>()
   for (const c of cards) {
     const when = breaksAt(c, at)
+    const watching = isWatching(c, c.situation?.type ? stages.get(c.situation.type) ?? 'watch' : null)
     const card: BriefingCard = {
       card_id: c.id,
-      title: c.title,
-      brief: c.description,
+      title: watching ? c.situation?.line || c.title : c.title,
+      brief: watching ? null : c.description,
+      watching,
       breaks_at: when.toISOString(),
       breaks_said: when.getTime() <= at.getTime() ? 'now' : spokenDue(when.toISOString()),
       lane: laneOf(c),
       from_plan: c.source === 'plan',
-      steps: c.steps.map(s => ({ step_id: s.id, summary: s.summary, done: !!s.ran_at })),
+      steps: watching ? [] : c.steps.map(s => ({ step_id: s.id, summary: s.summary, done: !!s.ran_at })),
     }
     const key = c.job_id ?? `card:${c.id}`
     let g = groups.get(key)
@@ -101,7 +105,11 @@ export async function buildBriefing(db: SupabaseClient, tenantId: string, { limi
   const { data: jobRows } = jobIds.length
     ? await db.from('jobs').select('id, job_number, property_address, plan').eq('tenant_id', tenantId).in('id', jobIds)
     : { data: [] }
+  const { data: stageRows } = cards.some(c => c.source === 'plan' && c.situation?.type)
+    ? await db.from('card_stages').select('situation_type, stage').eq('tenant_id', tenantId)
+    : { data: [] }
+  const stages = new Map(((stageRows as { situation_type: string; stage: string }[] | null) ?? []).map(r => [r.situation_type, r.stage]))
   const jobs = new Map(((jobRows as { id: string; job_number: string; property_address: string | null; plan: JobPlan | null }[] | null) ?? []).map(j => [j.id, j]))
-  const groups = groupBriefing(cards, jobs, at)
+  const groups = groupBriefing(cards, jobs, at, stages)
   return { groups: groups.slice(0, limit), more_groups: Math.max(0, groups.length - limit), cards: cards.length }
 }

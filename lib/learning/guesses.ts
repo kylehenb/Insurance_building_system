@@ -45,6 +45,7 @@ export function guessSteps(steps: CardStep[]): GuessStep[] {
 }
 
 type OpenGuess = { id: string; last_action_at: string | null }
+type GuessCard = Pick<ActionCard, 'id' | 'title' | 'steps' | 'ai_steps' | 'situation' | 'created_at'>
 
 /**
  * The office did something on a job: freeze the job's card as IRC's guess, if
@@ -52,7 +53,7 @@ type OpenGuess = { id: string; last_action_at: string | null }
  * open one's clock running). Called before the card compares itself with what
  * was done (lib/learning/observed.ts). Never throws.
  */
-export async function snapshotGuess(db: SupabaseClient, p: { tenantId: string; jobId: string; at?: Date }): Promise<'taken' | 'extended' | 'none'> {
+export async function snapshotGuess(db: SupabaseClient, p: { tenantId: string; jobId: string; at?: Date; card?: GuessCard }): Promise<'taken' | 'extended' | 'none'> {
   const at = (p.at ?? new Date()).toISOString()
   try {
     const { data: openRows } = await db.from('card_guesses').select('id, last_action_at')
@@ -62,9 +63,13 @@ export async function snapshotGuess(db: SupabaseClient, p: { tenantId: string; j
       await db.from('card_guesses').update({ last_action_at: at }).eq('id', openGuess.id)
       return 'extended'
     }
-    const { data: cards } = await db.from('action_queue').select('id, title, steps, situation, status, source, source_ref, created_at')
-      .eq('tenant_id', p.tenantId).eq('job_id', p.jobId).eq('source', 'plan').in('status', ['pending', 'failed']).limit(1)
-    const card = ((cards as (Pick<ActionCard, 'id' | 'title' | 'steps' | 'situation' | 'created_at'>)[] | null) ?? [])[0]
+    // The card being decided on (given), or the job's open card
+    let card = p.card
+    if (!card) {
+      const { data: cards } = await db.from('action_queue').select('id, title, steps, ai_steps, situation, status, source, source_ref, created_at')
+        .eq('tenant_id', p.tenantId).eq('job_id', p.jobId).eq('source', 'plan').in('status', ['pending', 'failed']).limit(1)
+      card = ((cards as GuessCard[] | null) ?? [])[0]
+    }
     if (!card || card.created_at > at) return 'none'
     const type = card.situation?.type
     // Only a watched type has a private guess: a supervised card is judged by what's done with it (lib/actions/learning.ts)
@@ -73,7 +78,8 @@ export async function snapshotGuess(db: SupabaseClient, p: { tenantId: string; j
       tenant_id: p.tenantId, job_id: p.jobId, card_id: card.id,
       situation_type: isSituationType(type) ? type : 'other', stage: 'watch',
       situation_line: card.situation?.line ?? null, title: card.title, situation: card.situation ?? {},
-      steps: guessSteps(card.steps ?? []), seen: card.situation?.guess_seen === 'yes',
+      // As IRC wrote them: a step the office already changed or ran is still IRC's guess as it was
+      steps: guessSteps(card.ai_steps ?? card.steps ?? []), seen: card.situation?.guess_seen === 'yes',
       taken_at: at, last_action_at: at,
     })
     return 'taken'
@@ -143,6 +149,20 @@ export async function gradeGuess(db: SupabaseClient, g: GuessRow, opts: { client
     .eq('tenant_id', g.tenant_id).eq('feature', 'office_action').eq('source_id', g.job_id).gte('created_at', from)
     .order('created_at', { ascending: true }).limit(MAX_ACTIONS)
   const actions = (data as ActionRow[] | null) ?? []
+  // What was done from the job's card itself (confirmed in the app or by voice, or redone at the owner's word first)
+  if (g.card_id) {
+    const { data: decided } = await db.from('learning_events').select('kind, situation_text, final, instruction, created_at, outcome')
+      .eq('tenant_id', g.tenant_id).eq('feature', 'action_card').eq('source_id', g.card_id).gte('created_at', from)
+      .order('created_at', { ascending: true }).limit(5)
+    for (const e of (decided as (ActionRow & { final: unknown; outcome: string })[] | null) ?? []) {
+      const ran = Array.isArray(e.final) ? e.final as GuessStep[] : []
+      for (const s of ran) actions.push({ kind: s.tool, situation_text: `From the card: ${s.summary}`, final: { event: s.tool, facts: s.args }, instruction: null, created_at: e.created_at })
+      // Clearing it as dealt with another way says nothing: what was done is in the office's actions
+      const elsewhere = (e.instruction ?? '').startsWith('Cleared — the office dealt with it another way')
+      if (e.instruction && !e.instruction.startsWith('Cleared —')) actions.push({ kind: 'told', situation_text: 'The owner told IRC on the card', final: null, instruction: e.instruction, created_at: e.created_at })
+      if (!ran.length && e.outcome === 'skipped' && !elsewhere) actions.push({ kind: 'cleared', situation_text: `The owner cleared the card: ${e.instruction ? e.instruction.replace(/^Cleared — /, '') : 'nothing more to do'}`, final: null, instruction: null, created_at: e.created_at })
+    }
+  }
   if (!actions.length) {
     await db.from('card_guesses').update({ graded_at: at.toISOString(), grade_reason: 'Nothing the office did was recorded to grade against' }).eq('id', g.id)
     return null
@@ -243,4 +263,24 @@ export function formatGuessCases(cases: { situation_text: string | null; changes
 What the owner did is the right answer. Where IRC's guess was close or wrong, the reason says what to do differently. Follow these where this situation is alike in the ways that matter.
 
 ${lines.join('\n\n')}`
+}
+
+/**
+ * The owner asked to see what IRC would do on a watched job card: it shows its
+ * steps from now on, and the guess is marked as seen (a guess the owner saw
+ * before acting is still graded, but it's known to have been seen). Returns
+ * whether the card was one. Never throws.
+ */
+export async function revealGuess(db: SupabaseClient, tenantId: string, cardId: string): Promise<boolean> {
+  try {
+    const { data } = await db.from('action_queue').select('id, job_id, situation, source').eq('tenant_id', tenantId).eq('id', cardId).maybeSingle()
+    const card = data as Pick<ActionCard, 'id' | 'job_id' | 'situation' | 'source'> | null
+    if (!card || card.source !== 'plan') return false
+    await db.from('action_queue').update({ situation: { ...(card.situation ?? {}), guess_seen: 'yes' } }).eq('id', card.id)
+    if (card.job_id) await db.from('card_guesses').update({ seen: true }).eq('tenant_id', tenantId).eq('job_id', card.job_id).is('graded_at', null)
+    return true
+  } catch (err) {
+    await logError('card-guess', err, { tenantId })
+    return false
+  }
 }
