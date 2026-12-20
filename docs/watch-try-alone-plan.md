@@ -73,8 +73,8 @@ The planner already looks at a job whenever something happens on it. Each mornin
 ## Build order
 
 1. ✅ **Stalled jobs:** daily hand-over to the planner.
-2. **Situation types, situation lines and stages:** the planner writes both; the `card_stages` table.
-3. **Private guess and grading:** the snapshot, the grading, the learning cases, the planner reading them. Better `owner_said` from voice, so read-back tweaks are kept.
-4. **Watch-stage cards:** situation only, in the app and through the connector, with a "what would IRC do?" escape hatch that is recorded when used.
-5. **Promotions, notifications, supervised cards, alone and dropping back:** the push notifications, the `decide_card_stage` tool, the briefing lines, and type-based auto-confirm.
+2. ✅ **Situation types, situation lines and stages:** the planner writes both; the `card_stages` table.
+3. ✅ **Private guess and grading:** the snapshot, the grading, the learning cases, the planner reading them. Better `owner_said` from voice, so read-back tweaks are kept.
+4. ✅ **Watch-stage cards:** situation only, in the app and through the connector, with a "what would IRC do?" escape hatch that is recorded when used.
+5. ✅ **Promotions, notifications, supervised cards, alone and dropping back:** the push notifications, the `decide_card_stage` tool, the briefing lines, and type-based auto-confirm.
 6. Later, if wanted: an iPhone widget showing what's waiting to be checked.

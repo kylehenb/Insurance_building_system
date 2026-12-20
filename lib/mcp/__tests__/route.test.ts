@@ -128,7 +128,7 @@ describe('mcp route', () => {
       'get_ai_costs',
       'list_health_suggestions',
       'decide_health_suggestion',
-      'get_automation_board',
+      'get_automation_board', 'list_card_stages', 'decide_card_stage',
       'list_bills',
       'get_bill',
       'decide_bill',

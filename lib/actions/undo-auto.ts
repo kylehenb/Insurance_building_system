@@ -6,6 +6,9 @@ import { nextSendTime, sendHours } from '@/lib/mail/send-hours'
 import { CardError, getCard, type ActionCard } from './cards'
 import { cardStepKind, FEATURE, STEP_FEATURE, situationText } from './learning'
 
+/** The switch a card run by its type's stage is recorded under (lib/learning/promote.ts) */
+const STAGE_SWITCH = 'card_stage'
+
 // The safety net under auto-confirm (tech spec §24.7):
 // - a card that runs by itself holds its emails for HOLD_MINUTES (later, if
 //   that's outside the office's send hours), so it can still be stopped;
@@ -114,7 +117,12 @@ export async function undoAutoCard(
 
   const switchedOff: Switch[] = []
   for (const sw of switches) {
-    if (await switchOff(db, tenantId, sw.feature, sw.kind, userId, `Undone on "${card.title}"${why ? `: ${why}` : ''}`)) switchedOff.push(sw)
+    const because = `Undone on "${card.title}"${why ? `: ${why}` : ''}`
+    // A card that ran on its type's stage (§24.13): the type goes back to the owner checking
+    const off = sw.feature === STAGE_SWITCH
+      ? await (await import('@/lib/learning/promote')).dropAlone(db, tenantId, sw.kind, userId, because)
+      : await switchOff(db, tenantId, sw.feature, sw.kind, userId, because)
+    if (off) switchedOff.push(sw)
   }
 
   const outcome = `Auto-confirmed, then undone${stopped.length ? ` (${stopped.length} email${stopped.length === 1 ? '' : 's'} stopped)` : ''}`

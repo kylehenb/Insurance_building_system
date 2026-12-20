@@ -212,7 +212,12 @@ export async function gradeQuietGuesses(db: SupabaseClient, opts: { client?: Pic
       .order('last_action_at', { ascending: true }).limit(PER_RUN)
     for (const g of (data as GuessRow[] | null) ?? []) {
       try {
-        if (await gradeGuess(db, g, opts)) n++
+        if (await gradeGuess(db, g, opts)) {
+          n++
+          // A new grade may earn the type an offer to start trying (lib/learning/promote.ts)
+          const { reviewStages } = await import('./promote')
+          await reviewStages(db, g.tenant_id, at)
+        }
       } catch (err) {
         await logError(GRADE_FEATURE, err, { tenantId: g.tenant_id, jobId: g.job_id })
         // Not left to fail every minute
@@ -243,6 +248,13 @@ export async function recordSupervisedGrade(db: SupabaseClient, card: Pick<Actio
       grade, grade_reason: { right: 'Sent as IRC prepared it', close: 'Changed before it went', wrong: 'Not sent as prepared' }[grade],
       graded_at: at.toISOString(),
     })
+    const { dropAlone, reviewStages } = await import('./promote')
+    // A spot-checked card of a type running alone that the owner changed or didn't send: back to them checking
+    if (stage === 'alone' && grade !== 'right' && await dropAlone(db, card.tenant_id, type, '', `The owner ${grade === 'close' ? 'changed' : 'didn\'t send'} a spot-checked "${card.title}"`)) {
+      const { notifyPhoneUsers } = await import('@/lib/phone/push')
+      await notifyPhoneUsers(db as never, card.tenant_id, 'actions.review', { title: 'IRC is back to you checking', body: `You ${grade === 'close' ? 'changed' : 'didn\'t send'} "${card.title}", so IRC will prepare these for you to check again.`, url: '/m/actions', tag: `stage-${type}` })
+    }
+    await reviewStages(db, card.tenant_id, at)
     return grade
   } catch (err) {
     await logError('card-guess', err, { tenantId: card.tenant_id, jobId: card.job_id })

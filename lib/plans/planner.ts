@@ -373,6 +373,11 @@ export async function planJob(
     // Steps recorded with no card to put them on are dropped, not guessed onto another card
     result.applied = await applyPlan(db, { tenantId, job, open, plan, card, steps: card || pinned ? steps : [], kept, verdicts, at, told: opts.told ? { stepId: pinned } : undefined })
     result.made = true
+    // By its type's stage (§24.13): a supervised card tells the owner's phone it's ready to check; an alone one runs
+    if (card && steps.length) {
+      const { afterJobCard } = await import('@/lib/actions/stage-cards')
+      await afterJobCard(db, tenantId, jobId, { newSteps: steps.length, told: !!opts.told })
+    }
     return result
   } catch (err) {
     await logError('job-plan', err, { tenantId, detail: { jobId } })

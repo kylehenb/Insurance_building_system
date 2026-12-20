@@ -34,6 +34,7 @@ import { closeJobTool, reopenJobTool } from '@/lib/mcp/tools/close-jobs'
 import { updateJobContactTool, updateJobDetailsTool } from '@/lib/mcp/tools/job-details'
 import { decideHealthSuggestion, getAiCosts, getHealthCheck, listHealthSuggestions } from '@/lib/mcp/tools/health'
 import { getAutomationBoard } from '@/lib/mcp/tools/automation-board'
+import { decideCardStage, listCardStages } from '@/lib/mcp/tools/card-stages'
 import { decideBillTool, getBillTool, getJobCostsTool, listBillsTool } from '@/lib/mcp/tools/bills'
 import { billAutoApproveTool } from '@/lib/mcp/tools/bill-auto-approve'
 import { listStatementsTool } from '@/lib/mcp/tools/statements'
@@ -147,6 +148,8 @@ export const MCP_TOOLS: McpTool[] = [
   listHealthSuggestions,
   decideHealthSuggestion,
   getAutomationBoard,
+  listCardStages,
+  decideCardStage,
   listBillsTool,
   getBillTool,
   decideBillTool,

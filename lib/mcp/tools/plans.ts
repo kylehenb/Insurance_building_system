@@ -127,12 +127,13 @@ export const getBriefing: McpTool = {
       const { data: behind } = await db(ctx).from('job_plan_signals').select('job_id').eq('tenant_id', ctx.tenantId).eq('job_id', first).maybeSingle()
       if (behind && (await planNow(db(ctx), ctx.tenantId, first))) briefing = await buildBriefing(db(ctx), ctx.tenantId, { limit })
     }
-    const [asks, office, slips, alone] = await Promise.all([questionsText(ctx), howTheOfficeWorks(ctx), slipping(ctx), doneByItself(ctx)])
+    const { offersText } = await import('./card-stages')
+    const [asks, office, slips, alone, offers] = await Promise.all([questionsText(ctx), howTheOfficeWorks(ctx), slipping(ctx), doneByItself(ctx), offersText(ctx)])
     const data = { ...briefing, ...(asks.questions.length ? { learning_questions: asks.questions } : {}) }
-    if (!briefing.groups.length) return { text: `Nothing needs you right now.${alone}${slips}${asks.text}${office}`, data }
+    if (!briefing.groups.length) return { text: `Nothing needs you right now.${alone}${offers}${slips}${asks.text}${office}`, data }
     const more = briefing.more_groups ? `\n…and ${briefing.more_groups} more after these.` : ''
     return {
-      text: `${briefing.cards} card${briefing.cards === 1 ? '' : 's'} on the list. Soonest to break first:\n${briefing.groups.map(groupText).join('\n')}${more}${alone}${slips}${asks.text}${office}`,
+      text: `${briefing.cards} card${briefing.cards === 1 ? '' : 's'} on the list. Soonest to break first:\n${briefing.groups.map(groupText).join('\n')}${more}${alone}${offers}${slips}${asks.text}${office}`,
       data,
     }
   },

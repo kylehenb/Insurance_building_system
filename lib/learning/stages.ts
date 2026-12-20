@@ -113,7 +113,12 @@ export type StageRow = {
 export async function stagesFor(db: SupabaseClient, tenantId: string): Promise<Record<SituationType, StageRow>> {
   const { data } = await db.from('card_stages').select('tenant_id, situation_type, stage, offered_at, offered_stage, declined_at, changed_at, changed_by, note').eq('tenant_id', tenantId)
   const rows = (data as StageRow[] | null) ?? []
-  return Object.fromEntries(SITUATION_TYPES.map(t => [t, rows.find(r => r.situation_type === t) ?? {
+  const found = (t: SituationType) => {
+    const r = rows.find(x => x.situation_type === t)
+    // A row made by an offer alone is still at watch
+    return r ? { ...r, stage: (STAGES as readonly string[]).includes(r.stage) ? r.stage : 'watch' as Stage } : null
+  }
+  return Object.fromEntries(SITUATION_TYPES.map(t => [t, found(t) ?? {
     tenant_id: tenantId, situation_type: t, stage: 'watch', offered_at: null, offered_stage: null, declined_at: null, changed_at: null, changed_by: null, note: null,
   }])) as Record<SituationType, StageRow>
 }
