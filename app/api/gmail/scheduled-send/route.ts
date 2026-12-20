@@ -9,6 +9,7 @@ import { applyChangedKpis } from '@/lib/kpi/client-kpis'
 import { recomputeStalePhases } from '@/lib/jobs/phase'
 import { mailDb } from '@/lib/mail/sync'
 import { withCronRun } from '@/lib/health/cron'
+import { gradeQuietGuesses } from '@/lib/learning/guesses'
 
 // Sends scheduled emails that are due (lib/mail/scheduled.ts), puts
 // follow-ups that are due on the list (lib/actions/followups.ts), makes
@@ -34,17 +35,19 @@ async function runGet(req: NextRequest): Promise<NextResponse> {
   // Jobs whose phase may have moved (flagged by the database when what it's worked out from changed)
   const phases = await recomputeStalePhases(mailDb()).catch(err => { console.error('[phase] recompute failed:', err); return 0 })
   await clearOldPresence(mailDb()).catch(err => console.error('[card-recheck] clearing presence failed:', err))
-  const [sent, cards, waits, rechecked, planned] = await Promise.all([
+  const [sent, cards, waits, rechecked, planned, graded] = await Promise.all([
     sendDueEmails(),
     drainCardQueue({ budgetMs: 200_000 }),
     drainSentQueue({ budgetMs: 120_000 }),
     recheckChangedJobs({ budgetMs: 120_000 }).catch(err => { console.error('[card-recheck] failed:', err); return [] }),
     runJobPlans({ budgetMs: 200_000 }),
+    // IRC's private guesses on jobs that have gone quiet: right, close or wrong (lib/learning/guesses.ts)
+    gradeQuietGuesses(mailDb()),
   ])
   return NextResponse.json({
     ...sent, followUps, cards: cards.made, sentRead: waits.read, kpiJobs, phases,
     rechecked: rechecked.length, cardsClosed: rechecked.reduce((n, r) => n + r.closed, 0),
-    plans: planned.length, planErrors: planned.filter(p => p.error).map(p => `${p.job}: ${p.error}`),
+    plans: planned.length, guessesGraded: graded, planErrors: planned.filter(p => p.error).map(p => `${p.job}: ${p.error}`),
   })
 }
 

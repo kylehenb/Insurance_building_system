@@ -16,6 +16,7 @@ import { logError } from '@/lib/health/errors'
 import { applyPlan, isJobCard, type ApplyResult } from './apply'
 import { planText, readCard, readKept, readPlan, readVerdicts, type JobPlan } from './plan'
 import { planSettings } from './settings'
+import { SITUATION_HINTS, SITUATION_TYPES } from '@/lib/learning/stages'
 
 // The job planner (tech spec §26): one look at the whole job — its file, its
 // emails and notes, its card and the waits and checks open on it, the plan it
@@ -76,6 +77,8 @@ const FINISH: Anthropic.Beta.BetaTool = {
         type: 'object',
         description: 'The job\'s one card: what the owner needs to know and decide now, with the steps you recorded (and kept). Leave it out when there is nothing for the owner to do on the job right now.',
         properties: {
+          situation_type: { type: 'string', enum: [...SITUATION_TYPES], description: `What the job needs now, the closest one: ${SITUATION_TYPES.map(t => `${t} (${SITUATION_HINTS[t]})`).join('; ')}.` },
+          situation_line: { type: 'string', description: 'What\'s going on and what\'s needed, WITHOUT saying what to do — one short spoken sentence: "Homeowner signed and paid the excess; no trades booked yet", "Trufix can\'t make Monday and offers Thursday". The owner may see only this and decide themselves.' },
           title: { type: 'string', description: 'What needs doing, a few words: "Move the plasterer to Fri 11th".' },
           brief: { type: 'string', description: 'What\'s going on, short — one or two spoken sentences: what happened and what it means for the job, with the reason for what you suggest. The title and steps say what to do; the card already shows the address and job number.' },
           desk: { type: 'array', items: { type: 'string' }, description: 'Only what no tool can do: be on site, sign something in person, a call that truly can\'t be a message. Say why IRC can\'t do it. Usually none — reports, quotes, decisions and checks are IRC\'s to do.' },
@@ -96,7 +99,7 @@ const FINISH: Anthropic.Beta.BetaTool = {
           why_then: { type: 'string', description: 'What breaks then, in a line.' },
           who: { type: 'string', description: 'Who it mainly concerns.' },
         },
-        required: ['title', 'brief'],
+        required: ['situation_type', 'situation_line', 'title', 'brief'],
       },
       keep_steps: { type: 'array', items: { type: 'string' }, description: 'Ids of the steps on the job\'s card now that are still right exactly as they are: they stay, drafts and all. Steps not kept are dropped.' },
       existing: {

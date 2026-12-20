@@ -18,7 +18,7 @@ const FREE_MAIL = /^(gmail|googlemail|hotmail|outlook|live|yahoo|icloud|me|bigpo
 
 /** Which facts make two cards alike, and how much */
 export const CARD_LIKENESS: Likeness = {
-  weights: { sender_email: 4, subject: 3, sender_domain: 2, insurer: 2, stage: 1.5, kind: 1, job_type: 1, loss_type: 0.5, on_job: 0.5 },
+  weights: { type: 3, sender_email: 4, subject: 3, sender_domain: 2, insurer: 2, stage: 1.5, kind: 1, job_type: 1, loss_type: 0.5, on_job: 0.5 },
   text: ['subject'],
   minScore: 3,
 }
@@ -78,15 +78,18 @@ export function situationText(s: Situation): string {
 export async function cardLearning(db: SupabaseClient, tenantId: string, situation: Situation, cardId: string, opts: { withNext?: boolean } = {}): Promise<string> {
   // Cards made before the phase was kept have none: no stage page rather than the wrong one
   const phase = 'phase' in situation ? situation.phase : situation.on_job === 'no' ? null : undefined
-  const [manual, cases] = await Promise.all([
+  const [manual, cases, guesses] = await Promise.all([
     manualLearning(db, tenantId, {
       phase: situation.on_job === 'no' ? null : phase, insurer: situation.insurer, withNext: opts.withNext,
       people: [situation.sender_name, situation.sender_email, situation.sender_domain],
     }),
     similarCases(db, { tenantId, feature: FEATURE, situation, likeness: CARD_LIKENESS, excludeSourceId: cardId }),
+    // How the owner handled situations like it themselves, with IRC's graded private guess (lib/learning/guesses.ts)
+    similarCases(db, { tenantId, feature: 'card_guess', situation, likeness: CARD_LIKENESS, limit: 3 }),
   ])
   const guidance = manual ?? formatLessons(await activeLessons(db, tenantId, FEATURE))
-  return [guidance, formatCases(cases)].filter(Boolean).join('\n\n')
+  const { formatGuessCases } = await import('@/lib/learning/guesses')
+  return [guidance, formatCases(cases), formatGuessCases(guesses)].filter(Boolean).join('\n\n')
 }
 
 // ── What changed ──
@@ -209,6 +212,11 @@ export async function recordCardDecision(db: SupabaseClient, card: ActionCard, u
     userId,
     ...(reason ? { instruction: SKIP_REASONS[reason] } : {}),
   })
+  // A job card of a type IRC is trying (supervised) or doing alone: its grade by what was done with it (lib/learning/guesses.ts)
+  if (situation.type && reason !== 'done_elsewhere') {
+    const { recordSupervisedGrade } = await import('@/lib/learning/guesses')
+    await recordSupervisedGrade(db, card, outcome)
+  }
   // "Done another way" says nothing about the steps: their record (and any auto-confirm streak) stays as it was
   // steps: false — each step's record was kept as it was done (done by hand, lib/learning/observed.ts)
   if (reason !== 'done_elsewhere' && opts.steps !== false) await recordStepDecisions(db, card, userId, ended)

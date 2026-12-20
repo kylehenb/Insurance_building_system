@@ -4720,7 +4720,28 @@ One page answering "how close are we to IRC doing the work itself". Read straigh
 - **Settled — ready to become plain code:** lessons settled enough to be built as code (§24.5), each with where its suggestion stands (waiting for a yes, accepted, built, kept as a lesson).
 - **By voice and in the chat:** `get_automation_board` (§10b) reads the same board out.
 
-### 24.13 Next
+### 24.13 Watch → try → on its own (`lib/learning/stages.ts`, `lib/learning/guesses.ts`, migration `20261224_card_stages.sql`)
+
+Agreed with the owner on 20 Dec 2026 (plan: `docs/watch-try-alone-plan.md`). IRC learns each type of situation the way a new employee does. First it watches the owner handle it and privately guesses what it would have done. Then it tries, with the owner checking. Then it does it on its own. Each type moves up separately, and only when the owner says yes.
+
+- **Situation types** (`SITUATION_TYPES`): new_order, book_inspection, report_quote, insurer_request, quote_decision, paperwork_signed, book_trades, trade_update, insured_update, works_complete, invoicing, trade_invoice, complaint, other.
+  - The job planner gives every job card one (`situation_type` in `finish_plan`), plus a **situation line**: what's going on and what's needed, without saying what to do ("Homeowner signed and paid the excess; no trades booked yet").
+  - Both go on the card's `situation` as `type` and `line`. `type` also counts towards two cards being alike (`CARD_LIKENESS`).
+- **Stages** (`card_stages`, one row per company and type; no row means watch): watch, supervised or alone, plus any offer the owner hasn't answered yet (`offered_at`, `offered_stage`) and when they last said not yet (`declined_at`).
+- **The private guess** (`card_guesses`, `snapshotGuess`).
+  - **Taken:** when the office first does something on a job (by voice or in the app, `observeAction` §24.10) while the job's card is open and its type is being watched. The card's open steps are frozen as IRC's guess before the card compares itself with what was done. Further actions only move `last_action_at` on.
+  - **Graded:** once the job has had no office action for 30 minutes (`QUIET_MS`). The minute cron (`gradeQuietGuesses`, 5 a run) has Haiku (`card-guess-grade`, `AI_GUESS_MODEL`) compare the guess with everything the office did on the job from then on: the `office_action` learning events, their email bodies and the owner's words (`owner_said`).
+    - **right:** the same things done, to the same people, worded as the owner would have sent it.
+    - **close:** the right things, with small changes.
+    - **wrong:** different actions, the wrong person, something missed.
+  - **Recorded:** the grade and its reason go on the guess. The session also becomes one learning case (feature `card_guess`, kind = the type; outcome accepted / edited / skipped for right / close / wrong): the situation, IRC's guess, what was done, the grade and what the owner said. The planner reads the three most alike next to the card cases (`formatGuessCases`, in `cardLearning`). This is how voice sessions teach the planner.
+- **Supervised attempts:** when the office decides on a job card whose type is supervised or alone (`recordCardDecision`), the card gets a graded row too (`recordSupervisedGrade`, stage `supervised`): sent untouched is right, changed is close, cleared or sent back is wrong. "Done another way" isn't graded.
+- **The bars:**
+  - **Start trying:** right or close in 2 of the last 3 watched guesses (`readyToTry`, the owner's choice).
+  - **Back to watching:** a supervised type slips below that (`slippedBack`).
+  - **On its own:** a type's risk bar from §24.7, counted over its supervised attempts with only "right" counting (`readyAlone`, `TYPE_RISK`).
+
+### 24.14 Next
 
 - **More features:** order parsing (§24.4), then reports, quotes and scope, each recording their edits. They can use the same auto-confirm once they have kinds and a "confirm".
 

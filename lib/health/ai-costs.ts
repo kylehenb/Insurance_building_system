@@ -15,6 +15,7 @@ export const AI_FEATURES: Record<string, { label: string; what: string }> = {
   'email-summary': { label: 'Email summaries', what: 'summarises a job\'s emails when asked' },
   'attachment-read': { label: 'Reading attachments', what: 'reads PDFs and images attached to emails' },
   'job-plan': { label: 'Job cards', what: 'when something on a job needs it, thinks the job through and writes its one card: the reply, the other trades, the homeowner, the insurer' },
+  'card-guess-grade': { label: 'Job cards — grading IRC\'s guess', what: 'compares what IRC would have done on a job with what the office did: right, close or wrong' },
   'job-plan-triage': { label: 'Job cards — first look', what: 'sorts what landed on a job: nothing to do, a small change, or one that moves the job' },
   'card-recheck': { label: 'Out-of-date cards', what: 'when a job with open cards changes and goes quiet, checks whether its cards are still needed' },
   'waiting-on': { label: 'Waiting on', what: 'reads each sent email for what it asks and when to chase' },

@@ -116,7 +116,8 @@ export async function applyPlan(db: SupabaseClient, p: {
       result.card = 'kept'
     }
   } else {
-    const situation = await cardSituation(db, tenantId, { kind: 'plan', subject: card.title, jobId: job.id, who: card.who })
+    // The type and the situation line go with the card's situation: its track record (lib/learning/stages.ts) and what a watched card shows
+    const situation = { ...await cardSituation(db, tenantId, { kind: 'plan', subject: card.title, jobId: job.id, who: card.who }), type: card.situation_type, line: card.situation_line }
     const text = {
       title: card.title,
       description: cardText(card),

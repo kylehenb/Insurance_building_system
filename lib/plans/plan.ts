@@ -1,4 +1,5 @@
 import type { CardCategory } from '@/lib/actions/cards'
+import { isSituationType, type SituationType } from '@/lib/learning/stages'
 
 // The job plan (tech spec §26): what the planner keeps on a job, and the free
 // rules that turn its answer into the job's one card — read, checked and
@@ -45,6 +46,10 @@ export type JobPlan = {
 
 /** The job's one card, as the planner answered: what happened, what it means, what to do */
 export type JobCard = {
+  /** What the job needs now (lib/learning/stages.ts): what IRC's track record is kept by */
+  situation_type: SituationType
+  /** What's going on and what's needed, without saying what to do: all a watched card shows */
+  situation_line: string | null
   title: string
   /** What happened and what it means for the job, with the reason for accepting or pushing back. Spoken-friendly */
   brief: string
@@ -101,6 +106,8 @@ export function readCard(v: unknown): JobCard | null {
   if (!x || !title) return null
   const breaks = perthTime(x.breaks_at)
   return {
+    situation_type: isSituationType(str(x.situation_type)) ? str(x.situation_type) as SituationType : 'other',
+    situation_line: clip(str(x.situation_line), 300) || null,
     title,
     brief: clip(str(x.brief), 900),
     desk: (Array.isArray(x.desk) ? x.desk : []).map(d => clip(str(d), 200)).filter(Boolean).slice(0, 5),

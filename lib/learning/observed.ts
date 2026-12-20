@@ -126,6 +126,10 @@ export async function observeAction(db: SupabaseClient, a: ObservedAction): Prom
     })
     out.recorded = true
 
+    // IRC's private guess on a watched job card, frozen before the card compares itself with this (lib/learning/guesses.ts)
+    const { snapshotGuess } = await import('./guesses')
+    await snapshotGuess(db, { tenantId: a.tenantId, jobId: j.id, at })
+
     // The job's open cards, made before this was done
     const { data: cardRows } = await db.from('action_queue').select(CARD_COLUMNS)
       .eq('tenant_id', a.tenantId).eq('job_id', j.id).in('status', ['pending', 'failed'])

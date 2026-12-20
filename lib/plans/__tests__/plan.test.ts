@@ -31,8 +31,12 @@ describe('reading the plan', () => {
 
   it('reads the job\'s one card, or none when there\'s nothing to do', () => {
     expect(readCard({ title: 'Move the plasterer to Fri', brief: 'Sparky can\'t do Monday.', breaks_at: '2026-12-05', desk: ['Finish the BAR', '', 7] })).toEqual({
+      situation_type: 'other', situation_line: null,
       title: 'Move the plasterer to Fri', brief: 'Sparky can\'t do Monday.', desk: ['Finish the BAR'], checks: [], breaks_at: '2026-12-05T00:00:00.000Z', why_then: null, who: null,
     })
+    // The type and the situation line, when given (an unknown type is "other")
+    expect(readCard({ title: 'Book the trades', brief: 'Signed.', situation_type: 'paperwork_signed', situation_line: 'Signed and paid; no trades booked' })).toMatchObject({ situation_type: 'paperwork_signed', situation_line: 'Signed and paid; no trades booked' })
+    expect(readCard({ title: 'x', brief: 'y', situation_type: 'nonsense' })!.situation_type).toBe('other')
     expect(readCard(undefined)).toBeNull()
     expect(readCard({ title: '  ' })).toBeNull()
   })
