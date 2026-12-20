@@ -64,6 +64,9 @@ export async function triageJob(db: SupabaseClient, p: {
   client?: Pick<Anthropic, 'beta'>
 }): Promise<Triage> {
   if (!p.plan) return { size: 'big', why: 'its first plan' }
+  // A job that has sat on one of the office's steps (lib/plans/stalled.ts): always the full look
+  const stalled = p.signals.find(s => s.kind === 'stalled')
+  if (stalled) return { size: 'big', why: stalled.text }
   try {
     const [{ data: comms }, { data: cards }] = await Promise.all([
       db.from('communications').select('type, direction, contact_name, subject, body_text, content, created_at')

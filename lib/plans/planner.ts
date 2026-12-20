@@ -195,7 +195,7 @@ export function openLine(c: OpenCard): string {
 
 type Signal = { at: string; kind: string; text: string }
 
-const SIGNAL_KIND: Record<string, string> = { email_in: 'Email in', email_out: 'Email sent', note: 'Note', done: 'Done', due: 'Due', look: 'Time to look', todo: 'The office\'s to-do came due', told: 'The owner said, on the job\'s card' }
+const SIGNAL_KIND: Record<string, string> = { email_in: 'Email in', email_out: 'Email sent', note: 'Note', done: 'Done', due: 'Due', look: 'Time to look', todo: 'The office\'s to-do came due', told: 'The owner said, on the job\'s card', stalled: 'Stalled' }
 
 export function signalLines(signals: Signal[]): string {
   return signals.length

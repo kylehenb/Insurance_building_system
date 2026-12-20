@@ -234,6 +234,9 @@ export async function reviewAllJobs(db: SupabaseClient, opts: { client?: Pick<An
         const { queueFirstPlans } = await import('@/lib/plans/run')
         await queueFirstPlans(db, (await jobsToReview(db, t.id, await dailyLimit(db, t.id), at)).map(j => j.id), at)
           .catch(err => console.error('[job-review] first plans failed:', err))
+        // Jobs sitting on one of the office's steps with nothing open on them: their next step comes up
+        const { nudgeStalledJobs } = await import('@/lib/plans/stalled')
+        await nudgeStalledJobs(db, t.id, at)
         continue
       }
       for (const job of await jobsToReview(db, t.id, await dailyLimit(db, t.id), at)) {
