@@ -2,19 +2,12 @@
 
 import React, { useState } from 'react'
 import { SendDocumentModal } from '@/components/documents/SendDocumentModal'
+import { CLEARANCE_CONTACT_METHODS, formatClearanceDate, formatClearanceTime } from '@/lib/documents/clearance'
 
 interface Props {
   quoteId: string
   onClose: () => void
 }
-
-const CONTACT_METHODS = [
-  'Phone call',
-  'Text message',
-  'Email',
-  'In person',
-  'Other',
-]
 
 const inputStyle: React.CSSProperties = {
   padding: '8px 10px',
@@ -27,22 +20,6 @@ const inputStyle: React.CSSProperties = {
   outline: 'none',
   width: '100%',
   boxSizing: 'border-box',
-}
-
-function formatDateForDisplay(dateStr: string) {
-  if (!dateStr) return ''
-  const [y, m, d] = dateStr.split('-')
-  const date = new Date(Number(y), Number(m) - 1, Number(d))
-  return date.toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' })
-}
-
-function formatTimeForDisplay(timeStr: string) {
-  if (!timeStr) return ''
-  const [h, m] = timeStr.split(':')
-  const hour = parseInt(h)
-  const ampm = hour >= 12 ? 'PM' : 'AM'
-  const hour12 = hour % 12 || 12
-  return `${hour12}:${m} ${ampm}`
 }
 
 export function TccModal({ quoteId, onClose }: Props) {
@@ -59,8 +36,8 @@ export function TccModal({ quoteId, onClose }: Props) {
 
   // The call details as the certificate prints them
   const callDetails = () => ({
-    date: formatDateForDisplay(dateContacted),
-    time: formatTimeForDisplay(timeContacted),
+    date: formatClearanceDate(dateContacted),
+    time: formatClearanceTime(timeContacted),
     completedBy,
     method: contactMethod,
   })
@@ -165,7 +142,7 @@ export function TccModal({ quoteId, onClose }: Props) {
               onChange={e => setContactMethod(e.target.value)}
               style={inputStyle}
             >
-              {CONTACT_METHODS.map(m => (
+              {CLEARANCE_CONTACT_METHODS.map(m => (
                 <option key={m} value={m}>{m}</option>
               ))}
             </select>

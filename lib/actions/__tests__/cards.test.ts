@@ -525,6 +525,8 @@ describe('describeStep', () => {
       .toBe('Forward to bob@trade.com: "Plans" (scheduled tomorrow 8am)')
     expect(describeStep(t('file_conversation'), { filing: 'admin' })).toEqual({ summary: 'File as admin', kind: 'filing' })
     expect(describeStep(t('send_work_order'), { job_number: 'IRC1001' })).toEqual({ summary: 'Send work order — IRC1001', kind: 'change' })
+    expect(describeStep(t('send_clearance_certificate'), { job_number: 'IRC1001', contact_method: 'Email', date_contacted: '18 December 2026' }).summary)
+      .toBe('Send the clearance certificate for IRC1001 (Email, 18 December 2026)')
     expect(describeStep(t('set_follow_up'), { when: '7', who: 'Ace Roofing', note: 'Chase the quote' }).summary).toBe('Remind me in 7 days to follow up with Ace Roofing: Chase the quote')
     expect(describeStep(t('set_follow_up'), { when: '2026-11-02', note: 'Call Jo' }).summary).toBe('Remind me on 2026-11-02: Call Jo')
   })

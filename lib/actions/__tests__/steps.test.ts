@@ -49,7 +49,7 @@ vi.mock('@/lib/mail/compose', async () => {
     discardDraft: vi.fn(async (_m: unknown, id: string) => { discarded.push(id) }),
   }
 })
-vi.mock('@/lib/mcp/tools/job-attachments', () => ({ hasAttachArgs: () => false, loadJobAttachments: async () => [], fitJobAttachments: async () => ({ kept: [], skipped: [] }), storeJobAttachments: async () => [] }))
+vi.mock('@/lib/mcp/tools/job-attachments', () => ({ ATTACH_PROPERTIES: {}, skippedText: () => '', hasAttachArgs: () => false, loadJobAttachments: async () => [], fitJobAttachments: async () => ({ kept: [], skipped: [] }), storeJobAttachments: async () => [] }))
 
 const { stepDetail, saveStepEdits, saveStepDraft, stepCompose, updateStepRecord, discardStepDrafts, addStep, removeSteps } = await import('../steps')
 const { stepFields, cleanEdits } = await import('../step-fields')
@@ -94,6 +94,21 @@ describe('stepDetail', () => {
     const d = await stepDetail('t1', 'u1', 'k1', 's1', opts)
     expect(d.record?.warnings).toEqual(['No insured email.'])
     expect(d.record?.fields.map(f => [f.key, f.value])).toEqual([['claim_number', 'CLM1'], ['insurer', 'Allianz'], ['excess_building', 500], ['wo_type', 'BAR']])
+  })
+
+  it('shows a clearance certificate\'s call details as its form, previewed with its email', async () => {
+    const { sendClearanceCertificate } = await import('@/lib/mcp/tools/clearance')
+    const reader = tool('get_clearance_certificate', true, {}, () => ({ text: 'Clearance certificate for IRC1001: Email on 18 December 2026…', data: { to: 'claims@insurer.example', subject: 'TCC', body: 'Hi team\n{signature}' } }))
+    const tools = [...TOOLS, { ...sendClearanceCertificate, run: vi.fn() }, reader]
+    const args = { job_number: 'IRC1001', date_contacted: '18 December 2026', contact_method: 'Email' }
+    card([{ id: 's1', tool: 'send_clearance_certificate', args, summary: 'Send the clearance certificate', kind: 'change' }])
+    const d = await stepDetail('t1', 'u1', 'k1', 's1', { db: db as never, tools: tools as never })
+    expect(reader.run).toHaveBeenCalledWith(args)
+    expect(d.preview?.title).toBe('The clearance certificate and its email')
+    expect(d.fields.find(f => f.key === 'date_contacted')).toMatchObject({ type: 'text', value: '18 December 2026' })
+    expect(d.fields.find(f => f.key === 'contact_method')).toMatchObject({ type: 'select', value: 'Email', options: ['Phone call', 'Text message', 'Email', 'In person', 'Other'] })
+    expect(d.fields.find(f => f.key === 'completed_by')).toMatchObject({ type: 'text', value: null })
+    expect(d.fields.find(f => f.key === 'to')?.value).toBe('claims@insurer.example')
   })
 
   it('shows a note in full', async () => {

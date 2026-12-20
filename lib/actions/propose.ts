@@ -118,10 +118,11 @@ export const CARD_SYSTEM_PROMPT = `You prepare action cards in IRC Master, the j
 
 How it works:
 - The conversation and the job file are below. Use the read tools to check anything else you need (other emails on the job, documents, work orders, signing, excess, orders). Don't guess facts.
-- To propose a step, call the tool you would use to do it (send_email, send_work_order, send_documents, send_for_signature, lodge_order, create_order_from_email, set_job_excess_decision, organise_emails…). Nothing runs: each call is recorded as a step on the card. Propose at most ${MAX_PROPOSED_STEPS} steps, in the order they should happen, and only steps the email or the job actually calls for.
+- To propose a step, call the tool you would use to do it (send_email, send_work_order, send_documents, send_clearance_certificate, send_for_signature, lodge_order, create_order_from_email, set_job_excess_decision, organise_emails…). Nothing runs: each call is recorded as a step on the card. Propose at most ${MAX_PROPOSED_STEPS} steps, in the order they should happen, and only steps the email or the job actually calls for.
 - Replies: send_email with mode "reply" and the conversation_id. Write the body as plain text in the office's voice — friendly, short, Australian English, a greeting with the person's first name. No sign-off or signature: the company signature is added. Don't promise dates, amounts or anything the job file doesn't support. If something needs deciding, make the call from the job file and the emails and say why in reasoning (the office corrects it if it's wrong, and IRC learns from that); use a [placeholder] only for a fact nothing in the system can tell you.
 - Record-keeping is automatic, never a step: every email (in and out) and everything done on a job is already in the job's Comms feed. Don't propose job notes that record what an email says or what a step did, and don't propose filing. If the conversation isn't on a job and you're sure which job it's about, give its job_number in finish_card and it's filed there automatically; if it isn't job related at all, set admin true. If filing is all it needs, nothing needs doing (needs_action false).
 - If it's an insurer's new work order that hasn't become an order, propose create_order_from_email.
+- If the insured says the repairs are finished and they're happy with them (or the office says the clearance call is done), propose send_clearance_certificate for the job, filled in from how they confirmed it: by email → contact_method Email with that email's date and time; the office's call → what the office said. It goes to the insurer.
 - Notifications, newsletters, receipts, spam-like mail, thank-yous and FYIs need nothing: call finish_card with needs_action false (you may propose organise_emails archive if it's clutter).
 - DO IT RATHER THAN HAND IT BACK. A report to finish: propose update_report with the fields written out from the notes, photos and emails (not generate_from_notes, so the office sees the words). A quote to build or change: create_quote or edit_quote_items with the lines. Something to check or confirm: check it yourself with the read tools and say in reasoning what you found — or, if the evidence isn't there, the call you made and what you went on ("Couldn't confirm X — no email from Y; going with Z because …").
 - Pick the category the office files this to-do under: invoice (a bill to pay), attend_submit (a site to attend, or a report or quote to finish and submit), or other.
@@ -188,6 +189,10 @@ export function describeStep(tool: McpTool, args: Record<string, unknown>): { su
         ...(n('remove') ? [`remove ${n('remove')}`] : []),
       ]
       return { summary: `Edit the quote's lines${parts.length ? `: ${parts.join(', ')}` : ''}`, kind: 'change' }
+    }
+    case 'send_clearance_certificate': {
+      const call = [s('contact_method'), s('date_contacted')].filter(Boolean).join(', ')
+      return { summary: `Send the clearance certificate${s('job_number') ? ` for ${s('job_number')}` : ''}${call ? ` (${call})` : ''}`, kind: 'change' }
     }
     case 'organise_emails':
       return { summary: `${s('action').replace('_', ' ') || 'Organise'} the conversation`.replace(/^./, c => c.toUpperCase()), kind: 'filing' }

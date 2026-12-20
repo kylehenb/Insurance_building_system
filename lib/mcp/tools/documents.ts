@@ -112,7 +112,7 @@ const DOCUMENTS_SCHEMA = {
       },
       tcc: {
         type: 'object',
-        description: 'TCC only: the clearance call — ask the user for these.',
+        description: 'TCC only: the clearance call. Prefer send_clearance_certificate, which fills these in.',
         properties: {
           date: { type: 'string' }, time: { type: 'string' },
           completedBy: { type: 'string', description: 'Who made the call' },
@@ -134,7 +134,7 @@ export const listJobDocumentsTool: McpTool = {
     'plus the most recent document emails sent from the job.',
     'Each has a "document" value to pass to get_document_email / send_documents.',
     'Several documents can share a name (e.g. old report versions): give their dates and ask which one.',
-    'A TCC (telephone clearance certificate) is made from a quote: use kind "tcc" with that quote\'s id and ask for the call details.',
+    'For a clearance certificate (TCC, telephone or repair clearance certificate) use get_clearance_certificate / send_clearance_certificate, which fill in the call details.',
     'The "Scope of Works" document (kind "scope") is the uncosted scope: the quotes\' items by room with no prices, for when the insurer or homeowner asks for the scope of works.',
     'The listed one covers all the job\'s current quotes in one PDF; for only some of them, use the first one\'s id with the others in quoteIds.',
     'Sending it doesn\'t mark the quotes sent.',

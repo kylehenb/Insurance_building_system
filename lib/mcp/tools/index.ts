@@ -7,6 +7,7 @@ import { createInvoiceTool, editInvoiceItems, getInvoice, updateInvoiceTool, voi
 import { createReportTool, getReport, updateReportTool } from '@/lib/mcp/tools/reports'
 import { getDocumentEmail, listJobDocumentsTool, sendDocuments } from '@/lib/mcp/tools/documents'
 import { previewDocument } from '@/lib/mcp/tools/preview'
+import { getClearanceCertificate, sendClearanceCertificate } from '@/lib/mcp/tools/clearance'
 import { getInspectionPackage, sendInspectionPackage } from '@/lib/mcp/tools/inspection-package'
 import { getJobExcess, setJobExcessDecision } from '@/lib/mcp/tools/excess'
 import { getSigning, resendSigningRequestTool, sendForSignatureTool } from '@/lib/mcp/tools/signing'
@@ -75,6 +76,8 @@ export const MCP_TOOLS: McpTool[] = [
   getDocumentEmail,
   previewDocument,
   sendDocuments,
+  getClearanceCertificate,
+  sendClearanceCertificate,
   getInspectionPackage,
   sendInspectionPackage,
   getQuote,

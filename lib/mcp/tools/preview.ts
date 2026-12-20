@@ -29,7 +29,7 @@ export const previewDocument: McpTool = {
       work_order_id: { type: 'string', description: 'For a work order: its work_order_id from find_work_orders.' },
       document: {
         type: 'object',
-        description: 'For a quote, report, invoice, TCC, scope of works or photos: the "document" from list_job_documents.',
+        description: 'For a quote, report, invoice, TCC, scope of works or photos: the "document" from list_job_documents (for a clearance certificate, the "document" from get_clearance_certificate).',
         properties: {
           kind: { type: 'string', enum: ['quote', 'report', 'invoice', 'tcc', 'photos', 'scope'] },
           id: { type: 'string' },
