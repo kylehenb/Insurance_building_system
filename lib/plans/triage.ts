@@ -14,6 +14,11 @@ import { signalLines } from './planner'
 
 export const TRIAGE_MODEL = process.env.AI_PLAN_TRIAGE_MODEL || 'claude-haiku-5-5'
 export const TRIAGE_FEATURE = 'job-plan-triage'
+/**
+ * The model thinks before it answers and the thinking counts towards this: at
+ * 400 it used the lot up and a third of first looks gave no answer (Dec 2026).
+ */
+const MAX_TOKENS = 4000
 export const SIZES = ['none', 'small', 'big'] as const
 export type Size = typeof SIZES[number]
 export type Triage = { size: Size; why: string }
@@ -86,15 +91,17 @@ export async function triageJob(db: SupabaseClient, p: {
       lines.length ? `THE EMAILS AND NOTES\n${lines.join('\n')}` : '',
     ].filter(Boolean).join('\n\n')
     const client = p.client ?? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
-    const response = await trackAi({ feature: TRIAGE_FEATURE, provider: 'anthropic', model: TRIAGE_MODEL, tenantId: p.tenantId, jobId: p.jobId }, () => client.beta.messages.create({
+    const ask = (toolChoice: Anthropic.Beta.BetaToolChoice) => trackAi({ feature: TRIAGE_FEATURE, provider: 'anthropic', model: TRIAGE_MODEL, tenantId: p.tenantId, jobId: p.jobId }, () => client.beta.messages.create({
       model: TRIAGE_MODEL,
-      max_tokens: 400,
+      max_tokens: MAX_TOKENS,
       system: SYSTEM,
       tools: [SORT],
-      tool_choice: { type: 'auto' },
+      tool_choice: toolChoice,
       messages: [{ role: 'user', content }],
     } as Anthropic.Beta.MessageCreateParamsNonStreaming))
-    const out = readTriage(response.content)
+    // Free to think first; if that ends with no answer, asked once more for the answer alone
+    const out = readTriage((await ask({ type: 'auto' })).content)
+      ?? readTriage((await ask({ type: 'tool', name: SORT.name })).content)
     if (out) return out
     await logError('job-plan-triage', new Error('The first look gave no answer'), { tenantId: p.tenantId, detail: { jobId: p.jobId } })
   } catch (err) {

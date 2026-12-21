@@ -67,7 +67,7 @@ const planning = (extra: Row = {}) => [
   [email('b', 'wall@co.au'), email('c', 'home@owner.au')],
   finish(extra),
 ]
-const request = (c: { create: unknown }, i: number) => (c.create as { mock: { calls: unknown[][] } }).mock.calls[i][0] as { model: string; messages: { content: string }[] }
+const request = (c: { create: unknown }, i: number) => (c.create as { mock: { calls: unknown[][] } }).mock.calls[i][0] as { model: string; max_tokens: number; tool_choice: unknown; messages: { content: string }[] }
 const model = (c: { create: unknown }, i: number) => request(c, i).model
 
 beforeEach(() => {
@@ -177,9 +177,18 @@ describe('the first look', () => {
     expect(await lookAtJob(db as never, 't1', 'j1', { client: big, at: AT, signals })).toMatchObject({ size: 'big', model: PLAN_MODEL })
   })
 
+  it('asks once more, for the answer alone, when thinking left none', async () => {
+    planned()
+    const c = client([{ type: 'thinking', thinking: '', signature: 's' }], sorted('none'))
+    expect(await lookAtJob(db as never, 't1', 'j1', { client: c, at: AT, signals })).toMatchObject({ size: 'none', made: false })
+    expect(request(c, 0)).toMatchObject({ tool_choice: { type: 'auto' }, max_tokens: 4000 })
+    expect(request(c, 1)).toMatchObject({ tool_choice: { type: 'tool', name: 'sort_change' } })
+    expect(logError).not.toHaveBeenCalled()
+  })
+
   it('takes the full look when the first look can\'t be read', async () => {
     planned()
-    const c = client([{ type: 'text', text: 'hmm' }], finish())
+    const c = client([{ type: 'text', text: 'hmm' }], [{ type: 'text', text: 'hmm' }], finish())
     expect(await lookAtJob(db as never, 't1', 'j1', { client: c, at: AT, signals })).toMatchObject({ size: 'big' })
     expect(logError).toHaveBeenCalled()
   })
