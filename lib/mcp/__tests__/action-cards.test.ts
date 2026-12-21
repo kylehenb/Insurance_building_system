@@ -13,7 +13,7 @@ const card = (o: Record<string, unknown> = {}) => ({
   steps: [
     { id: 's1', tool: 'send_email', kind: 'email', summary: 'Reply to casey@gmail.com', args: { mode: 'reply', conversation_id: 'abc1', to: 'casey@gmail.com', subject: 'Re: Access', body: 'Hi Casey, Thursday works.' } },
     { id: 's2', tool: 'add_job_note', kind: 'change', summary: 'Add job note — Access Thursday', args: { job_number: 'IRC1001', note: 'Access Thursday' } },
-  ],
+  ] as { id: string; tool: string; kind: string; summary: string; args: Record<string, unknown> }[],
   job: { id: 'j1', job_number: 'IRC1001', insured_name: 'Casey Smith' },
   conversation: { subject: 'Access Thursday?', from: 'Casey Smith', last_message_at: '2026-10-23T00:00:00Z', unread: true },
   ...o,
