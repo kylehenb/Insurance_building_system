@@ -46,6 +46,13 @@ beforeEach(() => {
 })
 
 describe('reviewFeature', () => {
+  it('never reads an answer that didn\'t match its form', async () => {
+    tables.learning_events = [event('e1', '2026-10-28T10:00:00Z')]
+    create.mockResolvedValueOnce({ model: 'claude-opus-5-6', stop_reason: 'schema_enforcement_failed', usage: { input_tokens: 10, output_tokens: 5 }, content: [{ type: 'text', text: '{"support":[' }] })
+    await expect(reviewFeature(db as never, { tenantId: 't1', feature: 'action_card', client: client as never, now: NOW })).rejects.toThrow('unexpected form')
+    expect(tables.learning_reviews ?? []).toEqual([])
+  })
+
   it('makes no model call when nothing is new', async () => {
     tables.learning_reviews = [{ tenant_id: 't1', feature: 'action_card', reviewed_to: '2026-10-28T00:00:00Z' }]
     tables.learning_events = [event('a', '2026-10-27T00:00:00Z')]

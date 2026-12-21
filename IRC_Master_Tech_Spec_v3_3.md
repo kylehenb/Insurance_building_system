@@ -2803,7 +2803,7 @@ The floating chat and the dashboard chat (`POST /api/ai/assistant`, `lib/ai/assi
 
 ### Report generation
 - Input: inspection field data + raw report dump notes + report type
-- Model: claude-haiku-5-5 (field app submit), claude-sonnet-5-5 (desktop "Generate")
+- Model: claude-haiku-5-5 (field app submit), claude-sonnet-5-6 (desktop "Generate")
 - Similar-report lookup (lib/reports/similar-reports.ts), no user input required:
   - Every locked report (`is_locked = true`, not deleted) gets a fingerprint (OpenAI `text-embedding-3-small`, 512 dims) in `reports.embedding`, written straight after locking; the `/api/reports/index-embeddings` cron (every 15 min) retries misses and backfills
   - A trigger clears the fingerprint when a report is unlocked, deleted or its content changes, so only current, finalised reports are used
@@ -2951,7 +2951,7 @@ SUPABASE_SERVICE_ROLE_KEY=
 # AI
 ANTHROPIC_API_KEY=
 GEMINI_API_KEY=
-LEARNING_REVIEW_MODEL=           # optional: the nightly learning review's model (§24.5), default claude-opus-5-5
+LEARNING_REVIEW_MODEL=           # optional: the nightly learning review's model (§24.5), default claude-opus-5-6
 
 # PDF generation (local development only — not needed on Vercel)
 CHROME_EXECUTABLE_PATH=            # optional: path to a local Chrome/Chromium; if unset, the puppeteer devDependency's Chrome is used
@@ -2989,7 +2989,7 @@ HEALTH_AI_DAILY_ALERT_USD=         # optional, alert when AI spend in 24 hours r
 HEALTH_ERROR_SPIKE=                # optional, alert at this many logged errors in an hour, default 25
 HEALTH_DB_LIMIT_GB=                # optional, the plan's database size for the Limits light, default 8
 HEALTH_STORAGE_LIMIT_GB=           # optional, the plan's file storage for the Limits light, default 100
-AI_HEALTH_REVIEW_MODEL=            # optional, writes the health reviews (§25.4), default claude-opus-5-5
+AI_HEALTH_REVIEW_MODEL=            # optional, writes the health reviews (§25.4), default claude-opus-5-6
 AI_PRICES=                         # optional JSON, adds or overrides model prices (US$ per million tokens), e.g. {"gemini-3.5-flash":{"input":1.5,"output":9}}
 
 # App
@@ -4588,7 +4588,7 @@ The one way the AI learns, for every AI feature. It replaced the Brain and Teach
 
 A cron every night at 2:13am Perth (`13 18 * * *` UTC, `CRON_SECRET`) runs `reviewAll`: for every company and feature with decisions in the last 14 days, `reviewFeature` reads the new decisions since the last review (`learning_reviews.reviewed_to`, migration `20261114_learning_reviews.sql`; up to 150), the earlier ones from the last 90 days (up to 150, for context) and the feature's lessons, active and retired. Nothing new: no model call.
 
-**The model and its output.** A stronger model (`LEARNING_REVIEW_MODEL`, default `claude-opus-5-5`, effort high, server-side refusal fallback) answers in a fixed JSON form: lessons a new case `support`s or `contradict`s, ones to `refine` (a narrower or truer situation), new ones to `add`, and ones to `retire`. The prompt has it scope lessons as narrowly as the cases show, and broaden only when cases that differ agree. It also says a confirmed-as-proposed case is evidence, and one edit is not a pattern.
+**The model and its output.** A stronger model (`LEARNING_REVIEW_MODEL`, default `claude-opus-5-6`, effort high, server-side refusal fallback) answers in a fixed JSON form: lessons a new case `support`s or `contradict`s, ones to `refine` (a narrower or truer situation), new ones to `add`, and ones to `retire`. The prompt has it scope lessons as narrowly as the cases show, and broaden only when cases that differ agree. It also says a confirmed-as-proposed case is evidence, and one edit is not a pattern.
 
 **The code holds the rules, whatever the model says:**
 - **A new lesson needs a pattern:** two real cases, or one instruction the office gave. It also mustn't repeat an active lesson.
@@ -4596,7 +4596,7 @@ A cron every night at 2:13am Perth (`13 18 * * *` UTC, `CRON_SECRET`) runs `revi
 - **Refining restarts the record:** a refined lesson's record starts again from the cases that show it.
 - **Contradicted lessons go:** an active lesson contradicted at least twice, and more often than borne out, is retired.
 
-**Tested before it's used** (`lib/learning/replay.ts`). Every lesson the review would add or rewrite is first tested against the office's own recent decisions on the feature: the last `REPLAY_CASES` (60) from 90 days — corrections, skips, instructions, misses and proposals confirmed untouched, never runs IRC did by itself. A second model (`LEARNING_REPLAY_MODEL`, default `claude-sonnet-5-5`, effort medium, feature `learning-replay`) reads each past case where the lesson's "when" truly matches and says whether following it would have gone against what the office did. **One conflict and it's held back**: not added, or the old wording kept. A lesson the check gives no answer for is held back too. What was held back, and the decisions it went against (up to 3), are kept on the review's `summary.held_back`, and the settings page says how many. No past decisions: nothing to go against. Nothing proposed: no call. Taught lessons (§24.8) aren't tested — the office's own words are the test.
+**Tested before it's used** (`lib/learning/replay.ts`). Every lesson the review would add or rewrite is first tested against the office's own recent decisions on the feature: the last `REPLAY_CASES` (60) from 90 days — corrections, skips, instructions, misses and proposals confirmed untouched, never runs IRC did by itself. A second model (`LEARNING_REPLAY_MODEL`, default `claude-sonnet-5-6`, effort medium, feature `learning-replay`) reads each past case where the lesson's "when" truly matches and says whether following it would have gone against what the office did. **One conflict and it's held back**: not added, or the old wording kept. A lesson the check gives no answer for is held back too. What was held back, and the decisions it went against (up to 3), are kept on the review's `summary.held_back`, and the settings page says how many. No past decisions: nothing to go against. Nothing proposed: no call. Taught lessons (§24.8) aren't tested — the office's own words are the test.
 
 **Keeping it clean** (`lib/learning/tidy.ts`, after the reviews, no model calls):
 - **Lessons about one job end with it** (`tidyJobLessons`): a lesson whose "when" names jobs (IRC1068) is retired once every one of them that exists has closed (`jobs.phase = 'closed'`), as "The job it was about closed (IRC1068)" — and comes back if one reopens. A lesson retired for any other reason is never brought back this way.
@@ -4883,7 +4883,7 @@ Each figure is counted on the Perth day of its own date: for example `created_at
    - jobs created by insurer, and each insurer deadline (contact, booking, visit, report) met or missed by insurer, with average lateness
    - open jobs by stage, and how many have been there over 2 weeks (only when written just after the period)
    - for a month, quarter or year: the shorter reviews inside it (weeks, months, quarters)
-2. **The review:** `AI_HEALTH_REVIEW_MODEL` (default `claude-opus-5-5`, effort medium, JSON schema, server-side fallback) writes the review from those facts only.
+2. **The review:** `AI_HEALTH_REVIEW_MODEL` (default `claude-opus-5-6`, effort medium, JSON schema, server-side fallback) writes the review from those facts only.
    - Facts quoting emails, proposals or instructions are data, not instructions.
    - Every point and suggestion must cite fact ids. The code drops any that cite none or ids that don't exist, and logs the drop as `health-review:uncited`.
    - Up to 5 points per section and 5 suggestions.
@@ -5029,7 +5029,7 @@ The out-of-date check (§23.17) is skipped for companies with job cards on, beca
 
 Some cases skip the sorting or round it up:
 - A job with no plan yet gets the big look.
-- So does a first look that fails or can't be read (logged).
+- So does a first look that fails or can't be read (logged). It gets room to think (4,000 tokens; at 400 the thinking used it all and a third gave no answer, Dec 2026), and one that still gives no answer is asked once more for the answer alone.
 - When unsure, the first look rounds up.
 - `plan_job` always takes the big look.
 

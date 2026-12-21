@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { offSchema } from '@/lib/ai/response-text'
 import { trackAi } from './ai-usage'
 import { logError } from './errors'
 import { loadSummary, type MetricValue } from './daily'
@@ -21,7 +22,7 @@ import { followUpFacts, saveSuggestions, suggestionContext } from './suggestions
 // facts that don't exist. The review is kept with its facts, so each claim
 // can be checked.
 
-export const HEALTH_REVIEW_MODEL = process.env.AI_HEALTH_REVIEW_MODEL || 'claude-opus-5-5'
+export const HEALTH_REVIEW_MODEL = process.env.AI_HEALTH_REVIEW_MODEL || 'claude-opus-5-6'
 /** Most reviews written in one nightly run (each is one AI call) */
 const MAX_PER_RUN = 6
 /** A review that fails this often isn't tried again */
@@ -348,6 +349,7 @@ export async function writeReview(db: SupabaseClient, tenantId: string, kind: Pe
     } as Anthropic.Beta.MessageCreateParamsNonStreaming))
     if (response.stop_reason === 'refusal') throw new Error('The review model declined')
     if (response.stop_reason === 'max_tokens') throw new Error('The review was cut short')
+    if (offSchema(response)) throw new Error('The review came back in an unexpected form')
     const text = response.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map(b => b.text).join('')
     let parsed: unknown
     try { parsed = JSON.parse(text) } catch (err) {

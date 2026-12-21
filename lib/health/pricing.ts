@@ -3,7 +3,7 @@
 // is still recorded (tokens, ok/failed) with cost_usd null, and the health
 // check lists it as "no price set" — add it here when a new model is used.
 //
-// Prices last checked 2 Nov 2026. Override or add without a deploy by setting
+// Prices last checked 2 Nov 2026 (Claude: 22 Dec 2026). Override or add without a deploy by setting
 // AI_PRICES to JSON, e.g. {"gemini-3.5-flash":{"input":1.5,"output":9}}.
 
 export interface ModelPrice {
@@ -18,9 +18,11 @@ export interface ModelPrice {
 export const MODEL_PRICES: Record<string, ModelPrice> = {
   // Anthropic
   'claude-fable-5-1': { input: 10, output: 50, cacheRead: 0.25 },
+  'claude-opus-5-6': { input: 4, output: 20, cacheRead: 0.2 },
   'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2 },
   'claude-opus-5': { input: 5, output: 25 },
-  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.2 },
+  'claude-sonnet-5-6': { input: 2, output: 10, cacheRead: 0.1 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1 },
   'claude-sonnet-5': { input: 2, output: 10 },
   'claude-sonnet-4-6': { input: 3, output: 15 },
   'claude-haiku-5-5': { input: 0.1, output: 0.5 },

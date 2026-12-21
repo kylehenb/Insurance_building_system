@@ -148,8 +148,8 @@ Guidelines:
 - For safe_to_occupy, use only: Yes, No, or Conditional
 `
 
-  const message = await trackAi({ feature: 'report-generate', provider: 'anthropic', model: 'claude-sonnet-5-5' }, () => anthropic.messages.create({
-    model: 'claude-sonnet-5-5',
+  const message = await trackAi({ feature: 'report-generate', provider: 'anthropic', model: 'claude-sonnet-5-6' }, () => anthropic.messages.create({
+    model: 'claude-sonnet-5-6',
     max_tokens: 16000,
     output_config: { effort: 'medium' },
     system: systemPrompt,

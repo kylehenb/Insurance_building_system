@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { offSchema } from '@/lib/ai/response-text'
 import { trackAi } from '@/lib/health/ai-usage'
 import { DECISION_OUTCOMES, type LearningEvent } from './events'
 
@@ -13,7 +14,7 @@ import { DECISION_OUTCOMES, type LearningEvent } from './events'
 // case it failed on and why. Lessons the office taught in its own words are
 // never held back — the office's word is the test.
 
-export const REPLAY_MODEL = process.env.LEARNING_REPLAY_MODEL || 'claude-sonnet-5-5'
+export const REPLAY_MODEL = process.env.LEARNING_REPLAY_MODEL || 'claude-sonnet-5-6'
 
 /** How many of the feature's recent decisions a lesson is tested against */
 export const REPLAY_CASES = 60
@@ -120,6 +121,7 @@ export const replayCheck: ReplayFn = async (db, { tenantId, feature, candidates,
   } as Anthropic.Beta.MessageCreateParamsNonStreaming))
   if (response.stop_reason === 'refusal') throw new Error('The replay check declined')
   if (response.stop_reason === 'max_tokens') throw new Error('The replay check was cut short')
+  if (offSchema(response)) throw new Error('The replay check came back in an unexpected form')
   const text = response.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map(b => b.text).join('')
   const answers = parseReplay(text)
   if (!answers.length) throw new Error('The replay check gave no answer')

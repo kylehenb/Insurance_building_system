@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { offSchema } from '@/lib/ai/response-text'
 import { trackAi } from '@/lib/health/ai-usage'
 import { logError } from '@/lib/health/errors'
 import { FIELD_APP_INSURER } from '@/lib/jobs/field-app'
@@ -191,6 +192,7 @@ async function callWriter(client: Pick<Anthropic, 'beta'>, tenantId: string, tas
   } as unknown as Parameters<typeof client.beta.messages.stream>[0]).finalMessage())
   if (response.stop_reason === 'refusal') throw new Error('The manual writer declined')
   if (response.stop_reason === 'max_tokens') throw new Error('The manual was cut short')
+  if (offSchema(response)) throw new Error('The manual came back in an unexpected form')
   const text = response.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').map(b => b.text).join('')
   return { pages: parsePages(text), model: response.model, usage: response.usage }
 }
