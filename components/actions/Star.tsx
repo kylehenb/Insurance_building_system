@@ -1,6 +1,6 @@
 'use client'
 
-import { CATEGORIES, nextCategory, type CardCategory } from '@/lib/actions/cards'
+import { CATEGORIES, nextCategory, type CardCategory } from '@/lib/actions/card-basics'
 
 // The star: an email's action card shown the way Gmail shows stars. A
 // coloured star per category (Invoices to pay, Attend and Submit,

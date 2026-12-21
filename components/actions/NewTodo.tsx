@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { JobSearch } from '@/components/mail/Composer'
-import { followUpDay, spokenDue } from '@/lib/actions/followups'
+import { followUpDay, spokenDue } from '@/lib/actions/followup-dates'
 import { isoToPerthLocal, perthLocalToIso } from '@/lib/mail/schedule-rules'
 import type { JobHit } from '@/lib/mail/job-context'
 import { REMIND_CSS } from './RemindMe'

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import type { CardWithContext } from '@/lib/actions/cards'
-import { followUpDay, followUpPresets, spokenDue } from '@/lib/actions/followups'
+import { followUpDay, followUpPresets, spokenDue } from '@/lib/actions/followup-dates'
 import { isoToPerthLocal } from '@/lib/mail/schedule-rules'
 import { REMIND_CSS, RemindMe } from './RemindMe'
 

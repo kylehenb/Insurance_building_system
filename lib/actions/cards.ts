@@ -3,6 +3,8 @@ import type { Situation } from '@/lib/learning/events'
 import type { Arrivals } from '@/lib/mail/summary'
 import { recordCardDecision, type SkipReason } from './learning'
 import { orderUpdateThreads } from '@/lib/insurer-orders/order-update'
+import { CATEGORIES, cardThreadId, type CardCategory } from './card-basics'
+export { CATEGORIES, THEN_TOOL, cardThreadId, isCategory, nextCategory, type CardCategory } from './card-basics'
 
 // Action cards (tech spec §19, §23.11): the AI's suggested next steps,
 // stored in action_queue. This file is the card lifecycle — queueing a card
@@ -36,7 +38,6 @@ export type StepKind = 'email' | 'filing' | 'change'
  * quote makes. It isn't run: saying yes to it has the job's planner prepare
  * it straight after, ready to check (lib/plans/run.ts nextAfterCard).
  */
-export const THEN_TOOL = 'then'
 export type StepStatus = 'done' | 'failed' | 'waiting' | 'skipped'
 
 /** An email step opened in the composer: its Gmail draft, and what it says now (for the card) */
@@ -60,24 +61,6 @@ export type CardStep = {
 
 /** scheduled: a follow-up waiting for its date (due_at) */
 export type CardStatus = 'scheduled' | 'queued' | 'generating' | 'pending' | 'running' | 'done' | 'skipped' | 'no_action' | 'failed'
-
-export type CardCategory = 'invoice' | 'attend_submit' | 'other'
-
-/** The star symbols, in the order a click cycles through them */
-export const CATEGORIES: { key: CardCategory; label: string }[] = [
-  { key: 'invoice', label: 'Invoices to pay' },
-  { key: 'attend_submit', label: 'Attend and Submit' },
-  { key: 'other', label: 'Everything else' },
-]
-
-export const isCategory = (v: unknown): v is CardCategory => CATEGORIES.some(c => c.key === v)
-
-/** The next star after this one; null after the last (the star comes off) */
-export function nextCategory(current: CardCategory | null): CardCategory | null {
-  if (!current) return CATEGORIES[0].key
-  const i = CATEGORIES.findIndex(c => c.key === current)
-  return CATEGORIES[i + 1]?.key ?? null
-}
 
 /** What a follow-up is for, as the person set it (lib/actions/followups.ts) */
 export type FollowUp = {
@@ -495,9 +478,6 @@ export async function reopenCard(db: SupabaseClient, tenantId: string, id: strin
   return data as ActionCard
 }
 
-/** The conversation a card is about: an email card's own, or the one a follow-up was set from */
-export const cardThreadId = (c: Pick<ActionCard, 'source' | 'source_ref' | 'follow_up'>): string | null =>
-  c.source === 'email' ? c.source_ref : c.follow_up?.thread_id ?? null
 
 export type CardWithContext = ActionCard & {
   job: { id: string; job_number: string; insured_name: string | null; property_address: string | null } | null

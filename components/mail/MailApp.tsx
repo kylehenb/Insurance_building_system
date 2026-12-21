@@ -22,7 +22,8 @@ import type { ScheduledEmail } from '@/lib/mail/scheduled'
 import { spokenSendAt } from '@/lib/mail/schedule-rules'
 import { ActionsView, ConversationCard } from '@/components/actions/ActionsView'
 import { TodayView } from '@/components/dashboard/TodayView'
-import { CATEGORIES, isCategory, nextCategory, type CardCategory, type RowStar } from '@/lib/actions/cards'
+import type { RowStar } from '@/lib/actions/cards'
+import { CATEGORIES, isCategory, nextCategory, type CardCategory } from '@/lib/actions/card-basics'
 import { StarButton, StarIcon } from '@/components/actions/Star'
 
 // The mail client: the office Gmail mailbox, laid out like Gmail with no

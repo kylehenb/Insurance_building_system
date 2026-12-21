@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { cardThreadId, THEN_TOOL, type CardWithContext } from '@/lib/actions/cards'
-import { spokenDue } from '@/lib/actions/followups'
+import type { CardWithContext } from '@/lib/actions/cards'
+import { cardThreadId, THEN_TOOL } from '@/lib/actions/card-basics'
+import { spokenDue } from '@/lib/actions/followup-dates'
 import { EmailStep } from './EmailStep'
 import { OriginalEmail } from './OriginalEmail'
 import { StepPanel } from './StepPanel'
