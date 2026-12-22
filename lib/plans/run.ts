@@ -7,6 +7,7 @@ import { AI_FEATURE, planJob, type PlanResult } from './planner'
 import { triageJob } from './triage'
 import { fillJobThreads } from '@/lib/communications/fill-thread'
 import type { JobPlan } from './plan'
+import { nextQuietLook, overdue, parkedPhase } from './moves'
 import { planSettings, plansOn, plansTenants } from './settings'
 import { isDonePhase } from '@/lib/jobs/phase-labels'
 
@@ -54,8 +55,10 @@ async function callsToday(db: SupabaseClient, tenantId: string, at: Date): Promi
 type Signal = { at: string; kind: string; text: string }
 
 /** When to look again at a job whose look made no new plan. Keeps a date it already has */
-async function setNextLook(db: SupabaseClient, jobId: string, at: Date): Promise<void> {
-  await db.from('jobs').update({ plan_due_at: new Date(at.getTime() + NEXT_LOOK_MS).toISOString() }).eq('id', jobId).is('plan_due_at', null)
+async function setNextLook(db: SupabaseClient, jobId: string, plan: JobPlan | null, at: Date): Promise<void> {
+  // Parked with no date on purpose: it waits for something to happen
+  if (plan?.turn === 'parked' && !plan.next_look_at) return
+  await db.from('jobs').update({ plan_due_at: nextQuietLook(plan, at, NEXT_LOOK_MS) }).eq('id', jobId).is('plan_due_at', null)
 }
 
 /**
@@ -73,7 +76,7 @@ export async function lookAtJob(db: SupabaseClient, tenantId: string, jobId: str
   const sorted = opts.size ? { size: opts.size, why: '' } : await triageJob(db, { tenantId, jobId, jobNumber: job.job_number, plan: job.plan, signals: opts.signals, client: opts.client })
   if (sorted.size === 'none') {
     // No new plan means no new date: a job with none gets one, so it's never dropped
-    if (!isDonePhase(job.phase)) await setNextLook(db, jobId, opts.at ?? new Date())
+    if (!isDonePhase(job.phase)) await setNextLook(db, jobId, job.plan, opts.at ?? new Date())
     return { jobId, job: job.job_number, made: false, size: 'none', why: sorted.why }
   }
   const out = await planJob(db, tenantId, jobId, { client: opts.client, at: opts.at, signals: opts.signals, size: sorted.size, hint: sorted.why || undefined, fill: false })
@@ -105,7 +108,11 @@ export async function planNow(db: SupabaseClient, tenantId: string, jobId: strin
 /** What was just done with a card, for the job's planner: what ran, the then-steps to prepare, or that it was cleared */
 export function afterCardText(card: Pick<ActionCard, 'title' | 'steps'>, how: 'done' | 'cleared', reason?: string | null): string {
   if (how === 'cleared') {
-    return `The office cleared the card "${card.title}"${reason ? ` (${reason})` : ''}: it's dealt with or not wanted — don't put it back unless something new needs it. What's next on the job?`
+    const said = (reason ?? '').replace(/_/g, ' ')
+    const what = /^done/.test(said) ? 'they dealt with it another way. Take it as done, and don\'t put it back'
+      : /not needed|wrong/.test(said) ? 'it isn\'t wanted. Don\'t put it straight back; if something else is the right next move, give that. If the job still can\'t move on without it, park it (parked_for owner_said): it comes up again in two weeks'
+      : 'it\'s dealt with or not wanted. Don\'t put it back unless something new needs it'
+    return `The office cleared the card "${card.title}"${said ? ` (${said})` : ''}: ${what}. What's next on the job?`
   }
   const ran = card.steps.filter(s => s.status === 'done' && s.tool !== THEN_TOOL).map(s => s.summary)
   const then = card.steps.filter(s => s.status === 'done' && s.tool === THEN_TOOL).map(s => String(s.args.what ?? s.summary))
@@ -183,7 +190,7 @@ export async function runJobPlans({ db = mailDb(), budgetMs = 60_000, client, at
     // Time to look again
     const { data: due } = await db.from('jobs').select('id, tenant_id, plan_due_at, plan, phase')
       .in('tenant_id', open).lte('plan_due_at', when.toISOString()).order('plan_due_at', { ascending: true }).limit(20)
-    for (const job of (due as { id: string; tenant_id: string; plan_due_at: string; phase: string | null; plan: { next_look_why?: string | null } | null }[] | null) ?? []) {
+    for (const job of (due as { id: string; tenant_id: string; plan_due_at: string; phase: string | null; plan: JobPlan | null }[] | null) ?? []) {
       if (!timeLeft()) break
       if (signalled.has(job.id)) continue
       const { data: claimed } = await db.from('jobs').update({ plan_due_at: null })
@@ -191,8 +198,14 @@ export async function runJobPlans({ db = mailDb(), budgetMs = 60_000, client, at
       if (!((claimed as unknown[] | null) ?? []).length) continue
       // Finished or closed: nothing to look for until something comes in
       if (isDonePhase(job.phase)) continue
-      const why = job.plan ? job.plan.next_look_why || 'the look the last plan asked for' : 'its first plan'
-      out.push(await lookAtJob(db, job.tenant_id, job.id, { client, at: when, signals: [{ at: job.plan_due_at, kind: 'look', text: why }] }).catch(async err => {
+      // Someone's day has passed with nothing heard: it's our move now, so the full look, never "nothing changed".
+      // The same for a job the owner had left: it's raised again if it still can't move on
+      const late = overdue(job.plan, when)
+      const text = late.length ? `Nothing from ${late.map(w => `${w.who} (${w.what}, due ${w.by.slice(0, 10)})`).join('; ')}: our move now`
+        : job.plan?.turn === 'parked' ? 'It was left for now; that time is up. Is it still stopping the job?'
+        : job.plan ? job.plan.next_look_why || 'the look the last plan asked for' : 'its first plan'
+      const full = late.length > 0 || job.plan?.turn === 'parked'
+      out.push(await lookAtJob(db, job.tenant_id, job.id, { client, at: when, signals: [{ at: job.plan_due_at, kind: late.length ? 'overdue' : 'look', text }], size: full ? 'big' : undefined }).catch(async err => {
         // Its date was taken above: put one back, or it's never looked at again
         await db.from('jobs').update({ plan_due_at: new Date(when.getTime() + 3_600_000).toISOString() }).eq('id', job.id).is('plan_due_at', null)
         throw err
@@ -288,22 +301,32 @@ export async function queueFirstPlans(db: SupabaseClient, jobIds: string[], at =
   return ((data as unknown[] | null) ?? []).length
 }
 
+/** First plans started a morning for open jobs that never had one, so forgotten jobs surface a few at a time */
+export const FIRST_PLANS_A_DAY = 5
+
 /**
- * The morning's safety net: open jobs that have a plan but no date to look again (lost, or the job came
- * back from finished) are looked at now, so no open job goes unwatched. Returns how many. Never throws
+ * The morning's check that no open job is without a next move (moves.ts): each
+ * has a day it's next looked at, or is parked where its phase lets it sit. The
+ * ones that don't are looked at now; ones never planned, a few a morning
+ * (longest there first) — but not those only waiting on a decision or a
+ * signature, which need nothing. No AI here. Never throws
  */
-export async function queueLostLooks(db: SupabaseClient, tenantId: string, at = new Date()): Promise<number> {
+export async function checkNextMoves(db: SupabaseClient, tenantId: string, at = new Date()): Promise<{ lost: number; first: number }> {
   try {
-    const { data } = await db.from('jobs').select('id, plan, phase, insurer').eq('tenant_id', tenantId)
+    const { data } = await db.from('jobs').select('id, plan, phase, phase_step, phase_since, insurer, override_stage').eq('tenant_id', tenantId)
       .is('plan_due_at', null).neq('phase', 'closed').limit(1000)
-    const ids = ((data as { id: string; plan: JobPlan | null; phase: string | null; insurer: string | null }[] | null) ?? [])
-      .filter(j => j.plan && !isDonePhase(j.phase) && !isFieldAppJob(j)).map(j => j.id)
-    if (!ids.length) return 0
-    await db.from('jobs').update({ plan_due_at: at.toISOString() }).in('id', ids).is('plan_due_at', null)
-    return ids.length
+    const jobs = ((data as { id: string; plan: JobPlan | null; phase: string | null; phase_step: string | null; phase_since: string | null; insurer: string | null; override_stage: string | null }[] | null) ?? [])
+      .filter(j => !isDonePhase(j.phase) && !isFieldAppJob(j) && j.override_stage !== 'on_hold')
+    const sits = (j: { phase: string | null; phase_step: string | null }) => !!parkedPhase(j.phase, j.phase_step)
+    const lost = jobs.filter(j => j.plan && !(j.plan.turn === 'parked' && sits(j))).map(j => j.id)
+    const first = jobs.filter(j => !j.plan && !sits(j))
+      .sort((a, b) => (a.phase_since ?? '').localeCompare(b.phase_since ?? '')).slice(0, FIRST_PLANS_A_DAY).map(j => j.id)
+    const ids = [...lost, ...first]
+    if (ids.length) await db.from('jobs').update({ plan_due_at: at.toISOString() }).in('id', ids).is('plan_due_at', null)
+    return { lost: lost.length, first: first.length }
   } catch (err) {
     const { logError } = await import('@/lib/health/errors')
-    await logError('lost-looks', err, { tenantId })
-    return 0
+    await logError('next-moves', err, { tenantId })
+    return { lost: 0, first: 0 }
   }
 }

@@ -289,7 +289,7 @@ export const skipActionCard: McpTool = {
   description: [
     'Clears a card — takes it off the to-do list (its star comes off) because there\'s nothing more to do. It moves to Done. Only when the user says to clear it ("clear", "that\'s done", "get rid of it", "close it"): "skip", "next" or "move on" mean go to the next card and leave this one where it is — never call this for those.',
     'With job cards on, IRC then looks at what\'s next on the job and says it — read it out.',
-    'Confirm which card first. reason, if they say (ask briefly if they don\'t): done_elsewhere (they dealt with it another way — doesn\'t count against the AI), not_needed (this kind of card isn\'t wanted), wrong (the AI got it wrong). Pass on what the user says about why as comment — it\'s how IRC learns; read back the takeaways it returns.',
+    'Confirm which card first. reason, if they say (if they don\'t, ask "done, not needed, or later?" — later is set_follow_up with this card_id for the day they say, not a clear): done_elsewhere (they dealt with it another way — doesn\'t count against the AI), not_needed (it doesn\'t need doing — if the job still can\'t move on without it, IRC raises it again in two weeks), wrong (the AI got it wrong). Pass on what the user says about why as comment — it\'s how IRC learns; read back the takeaways it returns.',
   ].join(' '),
   inputSchema: {
     type: 'object',

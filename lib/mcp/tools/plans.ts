@@ -143,8 +143,8 @@ export const getJobPlan: McpTool = {
   name: 'get_job_plan',
   title: 'Job plan',
   description: [
-    'IRC\'s plan for a job: where it stands, how it\'s going, who has the ball, every date in play (from the emails) — how firm it is and whether the homeowner knows — and when IRC will look at it next.',
-    'Use it for "what\'s the plan on IRC…", "when\'s the cabinet maker going", "does the homeowner know about Monday".',
+    'IRC\'s plan for a job: where it stands, how it\'s going, what\'s stopping it and whose move it is (ours, someone else\'s and by when, or parked), every date in play (from the emails) — how firm it is and whether the homeowner knows — and when IRC will look at it next.',
+    'Use it for "what\'s the plan on IRC…", "whose turn is it on…", "what\'s holding up…", "when\'s the cabinet maker going", "does the homeowner know about Monday".',
   ].join(' '),
   inputSchema: {
     type: 'object',

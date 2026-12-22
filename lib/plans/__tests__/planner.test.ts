@@ -21,7 +21,7 @@ const aiCalls: Row[] = []
 vi.mock('@/lib/health/ai-usage', () => ({ trackAi: async (meta: Row, call: () => Promise<unknown>) => { aiCalls.push(meta); return call() } }))
 
 const { planJob, PLAN_MODEL, PLAN_SMALL_MODEL } = await import('../planner')
-const { handToPlan, queueFirstPlans, lookAtJob, planNow, redoJobCard, runJobPlans, queueLostLooks, nextAfterCard, afterCardText } = await import('../run')
+const { handToPlan, queueFirstPlans, lookAtJob, planNow, redoJobCard, runJobPlans, checkNextMoves, nextAfterCard, afterCardText } = await import('../run')
 
 const AT = new Date('2026-12-04T01:00:00Z')
 
@@ -127,9 +127,11 @@ describe('planning a job', () => {
 
   it('takes the job\'s card away when there\'s nothing to do', async () => {
     await planJob(db as never, 't1', 'j1', { client: client(...planning()), at: AT, tools: TOOLS })
-    const out = await planJob(db as never, 't1', 'j1', { client: client(finish({ card: undefined, existing: [] })), at: AT, tools: TOOLS })
+    const out = await planJob(db as never, 't1', 'j1', { client: client(finish({ card: undefined, existing: [], waiting: [{ who: 'Wall Co', what: 'a start date', by: '2026-12-07', about: 'other' }] })), at: AT, tools: TOOLS })
     expect(out.applied?.card).toBe('closed')
     expect(jobCards()).toHaveLength(0)
+    // Their move: looked at again the day it's due, before the plan's own day
+    expect(tables.jobs[0]).toMatchObject({ plan_due_at: '2026-12-07T00:00:00.000Z', plan: { turn: 'theirs', ball_with: 'Waiting on Wall Co: a start date, by Mon, 7 Dec' } })
   })
 
   it('leaves Midcity\'s jobs alone', async () => {
@@ -148,7 +150,7 @@ describe('planning a job', () => {
 })
 
 describe('the first look', () => {
-  const planned = () => { tables.jobs[0].plan = { summary: 'Painter Tue', health: 'calm', dates: [], made_at: '2026-12-01T00:00:00Z', next_look_at: '', model: 'm' } }
+  const planned = () => { tables.jobs[0].plan = { summary: 'Painter Tue', health: 'calm', dates: [], made_at: '2026-12-01T00:00:00Z', turn: 'ours', next_look_at: '', model: 'm' } }
   const signals = [{ at: AT.toISOString(), kind: 'email_in', text: 'Wall Co: Thanks!' }]
 
   it('gives a job\'s first plan the full look, with no first look', async () => {
@@ -241,7 +243,7 @@ describe('steps that need an earlier one done first, and what\'s next', () => {
 
   it('says a cleared card is dealt with, and not to put it back', () => {
     expect(afterCardText({ title: 'Chase the plumber', steps: [] } as never, 'cleared', 'not needed')).toContain('cleared the card "Chase the plumber" (not needed)')
-    expect(afterCardText({ title: 'Chase the plumber', steps: [] } as never, 'cleared')).toContain('don\'t put it back unless something new needs it')
+    expect(afterCardText({ title: 'Chase the plumber', steps: [] } as never, 'cleared')).toContain('Don\'t put it back unless something new needs it')
   })
 
   it('does nothing for a card not on a job', async () => {
@@ -333,7 +335,7 @@ describe('handing cards to the plan', () => {
 
   it('sets another look when a planned one changes nothing, and none for a finished job', async () => {
     const due = AT.toISOString()
-    const plan = { summary: 'Waiting on the painter', made_at: '2026-12-01T00:00:00Z', health: 'calm', dates: [] }
+    const plan = { summary: 'Waiting on the painter', made_at: '2026-12-01T00:00:00Z', health: 'calm', dates: [], turn: 'ours' }
     Object.assign(tables.jobs[0], { plan, plan_due_at: due, phase: 'in_repair' })
     tables.job_plan_signals = []
     const c = client(sorted('none'))
@@ -347,13 +349,45 @@ describe('handing cards to the plan', () => {
     expect(quiet.create).not.toHaveBeenCalled()
   })
 
-  it('looks again at open jobs whose next look was lost, not finished ones', async () => {
+  it('makes it our move once someone\'s day has passed: the full look, with no first look to say nothing changed', async () => {
+    const plan = { summary: 'Waiting on the painter', made_at: '2026-12-01T00:00:00Z', health: 'calm', dates: [], turn: 'theirs', waiting: [{ who: 'Pearl', what: 'a start date', by: AT.toISOString() }] }
+    Object.assign(tables.jobs[0], { plan, plan_due_at: AT.toISOString(), phase: 'in_repair' })
+    tables.job_plan_signals = []
+    const c = client(finish({ existing: [] }))
+    expect(await runJobPlans({ db: db as never, client: c as never, at: AT })).toMatchObject([{ made: true, size: 'big' }])
+    expect(aiCalls.map(a => a.feature)).toEqual(['job-plan'])
+    expect(request(c, 0).messages[0].content).toContain('Nothing from Pearl (a start date, due 2026-12-04): our move now')
+    expect(tables.jobs[0].plan).toMatchObject({ turn: 'ours' })
+  })
+
+  it('asks again when the plan leaves a job with no next move, and looks tomorrow if it still can\'t say', async () => {
+    Object.assign(tables.jobs[0], { phase: 'in_repair', phase_step: 'book_trades' })
+    tables.action_queue = []
+    const nothing = () => finish({ card: undefined, existing: [] })
+    const c = client(nothing(), nothing())
+    expect(await planJob(db as never, 't1', 'j1', { client: c, at: AT, tools: TOOLS })).toMatchObject({ made: true })
+    expect(c.create).toHaveBeenCalledTimes(2)
+    expect(tables.jobs[0]).toMatchObject({ plan_due_at: '2026-12-05T01:00:00.000Z', plan: { turn: 'ours' } })
+    // Waiting on the insurer's decision can sit: parked, no date
+    Object.assign(tables.jobs[0], { phase: 'awaiting_decision', phase_step: 'waiting_on_insurer' })
+    await planJob(db as never, 't1', 'j1', { client: client(nothing()), at: AT, tools: TOOLS })
+    expect(tables.jobs[0]).toMatchObject({ plan_due_at: null, plan: { turn: 'parked', parked_for: 'quote_decision' } })
+  })
+
+  it('checks each morning that no open job is without a next move', async () => {
     const plan = { summary: 's', made_at: '2026-12-01T00:00:00Z' }
-    Object.assign(tables.jobs[0], { plan, plan_due_at: null, phase: 'in_repair' })
-    tables.jobs.push({ id: 'done', tenant_id: 't1', plan, plan_due_at: null, phase: 'finished' })
-    expect(await queueLostLooks(db as never, 't1', AT)).toBe(1)
-    expect(tables.jobs[0].plan_due_at).toBe(AT.toISOString())
-    expect(tables.jobs.find(j => j.id === 'done')!.plan_due_at).toBeNull()
+    const row = (id: string, extra: Row): Row => ({ id, tenant_id: 't1', plan: null, plan_due_at: null, phase: 'in_repair', phase_step: 'book_trades', phase_since: '2026-11-01', ...extra })
+    tables.jobs = [
+      row('lost', { plan }),
+      row('moved-on', { plan: { ...plan, turn: 'parked', parked_for: 'quote_decision' } }), // approved since
+      row('parked', { plan: { ...plan, turn: 'parked' }, phase: 'awaiting_decision' }),
+      row('undecided', { phase: 'awaiting_decision' }),
+      row('finished', { plan, phase: 'finished' }),
+      row('hold', { plan, override_stage: 'on_hold' }),
+      ...Array.from({ length: 7 }, (_, i) => row(`new${i}`, { phase_since: `2026-10-0${i + 1}` })),
+    ]
+    expect(await checkNextMoves(db as never, 't1', AT)).toEqual({ lost: 2, first: 5 })
+    expect(tables.jobs.filter(j => j.plan_due_at).map(j => j.id)).toEqual(['lost', 'moved-on', 'new0', 'new1', 'new2', 'new3', 'new4'])
   })
 
   it('queues a first plan only for jobs that have none', async () => {

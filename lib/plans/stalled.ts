@@ -40,7 +40,7 @@ export const DAILY_STALLED = 5
 
 type JobRow = {
   id: string; job_number: string | null; insurer: string | null; phase_step: string | null; phase_since: string | null
-  override_stage: string | null; plan_due_at: string | null; stall_nudged_at: string | null
+  override_stage: string | null; plan_due_at: string | null; stall_nudged_at: string | null; plan?: { turn?: string | null } | null
 }
 
 export type StalledJob = { id: string; jobNumber: string; step: PhaseStep; days: number }
@@ -49,7 +49,7 @@ export type StalledJob = { id: string; jobNumber: string; step: PhaseStep; days:
 export async function stalledJobs(db: SupabaseClient, tenantId: string, at = new Date()): Promise<StalledJob[]> {
   const steps = Object.keys(OFFICE_STEPS)
   const { data } = await db.from('jobs')
-    .select('id, job_number, insurer, phase_step, phase_since, override_stage, plan_due_at, stall_nudged_at')
+    .select('id, job_number, insurer, phase_step, phase_since, override_stage, plan_due_at, stall_nudged_at, plan')
     .eq('tenant_id', tenantId).neq('phase', 'closed').in('phase_step', steps)
   const jobs = ((data as JobRow[] | null) ?? []).filter(j =>
     j.insurer !== FIELD_APP_INSURER && j.override_stage !== 'on_hold' && j.phase_since)
@@ -60,6 +60,8 @@ export async function stalledJobs(db: SupabaseClient, tenantId: string, at = new
     if (days < OFFICE_STEPS[step]!) return []
     // Looked at again soon anyway (the plan asked for it within a day)
     if (j.plan_due_at && Date.parse(j.plan_due_at) - now < DAY_MS) return []
+    // Someone else's move, or left for now, with its day still to come (moves.ts)
+    if (j.plan?.turn && j.plan.turn !== 'ours' && j.plan_due_at && Date.parse(j.plan_due_at) > now) return []
     // Handed over recently: the planner had its say
     if (j.stall_nudged_at && now - Date.parse(j.stall_nudged_at) < RENUDGE_DAYS * DAY_MS) return []
     return [{ id: j.id, jobNumber: j.job_number ?? '', step, days }]

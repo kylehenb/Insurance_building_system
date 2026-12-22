@@ -4,7 +4,8 @@ import { useState, useEffect, useCallback } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import type { RealtimePostgresUpdatePayload } from '@supabase/supabase-js'
 import { STAGE_CONFIG, type JobStageKey } from '@/lib/jobs/stageConfig'
-import { CLOSED_LABELS, phaseLabel, STEP_LABELS, type ClosedReason, type PhaseStep } from '@/lib/jobs/phase-labels'
+import { moveLine } from '@/lib/plans/moves'
+import { CLOSED_LABELS, isDonePhase, phaseLabel, STEP_LABELS, type ClosedReason, type PhaseStep } from '@/lib/jobs/phase-labels'
 import { OPEN_LOOP_CONFIG, type OpenLoop } from '@/lib/jobs/openLoops'
 import { excessNeedsConfirming } from '@/lib/excess/decision'
 import { SendForSignatureDialog } from '@/app/dashboard/jobs/[jobId]/signing/SendForSignatureDialog'
@@ -25,6 +26,8 @@ type JobStageRow = {
   /** Closed by hand (the old-jobs clean-up): can be reopened */
   closed_by_hand?: string | null
   review_note?: string | null
+  /** The job's plan: whose move it is (lib/plans/moves.ts) */
+  plan?: Parameters<typeof moveLine>[0]
 }
 
 function getBorderColor(stageKey: JobStageKey): string {
@@ -80,7 +83,7 @@ export default function StageBanner({ jobId }: StageBannerProps) {
     )
     const { data } = await supabase
       .from('jobs')
-      .select('current_stage, current_stage_updated_at, override_stage, job_type, excess, excess_decision, phase, phase_step, closed_reason, closed_by_hand, review_note')
+      .select('current_stage, current_stage_updated_at, override_stage, job_type, excess, excess_decision, phase, phase_step, closed_reason, closed_by_hand, review_note, plan')
       .eq('id', jobId)
       .single()
     setRow(data as unknown as JobStageRow | null)
@@ -312,6 +315,11 @@ export default function StageBanner({ jobId }: StageBannerProps) {
                 </button>
               )}
             </div>
+            {!isDonePhase(row.phase) && moveLine(row.plan) && (
+              <div style={{ fontSize: 12, fontWeight: 500, color: stageDescriptionColor, lineHeight: 1.3, marginTop: 4 }}>
+                {moveLine(row.plan)}
+              </div>
+            )}
             {row.review_note && (
               <div style={{ fontSize: 11, color: stageDescriptionColor, opacity: 0.8, lineHeight: 1.3, marginTop: 4 }} title="IRC's note from this morning's review">
                 {row.review_note}

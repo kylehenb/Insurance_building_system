@@ -1,4 +1,5 @@
 import type { CardCategory } from '@/lib/actions/cards'
+import { moveLine, type ParkedFor, type Turn, type Wait } from './moves'
 import { isSituationType, type SituationType } from '@/lib/learning/stages'
 
 // The job plan (tech spec §26): what the planner keeps on a job, and the free
@@ -38,7 +39,13 @@ export type JobPlan = {
   /** Who has the ball: "Trufix — confirming the 7th" */
   ball_with: string | null
   dates: PlanDate[]
-  next_look_at: string
+  /** What's stopping the job from being finished and paid, and whose move it is (moves.ts). Missing on plans made before 22 Dec 2026 */
+  blocker?: string | null
+  turn?: Turn
+  waiting?: Wait[]
+  parked_for?: ParkedFor | null
+  /** Null: parked until something happens */
+  next_look_at: string | null
   next_look_why: string | null
   made_at: string
   model: string
@@ -196,7 +203,8 @@ export function planText(plan: JobPlan | null): string {
   return [
     `Summary: ${plan.summary}`,
     `How it's going: ${plan.health}${plan.health_why ? ` — ${plan.health_why}` : ''}`,
-    plan.ball_with ? `Ball with: ${plan.ball_with}` : '',
+    plan.blocker ? `Stopping it: ${plan.blocker}` : '',
+    plan.turn ? `Whose move: ${moveLine(plan)}` : plan.ball_with ? `Ball with: ${plan.ball_with}` : '',
     dates.length ? `Dates:\n${dates.join('\n')}` : 'Dates: none known',
   ].filter(Boolean).join('\n')
 }

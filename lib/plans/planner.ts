@@ -14,6 +14,7 @@ import { isFieldAppJob } from '@/lib/jobs/field-app'
 import { trackAi } from '@/lib/health/ai-usage'
 import { logError } from '@/lib/health/errors'
 import { applyPlan, isJobCard, type ApplyResult } from './apply'
+import { lookAfter, moveLine, PARKED_FOR, readMove, type Move } from './moves'
 import { planText, readCard, readKept, readPlan, readVerdicts, type JobPlan } from './plan'
 import { planSettings } from './settings'
 import { SITUATION_HINTS, SITUATION_TYPES } from '@/lib/learning/stages'
@@ -56,7 +57,22 @@ const FINISH: Anthropic.Beta.BetaTool = {
       summary: { type: 'string', description: 'Two short sentences: where the job stands and what it is waiting on. Spoken-friendly.' },
       health: { type: 'string', enum: ['calm', 'friction', 'pressure'], description: 'calm: smooth so far. friction: some slips or complaints. pressure: repeated slips, complaints, insurer or homeowner chasing hard.' },
       health_why: { type: 'string', description: 'Why, in a line.' },
-      ball_with: { type: 'string', description: 'Who has the ball and for what: "Trufix — confirming Monday\'s install".' },
+      blocker: { type: 'string', description: 'What\'s stopping this job from being finished and paid right now, in a few words: "No painting date yet", "The report isn\'t finished", "Castle\'s question isn\'t answered".' },
+      waiting: {
+        type: 'array',
+        description: 'Everyone outside the office the job is waiting on, each with the day it becomes our move if nothing has come. Give these even when there is also a card. A visit that\'s booked counts: by is the morning after it.',
+        items: {
+          type: 'object',
+          properties: {
+            who: { type: 'string', description: 'The person or company: "Pearl Painting".' },
+            what: { type: 'string', description: 'What they owe the job: "a start date".' },
+            by: { type: 'string', description: 'Perth date it\'s our move to follow up. The day they said, or what the office usually allows (about 2 working days for a reply, 5 for a quote or report), counted from when they were asked; sooner under pressure; past holidays when they\'re shut.' },
+            about: { type: 'string', enum: ['quote_decision', 'payment', 'signature', 'other'], description: 'quote_decision, payment of an invoice IRC sent, and signature are never chased; everything else is other.' },
+          },
+          required: ['who', 'what', 'by', 'about'],
+        },
+      },
+      parked_for: { type: 'string', enum: [...PARKED_FOR], description: 'Only with no card and nobody in waiting: why the job can sit. quote_decision, payment or signature: only that is left, and it isn\'t chased. owner_said: the owner cleared it as not needed or put it off.' },
       dates: {
         type: 'array',
         description: 'Every date in play on the job from its emails, notes and schedule: visits, installs, deliveries, promises. Leave out ones long past and done.',
@@ -118,11 +134,18 @@ const FINISH: Anthropic.Beta.BetaTool = {
       next_look_at: { type: 'string', description: 'Perth date or date-time to look at the job again even if nothing happens: the morning after a visit to check it went ahead, when a wait is due, before a booking. Within two weeks.' },
       next_look_why: { type: 'string' },
     },
-    required: ['summary', 'health', 'existing', 'next_look_at'],
+    required: ['summary', 'health', 'blocker', 'waiting', 'existing', 'next_look_at'],
   },
 }
 
 export const PLAN_SYSTEM_PROMPT = `You run the jobs of Insurance Repair Co (IRC), a builder doing insurance repairs in Perth (storm and water damage, make safes, assessments, reports, quotes, repairs by trades). For one job at a time you keep its plan: what is going on, what each thing that happened means for the rest of the job, and exactly what the office should do about it. Each job has one card for the owner: what happened, what it means for the job, and everything that has to go out, approved with one yes. The owner works mostly by voice, so you prepare it all.
+
+WHAT'S STOPPING THIS JOB, AND WHOSE MOVE IS IT? Answer this first, every time. Work back from the end: paid ← invoiced ← homeowner's OK and clearance certificate ← works done ← trades booked ← signed ← approved ← report and quote sent ← attended. Find the first thing in the way, from the emails and records, not from the phase alone. Then every open job is one of:
+- OUR MOVE: something the office can do now moves it on — answer an email or a question, fix an issue, finish a report or quote, allocate or book a trade, adjust or send an invoice, follow someone up. It gets a card. An email that needs an answer is always our move, whatever phase the job is in, finished or closed too.
+- THEIR MOVE: someone outside the office owes the job something. No card; name each in waiting with the day it's our move if nothing comes. Waiting only lasts so long: once that day has passed with nothing heard, it is OUR move — a card with the follow-up drafted, never just a later day.
+- PARKED: all that's left is a decision on a quote, a payment or a signature (never chased), or the owner said to leave it. No card.
+A job can be both: the painter owes a date and the insurer needs an answer is one card for the answer, with the painter in waiting. "Nothing to do" with nobody waited on and not parked is never right: look again for what's in the way.
+If the job's records are behind where it really is (the phase says submit, but the quote went weeks ago), that's ours too: record the step that puts them right, if a tool can.
 
 LOOK SIDEWAYS. One thing coming in usually means several going out. For whatever has happened since the last plan (listed), ask:
 - What does it change? Follow the order of the work: a trade's date moving moves whatever depends on it. Typical order: make safe, strip-out and drying, then plumbing and electrical disconnects and rough-ins, carpentry and plaster, cabinets, tiling, painting, floor coverings last, then reconnects and fit-offs, then clean and completion. Trades often say in their emails what has to come first ("will the skirting and painting be done before the carpet on the 17th?"): believe the job's emails over the typical order.
@@ -152,10 +175,11 @@ WHAT TO RECORD.
 - WHEN THE WORK IS DONE: the homeowner is asked if they're happy with the repairs, usually by text (send_text), and says yes or no. It isn't sent for signature. On a yes, fill out and send the clearance certificate (send_clearance_certificate) with the final invoice to the insurer, on the one card. On a no, sort out what they raised first.
 - A work order never sent isn't outstanding by itself: some work turns out not to be needed, or IRC does it in-house. Don't send or chase one only because it's there.
 - An invoice showing unpaid isn't proof it's owed: the office reconciles the bank every few months. Never chase it.
-- No card when there is nothing for the owner to do: the job is waiting on someone with a follow-up set, or what came in was a thank-you or a bare acknowledgement. Never "check progress" or "see how it's going".
+- No card when there is nothing for the owner to do: it's their move with the day not yet passed, it's parked, or what came in was a thank-you or a bare acknowledgement. Never "check progress" or "see how it's going".
 - breaks_at: when leaving it undone starts to cost. Be concrete: the floorer arrives Monday 7am, so the lockbox code must be sent by Sunday.
 - The other cards, waits and checks open on the job are listed: give each a verdict. What the job's card now does is covered.
 - THE OFFICE'S OWN TO-DOS AND REMINDERS belong on the job's card, in context with the rest — not beside it. Work each one in where it fits: a step if IRC can do it (an email, a booking, a report or quote drafted), or a desk line only if no tool can (a site visit, a call that can't be a message), worded with what's going on now, and say covered. A to-do still to do means there IS something for the owner: make the card. Say done when it has clearly happened, or the job has moved on so it no longer makes sense (stale, overtaken, irrelevant) — the reason says which, plainly. Keep only when it truly can't go on the card yet.
+- "LATER": a reminder the owner set for a coming day about something on the job's card puts it off until then. Leave it off the card until that day, and if nothing else is ours say parked_for owner_said.
 - next_look_at: when to look again if nothing happens.
 - Use the read tools for anything you need that isn't shown (an email in full, the schedule, a work order, a trade's contact). Don't guess emails or numbers.
 - THE OFFICE MANUAL, LESSONS and PAST CASES, if shown, are how this office works and has treated cards like these: follow them (what was taught since the manual was written wins where they differ).
@@ -201,7 +225,7 @@ export function openLine(c: OpenCard): string {
 
 type Signal = { at: string; kind: string; text: string }
 
-const SIGNAL_KIND: Record<string, string> = { email_in: 'Email in', email_out: 'Email sent', note: 'Note', done: 'Done', due: 'Due', look: 'Time to look', todo: 'The office\'s to-do came due', told: 'The owner said, on the job\'s card', stalled: 'Stalled' }
+const SIGNAL_KIND: Record<string, string> = { email_in: 'Email in', email_out: 'Email sent', note: 'Note', done: 'Done', due: 'Due', look: 'Time to look', todo: 'The office\'s to-do came due', overdue: 'Overdue — our move now', told: 'The owner said, on the job\'s card', stalled: 'Stalled' }
 
 export function signalLines(signals: Signal[]): string {
   return signals.length
@@ -219,7 +243,7 @@ export function toldText(told: { said: string; step?: { id: string; summary: str
 
 export type PlanResult = { jobId: string; job: string; made: boolean; model?: string; applied?: ApplyResult; error?: string }
 
-type JobRow = { id: string; tenant_id: string; job_number: string; insurer: string | null; plan: JobPlan | null }
+type JobRow = { id: string; tenant_id: string; job_number: string; insurer: string | null; plan: JobPlan | null; phase: string | null; phase_step: string | null }
 
 /** Makes the job's plan again from how it is now, and puts it on its cards. Never throws */
 export async function planJob(
@@ -245,7 +269,7 @@ export async function planJob(
   const model = opts.size === 'small' ? PLAN_SMALL_MODEL : PLAN_MODEL
   const result: PlanResult = { jobId, job: '', made: false, model }
   try {
-    const { data: jobRow } = await db.from('jobs').select('id, tenant_id, job_number, insurer, plan').eq('tenant_id', tenantId).eq('id', jobId).maybeSingle()
+    const { data: jobRow } = await db.from('jobs').select('id, tenant_id, job_number, insurer, plan, phase, phase_step').eq('tenant_id', tenantId).eq('id', jobId).maybeSingle()
     const job = jobRow as JobRow | null
     // Midcity's jobs are another business's (lib/jobs/field-app.ts)
     if (!job || isFieldAppJob(job)) return result
@@ -291,6 +315,15 @@ export async function planJob(
     const client = opts.client ?? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
     const steps: CardStep[] = []
     let finish: Record<string, unknown> | null = null
+    // Whose move it is (moves.ts). Ours with a card on the job once this plan is on it: the one it gives, the one
+    // it leaves (one step changed, or the office's now), or another it keeps
+    const place = { phase: job.phase ?? null, step: job.phase_step ?? null, at }
+    const moveOf = (out: Record<string, unknown>): Move | null => {
+      const settled = new Set((Array.isArray(out.existing) ? out.existing as { card_id?: string; verdict?: string }[] : []).filter(v => v?.verdict === 'done' || v?.verdict === 'covered').map(v => v.card_id))
+      const stays = open.some(c => ['pending', 'failed'].includes(c.status) && (isJobCard(c) ? !!opts.told?.step || !!c.starred_by || c.steps.some(s => s.ran_at) : !settled.has(c.id)))
+      return readMove(out, { ...place, hasCard: !!readCard(out.card) || stays })
+    }
+    let askedMove = false
     for (let call = 1; call <= MAX_CALLS && !finish; call++) {
       const response = await trackAi({ feature: AI_FEATURE, provider: 'anthropic', model, tenantId, jobId }, () => client.beta.messages.create({
         model,
@@ -320,8 +353,14 @@ export async function planJob(
         let text: string
         let isError = false
         if (block.name === FINISH.name) {
-          finish = args
-          text = 'Plan recorded.'
+          if (!moveOf(args) && !askedMove && call < MAX_CALLS) {
+            askedMove = true
+            isError = true
+            text = 'Not recorded: this leaves the job with nothing to do, nobody it\'s waiting on and no reason to be parked. What\'s stopping it from being finished and paid? Call finish_plan again with a card (record its steps first), who it\'s waiting on and by when, or parked_for.'
+          } else {
+            finish = args
+            text = 'Plan recorded.'
+          }
         } else if (block.name === THEN.name) {
           const what = typeof args.what === 'string' ? args.what.trim().slice(0, 200) : ''
           if (!what) { text = 'Say what follows.'; isError = true }
@@ -364,7 +403,11 @@ export async function planJob(
     }
     if (!finish) throw new Error('The AI didn\'t finish the plan')
 
-    const plan = readPlan(finish, at, model)
+    // Still not said: ours to work out, looked at again tomorrow
+    const move = moveOf(finish)
+    const plan: JobPlan = { ...readPlan(finish, at, model), ...(move ?? { blocker: 'Not clear what this job needs next', turn: 'ours' as const, waiting: [], parked_for: null }) }
+    plan.next_look_at = move ? lookAfter(move, plan.next_look_at!, place) : new Date(at.getTime() + 86_400_000).toISOString()
+    plan.ball_with = moveLine(plan)
     const card = readCard(finish.card)
     const jobCard = open.find(isJobCard)
     const pinned = opts.told?.step?.id ?? null

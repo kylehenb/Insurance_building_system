@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { McpContext, McpTool, McpToolResult } from '@/lib/mcp/server'
-import { CardError, listCards, withContext, type CardWithContext } from '@/lib/actions/cards'
+import { CardError, getCard, listCards, withContext, type CardWithContext } from '@/lib/actions/cards'
 import { cancelFollowUp, createFollowUp, parseFollowUpWhen, spokenDue, updateFollowUp } from '@/lib/actions/followups'
 import { listWaits, sentOn, waitLine } from '@/lib/actions/waits'
 import { isToolResult, jobFromArgs } from '@/lib/mcp/tools/excess'
@@ -40,6 +40,7 @@ export const setFollowUp: McpTool = {
     'Reminds the office to follow something up later — "remind me in a week to chase Ace Roofing for the quote on IRC1042".',
     'On the day it comes onto the action cards, where the AI checks whether it\'s still needed and drafts the chase (an email to the trade, a note) for the user to confirm. Nothing is sent by itself.',
     `${WHEN} note says what to follow up, in the user's words; who is the person or trade, if any.`,
+    '"Later" on an action card: give its card_id, and the card comes off the list until that day.',
     'Read back the date and what it\'s for, and get a yes first.',
   ].join(' '),
   inputSchema: {
@@ -49,6 +50,7 @@ export const setFollowUp: McpTool = {
       when: { type: 'string', description: 'Days ("7"), "2 weeks", "1 month", or a Perth date "2026-11-02" / date and time.' },
       who: { type: 'string', description: 'Who to follow up with, e.g. "Ace Roofing", "the insured", "Jo at Allianz".' },
       job_number: { type: 'string', description: 'The job it\'s about, e.g. IRC1001.' },
+      card_id: { type: 'string', description: 'The action card being put off, from get_briefing or list_action_cards: it comes off the list until then.' },
       conversation_id: { type: 'string', description: 'The email conversation it\'s about, if any — the AI reads it again on the day.' },
     },
     required: ['note', 'when'],
@@ -66,11 +68,15 @@ export const setFollowUp: McpTool = {
       if (isToolResult(found)) return found
       job = found
     }
+    const cardId = str(args.card_id)
+    const from = ID_RE.test(cardId) ? await getCard(db(ctx), ctx.tenantId, cardId) : null
+    if (cardId && !from) return { text: 'I can\'t find that card — use list_action_cards for its card_id.', isError: true }
+    const jobId = job?.id ?? from?.job_id ?? null
     const threadId = THREAD_ID_RE.test(str(args.conversation_id)) ? str(args.conversation_id) : null
     try {
-      const card = await createFollowUp(db(ctx), ctx.tenantId, ctx.userId || null, { jobId: job?.id ?? null, note: str(args.note), who: str(args.who) || null, dueAt, threadId })
+      const card = await createFollowUp(db(ctx), ctx.tenantId, ctx.userId || null, { jobId, note: str(args.note), who: str(args.who) || null, dueAt, threadId, ...(from ? { fromCardId: from.id, clearCard: true } : {}) })
       return {
-        text: `Follow-up set for ${spokenDue(dueAt)}${job ? ` on ${job.job_number}` : ''}: ${card.follow_up?.note}. It'll come onto the action cards then.`,
+        text: `Follow-up set for ${spokenDue(dueAt)}${job ? ` on ${job.job_number}` : ''}: ${card.follow_up?.note}. ${from ? `"${from.title}" is off the list until then.` : 'It\'ll come onto the action cards then.'}`,
         data: { follow_up_id: card.id, due: card.due_at, job_number: job?.job_number ?? null },
       }
     } catch (err) {

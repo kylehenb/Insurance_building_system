@@ -27,6 +27,16 @@ describe('set_follow_up', () => {
     expect(tables.action_queue[0]).toMatchObject({ source: 'followup', status: 'scheduled', job_id: 'j1', follow_up: { who: 'Ace Roofing', thread_id: 'abc1', created_by: 'u1' } })
   })
 
+  it('puts a card off: off the list until the day, on the card\'s job', async () => {
+    const id = '00000000-0000-0000-0000-0000000000c1'
+    tables.action_queue = [{ id, tenant_id: 't1', job_id: 'j1', status: 'pending', title: 'Book the painter', steps: [] }]
+    const out = await setFollowUp.run({ note: 'Book the painter', when: '7', card_id: id }, ctx())
+    expect(out.text).toMatch(/"Book the painter" is off the list until then\.$/)
+    expect(tables.action_queue[0]).toMatchObject({ status: 'done' })
+    expect(tables.action_queue[1]).toMatchObject({ status: 'scheduled', job_id: 'j1', follow_up: { from_card_id: id } })
+    expect(await setFollowUp.run({ note: 'x', when: '3', card_id: 'nope' }, ctx())).toMatchObject({ isError: true })
+  })
+
   it('asks when, and passes on an unknown job', async () => {
     expect(await setFollowUp.run({ note: 'x', when: 'soonish' }, ctx())).toMatchObject({ isError: true, text: expect.stringMatching(/^When should it be\?/) })
     expect(await setFollowUp.run({ note: 'x', when: '3', job_number: 'IRC9' }, ctx())).toMatchObject({ isError: true, text: 'No job found.' })

@@ -34,7 +34,7 @@ const SORT: Anthropic.Beta.BetaTool = {
       size: {
         type: 'string',
         enum: [...SIZES],
-        description: 'none: changes nothing for the office (a thank-you, "will do", "received", a remittance, a copy of something already known, or something the job\'s card already handles). small: one person needs a reply or one thing on the card needs changing, with no knock-on for anyone else. big: it moves a date others depend on, cancels or adds work, brings a complaint, an insurer decision or pressure, or the job is due its planned look and something may have been missed.',
+        description: 'none: changes nothing for the office (a thank-you, "will do", "received", a remittance, a copy of something already known, or something the job\'s card already handles) — but never when it answers, changes or puts off something the job is waiting on, or asks the office anything. small: one person needs a reply or one thing on the card needs changing, with no knock-on for anyone else. big: it moves a date others depend on, cancels or adds work, brings a complaint, an insurer decision or pressure, or the job is due its planned look and something may have been missed.',
       },
       why: { type: 'string', description: 'One short line.' },
     },
@@ -72,6 +72,10 @@ export async function triageJob(db: SupabaseClient, p: {
   // A job that has sat on one of the office's steps (lib/plans/stalled.ts): always the full look
   const stalled = p.signals.find(s => s.kind === 'stalled')
   if (stalled) return { size: 'big', why: stalled.text }
+  // Planned before every job had a next move (moves.ts): settle whose it is
+  if (!p.plan.turn) return { size: 'big', why: 'whose move it is isn\'t settled yet' }
+  // Something waited on is due: never "nothing changed"
+  const due = p.signals.some(s => s.kind === 'due' || s.kind === 'overdue')
   try {
     const [{ data: comms }, { data: cards }] = await Promise.all([
       db.from('communications').select('type, direction, contact_name, subject, body_text, content, created_at')
@@ -102,7 +106,7 @@ export async function triageJob(db: SupabaseClient, p: {
     // Free to think first; if that ends with no answer, asked once more for the answer alone
     const out = readTriage((await ask({ type: 'auto' })).content)
       ?? readTriage((await ask({ type: 'tool', name: SORT.name })).content)
-    if (out) return out
+    if (out) return due && out.size === 'none' ? { ...out, size: 'small' } : out
     await logError('job-plan-triage', new Error('The first look gave no answer'), { tenantId: p.tenantId, detail: { jobId: p.jobId } })
   } catch (err) {
     await logError('job-plan-triage', err, { tenantId: p.tenantId, detail: { jobId: p.jobId } })

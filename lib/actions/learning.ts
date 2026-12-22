@@ -188,7 +188,7 @@ const records = (steps: CardStep[]) => steps.map(s => ({ ...asDone(s), status: s
 export type SkipReason = 'done_elsewhere' | 'not_needed' | 'wrong'
 export const SKIP_REASONS: Record<SkipReason, string> = {
   done_elsewhere: 'Cleared — the office dealt with it another way; the proposal wasn\'t wrong',
-  not_needed: 'Cleared — this kind of card isn\'t wanted',
+  not_needed: 'Cleared — it didn\'t need doing on this job',
   wrong: 'Cleared — the AI got it wrong',
 }
 export const isSkipReason = (v: unknown): v is SkipReason => typeof v === 'string' && v in SKIP_REASONS

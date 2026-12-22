@@ -227,8 +227,9 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
     const { card: updated } = await post(`/api/actions/${card.id}/reopen`)
     onChanged(updated, 'Back on the list.')
   })
-  // Clear (off the list, nothing more to do) asks why in one tap — done another way / not needed / wrong — or just clears
+  // Clear (off the list, nothing more to do) asks in one tap: done, not needed, later (a day), or wrong
   const [skipping, setSkipping] = useState(false)
+  const asksWhy = !watching && (card.steps.length > 0 || card.source === 'plan')
   const skip = (reason?: 'done_elsewhere' | 'not_needed' | 'wrong') => run('skip', async () => {
     setSkipping(false)
     await post(`/api/actions/${card.id}/skip`, reason ? { reason } : undefined)
@@ -459,7 +460,7 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
               Is it still to do?
               <div className="ac-ask-btns">
                 <button className="ac-btn primary" disabled={!!busy} onClick={() => confirm(true)}>{busy === 'confirm' ? 'Working…' : 'Yes, do it'}</button>
-                <button className="ac-btn" disabled={!!busy} onClick={() => { setAskChanged(null); skip() }}>No — it&apos;s dealt with</button>
+                <button className="ac-btn" disabled={!!busy} onClick={() => { setAskChanged(null); skip('done_elsewhere') }}>No — it&apos;s dealt with</button>
                 <button className="ac-btn ghost" disabled={!!busy} onClick={() => setAskChanged(null)}>Cancel</button>
               </div>
             </div>
@@ -513,14 +514,14 @@ export function ActionCardView({ card: given, compact, onChanged, onOpenConversa
                 {busy === 'confirm' ? 'Working…' : toDo === 1 ? 'Do this step' : `Do ${toDo} steps`}
               </button>
             )}
-            {open && !skipping && <button className="ac-btn" disabled={!!busy} onClick={() => (card.steps.length && !watching ? setSkipping(true) : skip(watching ? 'done_elsewhere' : undefined))} title={watching ? 'You dealt with it: take it off the list (IRC learns from what you did)' : 'Nothing more to do: take it off the list'}>{card.steps.length && !watching ? 'Clear' : 'Done'}</button>}
+            {open && !skipping && <button className="ac-btn" disabled={!!busy} onClick={() => (asksWhy ? setSkipping(true) : skip(watching ? 'done_elsewhere' : undefined))} title={watching ? 'You dealt with it: take it off the list (IRC learns from what you did)' : 'Nothing more to do: take it off the list'}>{asksWhy ? 'Clear' : 'Done'}</button>}
             {open && skipping && (
               <span className="ac-skip">
-                <span className="ac-skip-q">Why?</span>
-                <button className="ac-btn" disabled={!!busy} onClick={() => skip('done_elsewhere')} title="You dealt with it yourself — doesn't count against the AI">Done another way</button>
-                <button className="ac-btn" disabled={!!busy} onClick={() => skip('not_needed')} title="This kind of card isn't wanted">Not needed</button>
+                <span className="ac-skip-q">Is it…</span>
+                <button className="ac-btn" disabled={!!busy} onClick={() => skip('done_elsewhere')} title="You dealt with it yourself — doesn't count against the AI">Done</button>
+                <button className="ac-btn" disabled={!!busy} onClick={() => skip('not_needed')} title="It doesn't need doing. If the job still can't move on without it, IRC raises it again in two weeks">Not needed</button>
+                <button className="ac-btn" disabled={!!busy} onClick={() => { setSkipping(false); setReminding(true) }} title="Off the list until a day you pick">Later</button>
                 <button className="ac-btn" disabled={!!busy} onClick={() => skip('wrong')} title="The AI got it wrong">Wrong</button>
-                <button className="ac-btn ghost" disabled={!!busy} onClick={() => skip()}>Just clear</button>
                 <button className="ac-btn ghost" disabled={!!busy} onClick={() => setSkipping(false)}>Cancel</button>
               </span>
             )}
