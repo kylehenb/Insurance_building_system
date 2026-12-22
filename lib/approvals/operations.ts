@@ -30,6 +30,7 @@ import { setPlanSettings, type PlanSwitches } from '@/lib/plans/settings'
 import { closeJobs, reopenJob } from '@/lib/jobs/close'
 import { updateFieldJobDetails } from '@/lib/jobs/field-job-details'
 import { describeJobEdit, saveJobEdit, type JobEdit } from '@/lib/jobs/details'
+import { createBusiness, deleteBusiness, updateBusiness, type BusinessKind } from '@/lib/directory/businesses'
 import { CLOSED_LABELS, type ClosedReason } from '@/lib/jobs/phase'
 import { decideSuggestion, type Decision } from '@/lib/health/suggestions'
 import { approveBill, declineBill, editBill, holdBill, reopenBill, setBillMatch } from '@/lib/bills/decide'
@@ -235,6 +236,29 @@ const jobEdit: Operation<{ jobId: string; edit: JobEdit; changed?: string[] }> =
   async run(p, ctx) {
     const { changed } = await saveJobEdit(ctx.service as never, ctx.tenantId, p.jobId, p.edit)
     return changed.length ? `Changed the ${describeJobEdit(changed)}.` : 'Nothing to change.'
+  },
+}
+
+// Trades, suppliers and clients (the Trades and Clients pages). Allowed or
+// not, never queued, so these are for the log; run() is the pages' own code.
+const businessSave: Operation<{ kind: BusinessKind; id: string | null; name: string; values: Record<string, unknown>; added?: boolean; changed?: string[] }> = {
+  async describe(p) {
+    return { summary: p.added ? `Added the ${p.kind} ${p.name}` : `Changed the ${describeJobEdit(p.changed ?? ['details'])} of ${p.name}`, jobId: null }
+  },
+  async run(p, ctx) {
+    if (p.id) await updateBusiness(ctx.service as never, ctx.tenantId, p.kind, p.id, p.values)
+    else await createBusiness(ctx.service as never, ctx.tenantId, p.kind, p.values)
+    return 'Saved.'
+  },
+}
+
+const businessDelete: Operation<{ kind: BusinessKind; id: string; name: string }> = {
+  async describe(p) {
+    return { summary: `Deleted the ${p.kind} ${p.name}`, jobId: null }
+  },
+  async run(p, ctx) {
+    await deleteBusiness(ctx.service as never, ctx.tenantId, p.kind, p.id)
+    return 'Deleted.'
   },
 }
 
@@ -633,6 +657,8 @@ export const OPERATIONS = {
   'jobs.reopen': jobsReopen,
   'job.details': jobDetails,
   'job.edit': jobEdit,
+  'business.save': businessSave,
+  'business.delete': businessDelete,
   'excess.decide': excessDecide,
   'invoice.generate': invoiceGenerate,
   'invoice.void': invoiceVoid,
@@ -673,6 +699,8 @@ export const OPERATION_ACTIONS: Record<Exclude<OperationKey, 'voice.tool'>, Perm
   'jobs.reopen': 'jobs.change_stage',
   'job.details': 'jobs.edit',
   'job.edit': 'jobs.edit',
+  'business.save': 'jobs.edit',
+  'business.delete': 'records.delete',
   'excess.decide': 'excess.decide',
   'invoice.generate': 'invoices.manage',
   'invoice.void': 'invoices.manage',

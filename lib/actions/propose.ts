@@ -35,11 +35,17 @@ const MAX_STEPS = 10
 const MAX_PROPOSED_STEPS = 5
 const OWN_DOMAIN = 'insurancerepairco.com.au'
 
-/** Tools a card never uses: approvals, the activity log, one-off clean-up, older ways of replying and filing, and the cards themselves */
+/**
+ * Tools a card never uses: approvals, the activity log, one-off clean-up, older
+ * ways of replying and filing, the cards themselves, and changing the trades
+ * and clients lists — an email saying "our number has changed" can be a scam
+ * (bank details are confirmed on the number on file), so only a person does it.
+ */
 const LEFT_OUT = new Set([
   'list_approvals', 'decide_approval', 'list_activity', 'recover_dropped_emails',
   'reply_to_email', 'save_email', 'link_email_to_job',
   'list_action_cards', 'read_action_card', 'confirm_action_card', 'clear_action_card', 'update_action_card', 'star_email', 'change_follow_up', 'add_todo',
+  'add_business', 'update_business', 'delete_business',
 ])
 
 /**

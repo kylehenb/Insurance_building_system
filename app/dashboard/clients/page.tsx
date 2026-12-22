@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import type { Database } from '@/lib/supabase/database.types';
 import { ClientsCsvImportDialog, type ClientsImportRow } from './ClientsCsvImportDialog';
+import { removeBusiness, saveBusiness } from '@/lib/directory/client';
 import { useCurrentUser } from '@/components/layout/current-user';
 
 type ClientsRow = Database['public']['Tables']['clients']['Row'];
@@ -63,6 +64,8 @@ export default function ClientsPage() {
   const [editingItem, setEditingItem] = useState<ClientsRow | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<ClientsRow | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [activeModalTab, setActiveModalTab] = useState<string>('basic');
 
@@ -308,6 +311,7 @@ export default function ClientsPage() {
 
   const handleAdd = () => {
     setEditingItem(null);
+    setSaveError(null);
     setFormData({
       client_type: 'insurer',
       parent_id: null,
@@ -339,6 +343,7 @@ export default function ClientsPage() {
 
   const handleEdit = (item: ClientsRow) => {
     setEditingItem(item);
+    setSaveError(null);
     setFormData({
       client_type: item.client_type,
       parent_id: item.parent_id,
@@ -372,6 +377,7 @@ export default function ClientsPage() {
   };
 
   const handleDelete = (item: ClientsRow) => {
+    setDeleteError(null);
     setItemToDelete(item);
     setShowDeleteConfirm(true);
   };
@@ -379,7 +385,11 @@ export default function ClientsPage() {
   const confirmDelete = async () => {
     if (!itemToDelete || !tenantId) return;
 
-    await supabase.from('clients').delete().eq('id', itemToDelete.id);
+    const error = await removeBusiness('client', itemToDelete.id);
+    if (error) {
+      setDeleteError(error);
+      return;
+    }
 
     // Refresh
     const { data } = await supabase
@@ -395,18 +405,11 @@ export default function ClientsPage() {
   const handleSave = async () => {
     if (!tenantId) return;
 
-    if (editingItem) {
-      // Update existing item
-      await supabase
-        .from('clients')
-        .update(formData as ClientsInsert)
-        .eq('id', editingItem.id);
-    } else {
-      // Insert new item
-      await supabase.from('clients').insert({
-        ...formData,
-        tenant_id: tenantId,
-      } as ClientsInsert);
+    setSaveError(null);
+    const error = await saveBusiness('client', editingItem?.id ?? null, formData as Record<string, unknown>);
+    if (error) {
+      setSaveError(error);
+      return;
     }
 
     // Refresh
@@ -443,10 +446,12 @@ export default function ClientsPage() {
   const handleInlineEdit = async (itemId: string, field: string, value: any) => {
     if (!tenantId) return;
 
-    await supabase
-      .from('clients')
-      .update({ [field]: value } as ClientsInsert)
-      .eq('id', itemId);
+    // Leaving a box without changing it saves nothing
+    const current = items.find(i => i.id === itemId) as Record<string, unknown> | undefined;
+    if (current && (current[field] ?? null) === value) return;
+
+    const error = await saveBusiness('client', itemId, { [field]: value });
+    if (error) alert(error);
 
     // Refresh
     const { data } = await supabase
@@ -1509,7 +1514,8 @@ export default function ClientsPage() {
               </div>
 
               {/* Modal Footer */}
-              <div className="border-t border-line-3 px-6 py-4 bg-surface flex justify-end gap-2">
+              <div className="border-t border-line-3 px-6 py-4 bg-surface flex items-center justify-end gap-2">
+                {saveError && <p className="mr-auto text-sm text-red-700">{saveError}</p>}
                 <button
                   onClick={() => setShowModal(false)}
                   className="px-4 py-2 text-sm font-medium text-body bg-white border border-line-3 rounded hover:bg-line-3 transition-colors"
@@ -1535,6 +1541,11 @@ export default function ClientsPage() {
               <p className="text-sm text-ink/70 mb-6">
                 Are you sure you want to delete "{itemToDelete?.name}"? This action cannot be undone.
               </p>
+              {deleteError && (
+                <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                  {deleteError}
+                </div>
+              )}
               <div className="flex justify-end gap-2">
                 <button
                   onClick={() => setShowDeleteConfirm(false)}

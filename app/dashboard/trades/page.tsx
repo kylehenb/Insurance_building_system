@@ -5,6 +5,7 @@ import { createBrowserClient } from '@supabase/ssr';
 import type { Database } from '@/lib/supabase/database.types';
 import { TradesCsvImportDialog, type TradesImportRow } from './TradesCsvImportDialog';
 import { TradeTypesModal } from './TradeTypesModal';
+import { removeBusiness, saveBusiness } from '@/lib/directory/client';
 import { useCurrentUser } from '@/components/layout/current-user';
 
 type TradesRow = Database['public']['Tables']['trades']['Row'];
@@ -36,6 +37,7 @@ export default function TradesPage() {
   const [editingItem, setEditingItem] = useState<TradesRow | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<TradesRow | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [showTradeTypes, setShowTradeTypes] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -338,6 +340,7 @@ export default function TradesPage() {
   };
 
   const handleDelete = (item: TradesRow) => {
+    setDeleteError(null);
     setItemToDelete(item);
     setShowDeleteConfirm(true);
   };
@@ -345,7 +348,11 @@ export default function TradesPage() {
   const confirmDelete = async () => {
     if (!itemToDelete || !tenantId) return;
 
-    await supabase.from('trades').delete().eq('id', itemToDelete.id);
+    const error = await removeBusiness('trade', itemToDelete.id);
+    if (error) {
+      setDeleteError(error);
+      return;
+    }
 
     // Refresh
     const { data } = await supabase
@@ -371,25 +378,13 @@ export default function TradesPage() {
     setSaving(true);
 
     const specialties = (formData.trade_specialties as string[] | undefined) ?? [];
-    const saveData = {
-      ...formData,
-      trade_specialties: specialties.length > 0 ? specialties : null,
-      primary_trade: specialties[0] ?? null,
-    };
+    // The first is the primary trade
+    const saveData = { ...formData, trade_specialties: specialties };
 
-    const { error } = editingItem
-      ? await supabase
-          .from('trades')
-          .update(saveData as TradesInsert)
-          .eq('id', editingItem.id)
-      : await supabase.from('trades').insert({
-          ...saveData,
-          tenant_id: tenantId,
-        } as TradesInsert);
+    const error = await saveBusiness('trade', editingItem?.id ?? null, saveData);
 
     if (error) {
-      console.error('Failed to save trade:', error);
-      setSaveError(error.message);
+      setSaveError(error);
       setSaving(false);
       return;
     }
@@ -433,10 +428,12 @@ export default function TradesPage() {
   const handleInlineEdit = async (itemId: string, field: string, value: any) => {
     if (!tenantId) return;
 
-    await supabase
-      .from('trades')
-      .update({ [field]: value } as TradesInsert)
-      .eq('id', itemId);
+    // Leaving a box without changing it saves nothing
+    const current = items.find(i => i.id === itemId) as Record<string, unknown> | undefined;
+    if (current && (current[field] ?? null) === value) return;
+
+    const error = await saveBusiness('trade', itemId, { [field]: value });
+    if (error) alert(error);
 
     // Refresh
     const { data } = await supabase
@@ -1030,6 +1027,11 @@ export default function TradesPage() {
               <p className="text-sm text-ink/70 mb-6">
                 Are you sure you want to delete "{itemToDelete?.business_name}"? This action cannot be undone.
               </p>
+              {deleteError && (
+                <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                  {deleteError}
+                </div>
+              )}
               <div className="flex justify-end gap-2">
                 <button
                   onClick={() => setShowDeleteConfirm(false)}
