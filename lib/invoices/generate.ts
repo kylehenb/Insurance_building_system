@@ -3,6 +3,7 @@ import type { Database } from '@/lib/supabase/database.types'
 import {
   generateExcessInvoice, generateBalanceInvoice,
 } from '@/lib/invoices/generators'
+import { approvedLines } from '@/lib/quotes/approved'
 import { generateInvoiceRef } from '@/lib/invoices/ref'
 import { syncInvoiceToAccounting } from '@/lib/accounting/sync'
 
@@ -185,7 +186,7 @@ export async function generateInvoice(
     // Fetch approved quote
     const { data: quote } = await supabase
       .from('quotes')
-      .select('id, approved_amount, gst_pct, markup_pct, quote_ref')
+      .select('id, status, approved_amount, gst_pct, markup_pct, quote_ref')
       .eq('job_id', jobId)
       .eq('tenant_id', tenantId)
       .eq('status', 'approved')
@@ -209,11 +210,12 @@ export async function generateInvoice(
     if (quote?.id) {
       const { data: items } = await supabase
         .from('scope_items')
-        .select('item_description, qty, rate_total, line_total, unit, sort_order')
+        .select('item_description, qty, rate_total, line_total, unit, sort_order, approval_status, preliminary_formula, room')
         .eq('quote_id', quote.id)
         .eq('tenant_id', tenantId)
         .order('sort_order', { ascending: true })
-      scopeItems = items ?? []
+      // Never bill what the insurer declined
+      scopeItems = approvedLines(quote, items ?? [])
     }
 
     if (scopeItems.length > 0) {
@@ -241,10 +243,10 @@ export async function generateInvoice(
       if (!approvedQuoteAmountIncGst && quote?.id) {
         const { data: fallbackItems } = await supabase
           .from('scope_items')
-          .select('line_total')
+          .select('line_total, qty, approval_status, preliminary_formula, room')
           .eq('quote_id', quote.id)
           .eq('tenant_id', tenantId)
-        const subtotal = (fallbackItems ?? []).reduce((sum, item) => sum + (item.line_total ?? 0), 0)
+        const subtotal = approvedLines(quote, fallbackItems ?? []).reduce((sum, item) => sum + (item.line_total ?? 0), 0)
         approvedQuoteAmountIncGst = Math.round(subtotal * (1 + markupPct) * (1 + gstPct) * 100) / 100
       }
 
@@ -269,7 +271,7 @@ export async function generateInvoice(
     // Fetch all approved/partially-approved quotes, ordered oldest first
     const { data: approvedQuotes } = await supabase
       .from('quotes')
-      .select('id, approved_amount, gst_pct, markup_pct, quote_ref')
+      .select('id, status, approved_amount, gst_pct, markup_pct, quote_ref')
       .eq('job_id', jobId)
       .eq('tenant_id', tenantId)
       .in('status', ['approved', 'partially_approved'])
@@ -300,12 +302,13 @@ export async function generateInvoice(
     for (const quote of approvedQuotes) {
       const { data: items } = await supabase
         .from('scope_items')
-        .select('item_description, qty, rate_total, line_total, unit, sort_order')
+        .select('item_description, qty, rate_total, line_total, unit, sort_order, approval_status, preliminary_formula, room')
         .eq('quote_id', quote.id)
         .eq('tenant_id', tenantId)
         .order('sort_order', { ascending: true })
 
-      for (const item of items ?? []) {
+      // Never bill what the insurer declined
+      for (const item of approvedLines(quote, items ?? [])) {
         allLineItems.push({
           tenant_id: tenantId, description: item.item_description ?? 'Scope Item', quantity: item.qty ?? 1, unit_price: item.rate_total ?? 0, line_total: item.line_total ?? 0, unit: item.unit ?? null, quote_id: quote.id, quote_ref: quote.quote_ref ?? null, sort_order: (item.sort_order ?? 0) + sortOffset,
         })

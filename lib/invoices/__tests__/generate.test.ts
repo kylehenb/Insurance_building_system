@@ -42,6 +42,7 @@ const sync = vi.fn(async () => {})
 vi.mock('@/lib/accounting/sync', () => ({ syncInvoiceToAccounting: sync }))
 
 const { generateInvoice, InvoiceGenerateError } = await import('../generate')
+const { approvedQuoteTotal } = await import('@/lib/quotes/approved')
 
 beforeEach(() => {
   for (const k of Object.keys(db)) delete db[k]
@@ -69,7 +70,7 @@ describe('generateInvoice', () => {
     ]
     db.scope_items = [
       { tenant_id: 't1', quote_id: 'q1', item_description: 'Ceiling', qty: 1, rate_total: 1000, line_total: 1000, sort_order: 0 },
-      { tenant_id: 't1', quote_id: 'q2', item_description: 'Paint', qty: 2, rate_total: 250, line_total: 500, sort_order: 0 },
+      { tenant_id: 't1', quote_id: 'q2', item_description: 'Paint', qty: 2, rate_total: 250, line_total: 500, sort_order: 0, approval_status: 'approved' },
     ]
     db.invoices = [{ tenant_id: 't1', job_id: 'j1', invoice_type: 'excess', status: 'sent', amount_inc_gst: 500 }]
 
@@ -78,6 +79,29 @@ describe('generateInvoice', () => {
     expect(invoice).toMatchObject({ amount_ex_gst: 1800, gst: 180, amount_inc_gst: 1480, markup_pct: 0.2 })
     expect(lineItems.map(l => l.quote_ref)).toEqual(['Q1', 'Q2'])
     expect(deductions).toEqual([expect.objectContaining({ description: 'Policy Excess Payment Received', amount_inc_gst: 500 })])
+  })
+
+  it('leaves declined items off quoted amounts, and bills the approved amount', async () => {
+    const quote = { id: 'q3', tenant_id: 't1', job_id: 'j1', status: 'partially_approved', gst_pct: 0.1, markup_pct: 0.2, quote_ref: 'Q3', approved_amount: null, total_amount: null }
+    const line = (item_description: string, line_total: number, approval_status: string, over: Row = {}) =>
+      ({ tenant_id: 't1', quote_id: 'q3', item_description, qty: 1, rate_total: line_total, line_total, approval_status, preliminary_formula: null, room: 'Kitchen', ...over })
+    db.quotes = [quote]
+    db.scope_items = [line('Ceiling', 60000, 'approved'), line('Carpet', 40000, 'declined'), line('CTF levy', 200, 'approved', { preliminary_formula: 'ctf', room: 'Preliminaries' })]
+    const { invoice, lineItems } = await generateInvoice(supabase, 't1', { type: 'quoted_amounts', jobId: 'j1' })
+    // The levy is priced again on the $60,000 left
+    expect(lineItems.map(l => [l.description, l.unit_price, l.line_total])).toEqual([['Ceiling', 60000, 60000], ['CTF levy', 120, 120]])
+    expect(invoice.amount_inc_gst).toBe(approvedQuoteTotal(quote, db.scope_items as never))
+  })
+
+  it('leaves declined items off a balance invoice', async () => {
+    db.quotes = [{ id: 'q1', tenant_id: 't1', job_id: 'j1', status: 'approved', gst_pct: 0.1, markup_pct: 0.2, quote_ref: 'Q1' }]
+    db.scope_items = [
+      { tenant_id: 't1', quote_id: 'q1', item_description: 'Ceiling', qty: 1, rate_total: 1000, line_total: 1000 },
+      { tenant_id: 't1', quote_id: 'q1', item_description: 'Carpet', qty: 1, rate_total: 600, line_total: 600, approval_status: 'declined' },
+    ]
+    const { invoice, lineItems } = await generateInvoice(supabase, 't1', { type: 'balance', jobId: 'j1' })
+    expect(lineItems.map(l => l.description)).toEqual(['Ceiling'])
+    expect(invoice.amount_inc_gst).toBe(1320)
   })
 
   it('refuses what it can’t do, without writing anything', async () => {

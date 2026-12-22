@@ -3,7 +3,7 @@ import { isPreliminary, preliminaryRate } from '@/lib/quotes/preliminaries'
 
 // What the insurer approved on a quote: which items, and what they come to.
 // The one place this is worked out — quotes.approved_amount, the scope of
-// works, the signing documents and the work orders all use it, so an item the
+// works, the signing documents, invoices and the work orders all use it, so an item the
 // insurer declined can't be left out of one and still counted in another.
 
 type Quote = Database['public']['Tables']['quotes']['Row']
@@ -25,27 +25,31 @@ export function isApprovedItem(quote: Pick<Quote, 'status'>, item: Pick<ScopeIte
 }
 
 /**
+ * The approved lines at the prices they're worth now. Pass ALL the quote's
+ * items, declined ones included: when some weren't approved, the approved
+ * preliminaries (insurance, levies) are priced again on what's left. The saved
+ * items keep the prices the insurer was quoted.
+ */
+export function approvedLines<T extends PricedItem>(quote: Pick<Quote, 'status'>, allItems: T[]): T[] {
+  const approved = allItems.filter(i => isApprovedItem(quote, i))
+  if (approved.length === allItems.length) return approved
+  const works = approved.filter(i => !isPreliminary(i)).reduce((s, i) => s + (i.line_total ?? 0), 0)
+  return approved.map(i => {
+    const rate = isPreliminary(i) ? preliminaryRate(i.preliminary_formula!, works) : null
+    return rate == null ? i : { ...i, ...('rate_total' in i ? { rate_total: rate } : {}), line_total: i.qty ? i.qty * rate : rate }
+  })
+}
+
+/**
  * The approved total inc GST: approved lines, plus builder's margin, plus GST.
- * Pass ALL the quote's items, declined ones included. When some weren't
- * approved, the approved preliminaries (insurance, levies) are priced again on
- * what's left; the saved items keep the prices the insurer was quoted. A quote
- * with no items has only its recorded amount to go by.
+ * Pass ALL the quote's items, as above. A quote with no items has only its
+ * recorded amount to go by.
  */
 export function approvedQuoteTotal(
   quote: Pick<Quote, 'status' | 'markup_pct' | 'gst_pct' | 'approved_amount' | 'total_amount'>,
   allItems: PricedItem[],
 ): number {
   if (!allItems.length) return Number(quote.approved_amount ?? quote.total_amount ?? 0)
-  const approved = allItems.filter(i => isApprovedItem(quote, i))
-  const sum = (items: PricedItem[]) => items.reduce((s, i) => s + (i.line_total ?? 0), 0)
-
-  let subtotal = sum(approved)
-  if (approved.length < allItems.length) {
-    const works = sum(approved.filter(i => !isPreliminary(i)))
-    subtotal = approved.filter(isPreliminary).reduce((s, i) => {
-      const rate = preliminaryRate(i.preliminary_formula!, works)
-      return s + (rate == null ? i.line_total ?? 0 : i.qty ? i.qty * rate : rate)
-    }, works)
-  }
+  const subtotal = approvedLines(quote, allItems).reduce((s, i) => s + (i.line_total ?? 0), 0)
   return round2(subtotal * (1 + (quote.markup_pct ?? DEFAULT_MARKUP_PCT)) * (1 + (quote.gst_pct ?? DEFAULT_GST_PCT)))
 }
