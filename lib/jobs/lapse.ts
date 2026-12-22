@@ -3,15 +3,15 @@ import { createFollowUp } from '@/lib/actions/followups'
 import { pinnedTo } from '@/lib/actions/waits'
 import { isFieldAppJob } from './field-app'
 
-// The safety net for insurers who never decide (tech spec §5b "Job phases"):
-// a job awaiting a decision longer than its insurer's lapse time
-// (clients.decision_lapse_days, the Clients page; 180 days by default) closes
-// as "no decision" — but only once every invoice on it is paid. There's no
-// warning beforehand: a job that lapses just closes. Only if it's due to lapse
-// with something still to invoice (nothing invoiced, or an invoice not sent)
-// does the office get one check, to invoice it. Waiting on payment of an
-// invoice already sent makes no check: chasing payments is set aside for now
-// (lib/actions/set-aside.ts) — the job just stays open until it's paid. An
+// The safety net for insurers who never decide (tech spec §23.15): a job
+// awaiting a decision longer than its insurer's lapse time
+// (clients.decision_lapse_days, the Clients page; 180 days by default) is
+// taken as no decision. It closes, or — while an invoice on it still shows
+// unpaid — goes to Finished and closes once that's recorded as paid (the
+// office reconciles every few months, so unpaid doesn't mean owed). There's no
+// warning beforehand. Only with something still to invoice (nothing invoiced,
+// or an invoice not sent) does the office get one check, to invoice it.
+// Decisions and payments are never chased (lib/actions/set-aside.ts). An
 // approval that comes later reopens the job (lib/jobs/phase.ts).
 
 const DEFAULT_LAPSE_DAYS = 180
@@ -56,15 +56,14 @@ export async function runLapses(db: SupabaseClient, at = new Date()): Promise<{ 
       const { data: inv } = await db.from('invoices').select('status, invoice_type').eq('job_id', job.id).eq('direction', 'outbound').neq('status', 'voided')
       const invoices = (inv as { status: string; invoice_type: string | null }[] | null) ?? []
       const unpaid = invoices.filter(i => i.status !== 'paid')
-      if (invoices.length && !unpaid.length) {
+      const unsent = unpaid.filter(i => i.status === 'draft').length
+      if (invoices.length && !unsent) {
+        // Everything's invoiced: closed as no decision, or finished while an invoice still shows unpaid (phase.ts)
         await db.from('jobs').update({ lapsed_at: at.toISOString() }).eq('id', job.id).is('lapsed_at', null)
         out.lapsed.push(job.job_number)
       } else if (room(job.tenant_id)) {
-        // Only unpaid invoices already sent: nothing to do on the cards for now
-        const unsent = unpaid.filter(i => i.status === 'draft').length
-        if (invoices.length && !unsent) continue
         const owed = !invoices.length ? 'nothing has been invoiced on it yet' : `${unsent} invoice${unsent === 1 ? ' hasn\'t' : 's haven\'t'} been sent`
-        if (await checkOnce(db, job, 'lapse_blocked', `${who} hasn't decided on ${job.job_number} in over ${howLong}. It can close as "no decision" once everything on it is invoiced and paid, but ${owed}. Invoice it.`, 'The decision lapse time has passed', at)) { out.blocked.push(job.job_number); made(job.tenant_id) }
+        if (await checkOnce(db, job, 'lapse_blocked', `${who} hasn't decided on ${job.job_number} in over ${howLong}. It can close as "no decision" once everything on it is invoiced, but ${owed}. Invoice it.`, 'The decision lapse time has passed', at)) { out.blocked.push(job.job_number); made(job.tenant_id) }
       }
     }
   }

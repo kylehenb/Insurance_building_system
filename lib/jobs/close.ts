@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ClosedReason } from './phase'
 import { isFieldAppJob } from './field-app'
+import { isDonePhase } from './phase-labels'
 
 // Closing jobs by hand (tech spec §23.15): the old-jobs clean-up, and the
 // office closing a job the records can't (a claim settled outside IRC). Sets
@@ -103,7 +104,7 @@ export async function cleanupCandidates(db: SupabaseClient, tenantId: string, at
     const rows = await allRows((f, t) => db.from(table).select('job_id').eq('tenant_id', tenantId).not('job_id', 'is', null).gte(col, quiet).order('id').range(f, t))
     for (const r of rows) active.add(r.job_id!)
   }
-  const jobs = open.filter(j => !isFieldAppJob(j) && j.override_stage !== 'on_hold' && (j.created_at ?? '') < quiet && !active.has(j.id))
+  const jobs = open.filter(j => !isFieldAppJob(j) && !isDonePhase(j.phase) && j.override_stage !== 'on_hold' && (j.created_at ?? '') < quiet && !active.has(j.id))
   if (!jobs.length) return []
 
   // Then everything on the quiet ones, a chunk of jobs at a time

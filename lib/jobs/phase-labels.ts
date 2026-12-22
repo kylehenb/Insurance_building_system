@@ -5,7 +5,7 @@
 
 // 'assessment' is the report-and-quote phase (after the field app is submitted);
 // the key is kept from before Awaiting attendance was split out of it.
-export type Phase = 'awaiting_attendance' | 'assessment' | 'awaiting_decision' | 'awaiting_signature' | 'in_repair' | 'invoicing' | 'closed'
+export type Phase = 'awaiting_attendance' | 'assessment' | 'awaiting_decision' | 'awaiting_signature' | 'in_repair' | 'invoicing' | 'finished' | 'closed'
 export type ClosedReason = 'complete' | 'declined' | 'cancelled' | 'no_decision'
 export type PhaseStep =
   | 'book_inspection' | 'attend'
@@ -22,7 +22,8 @@ export const PHASES: { key: Phase; label: string; description: string }[] = [
   { key: 'awaiting_decision', label: 'Awaiting decision', description: 'Submitted — waiting on the insurer to approve or decline' },
   { key: 'awaiting_signature', label: 'Awaiting signature', description: 'Approved — the homeowner signs the contract or scope (and pays the excess)' },
   { key: 'in_repair', label: 'In repair', description: 'Signed — trades and works' },
-  { key: 'invoicing', label: 'Invoicing', description: 'Works or reports done — invoice and get paid' },
+  { key: 'invoicing', label: 'Invoicing', description: 'Works or reports done — send the invoices' },
+  { key: 'finished', label: 'Finished', description: 'Nothing left to do — only waiting on payment to be recorded' },
   { key: 'closed', label: 'Closed', description: 'Complete, declined, cancelled or no decision' },
 ]
 
@@ -38,7 +39,7 @@ export const STEP_LABELS: Record<PhaseStep, string> = {
   confirm_signature: 'Signed — confirm it on the job',
   book_trades: 'Book the trades',
   works_underway: 'Works under way',
-  record_signoff: 'Record the homeowner\'s sign-off',
+  record_signoff: 'Homeowner\'s OK, then the clearance certificate',
   trade_invoices: 'Get the trade invoices in',
   invoice_insurer: 'Invoice the insurer',
   invoice_fee: 'Invoice the report fee',
@@ -48,6 +49,10 @@ export const STEP_LABELS: Record<PhaseStep, string> = {
 export const CLOSED_LABELS: Record<ClosedReason, string> = {
   complete: 'Complete', declined: 'Declined', cancelled: 'Cancelled', no_decision: 'No decision',
 }
+
+/** Jobs with nothing left for the office to do: not in the open lists, no planned looks (an email still brings one up) */
+export const DONE_PHASES: Phase[] = ['finished', 'closed']
+export const isDonePhase = (p: string | null | undefined) => (DONE_PHASES as string[]).includes(p ?? '')
 
 export const phaseLabel = (p: string | null | undefined) => PHASES.find(x => x.key === p)?.label ?? 'Awaiting attendance'
 
@@ -65,6 +70,7 @@ export const PHASE_COLOURS: Record<Phase, { bg: string; text: string; row: strin
   awaiting_signature: { bg: '#fdf1e4', text: '#9a5b1e', row: '#fefaf5' },
   in_repair: { bg: '#e6f4f1', text: '#2f6f63', row: '#f6fbfa' },
   invoicing: { bg: '#fbf6dc', text: '#7a6a1c', row: '#fefdf5' },
+  finished: { bg: '#edf3e6', text: '#55703a', row: '#fafcf7' },
   closed: { bg: '#f3f1ec', text: '#6b6457', row: '#ffffff' },
 }
 
