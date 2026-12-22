@@ -35,10 +35,17 @@ describe('getJobStage', () => {
     expect(stage.primaryAction?.actionKey).toBe('review_lodge')
   })
 
-  it('job active, no inspection exists', () => {
-    const ctx = buildContext({ inspections: [] })
+  it('BAR job, no inspection exists', () => {
+    const ctx = buildContext({ inspections: [], reports: [{ id: 'rep-1', report_type: 'BAR', status: 'draft', version: 1 }] })
     const stage = getJobStage(ctx)
     expect(stage.key).toBe('awaiting_schedule')
+    expect(stage.primaryAction?.actionKey).toBe('schedule_inspection')
+  })
+
+  it('no inspection and no BAR (quote only) skips the inspection stages', () => {
+    const stage = getJobStage(buildContext({ inspections: [] }))
+    expect(stage.key).toBe('awaiting_compilation')
+    expect(stage.primaryAction?.actionKey).toBe('compile_send')
   })
 
   it('awaiting schedule with prior no-show', () => {
@@ -246,7 +253,7 @@ describe('getJobStage', () => {
         homeowner_signoff_received_at: '2025-06-12T10:00:00Z',
         completion_approved_at: null,
       },
-      work_order_visits: [{ status: 'appointment_confirmed' }, { status: 'sent_and_locked' }],
+      work_order_visits: [{ status: 'confirmed' }, { status: 'complete' }],
     })
     const stage = getJobStage(ctx)
     expect(stage.key).toBe('repairs_in_progress')
@@ -298,7 +305,7 @@ describe('getJobStage', () => {
         homeowner_signoff_received_at: '2025-06-12T10:00:00Z',
         completion_approved_at: null,
       },
-      work_order_visits: [{ status: 'sent_and_locked' }, { status: 'sent_and_locked' }],
+      work_order_visits: [{ status: 'complete' }, { status: 'complete' }],
     })
     const stage = getJobStage(ctx)
     expect(stage.key).toBe('awaiting_completion_signoff')
