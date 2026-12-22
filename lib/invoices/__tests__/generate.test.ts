@@ -93,31 +93,49 @@ describe('generateInvoice', () => {
     expect(invoice.amount_inc_gst).toBe(approvedQuoteTotal(quote, db.scope_items as never))
   })
 
-  it('leaves declined items off a balance invoice', async () => {
-    db.quotes = [{ id: 'q1', tenant_id: 't1', job_id: 'j1', status: 'approved', gst_pct: 0.1, markup_pct: 0.2, quote_ref: 'Q1' }]
-    db.scope_items = [
-      { tenant_id: 't1', quote_id: 'q1', item_description: 'Ceiling', qty: 1, rate_total: 1000, line_total: 1000 },
-      { tenant_id: 't1', quote_id: 'q1', item_description: 'Carpet', qty: 1, rate_total: 600, line_total: 600, approval_status: 'declined' },
-    ]
-    const { invoice, lineItems } = await generateInvoice(supabase, 't1', { type: 'balance', jobId: 'j1' })
-    expect(lineItems.map(l => l.description)).toEqual(['Ceiling'])
-    expect(invoice.amount_inc_gst).toBe(1320)
-  })
+  describe('balance', () => {
+    beforeEach(() => {
+      db.quotes = [
+        { id: 'q1', tenant_id: 't1', job_id: 'j1', status: 'approved', gst_pct: 0.1, markup_pct: 0.2, quote_ref: 'Q1' },
+        { id: 'q2', tenant_id: 't1', job_id: 'j1', status: 'partially_approved', gst_pct: 0.1, markup_pct: 0.2, quote_ref: 'Q2' },
+      ]
+      db.scope_items = [
+        { tenant_id: 't1', quote_id: 'q1', item_description: 'Ceiling', qty: 1, rate_total: 1000, line_total: 1000 },
+        { tenant_id: 't1', quote_id: 'q2', item_description: 'Paint', qty: 1, rate_total: 500, line_total: 500, approval_status: 'approved' },
+        { tenant_id: 't1', quote_id: 'q2', item_description: 'Carpet', qty: 1, rate_total: 600, line_total: 600, approval_status: 'declined' },
+      ]
+    })
+    const earlier = (invoice_type: string, amount_inc_gst: number, over: Row = {}) =>
+      ({ tenant_id: 't1', job_id: 'j1', invoice_ref: `INV-${invoice_type}`, invoice_type, direction: 'outbound', status: 'sent', amount_inc_gst, ...over })
 
-  it('raises a balance invoice for a partly approved quote, and none without an approved quote', async () => {
-    db.invoices = [{ tenant_id: 't1', job_id: 'j1', invoice_type: 'assessment', direction: 'outbound', status: 'sent', amount_inc_gst: 330 }]
-    db.quotes = [{ id: 'q1', tenant_id: 't1', job_id: 'j1', status: 'sent', gst_pct: 0.1, markup_pct: 0.2, quote_ref: 'Q1' }]
-    db.scope_items = [
-      { tenant_id: 't1', quote_id: 'q1', item_description: 'Ceiling', qty: 1, rate_total: 1000, line_total: 1000, approval_status: 'approved' },
-      { tenant_id: 't1', quote_id: 'q1', item_description: 'Carpet', qty: 1, rate_total: 600, line_total: 600, approval_status: 'declined' },
-    ]
-    await expect(generateInvoice(supabase, 't1', { type: 'balance', jobId: 'j1' })).rejects.toThrow('No approved quotes')
-    expect(db.invoices).toHaveLength(1)
+    it('bills every approved quote less the excess and the works already invoiced, but not reports or make safes', async () => {
+      // The first quote was billed at 1320 less the 500 excess
+      db.invoices = [
+        earlier('excess', 500), earlier('quoted_amounts', 820, { id: 'a' }), earlier('repair', 100, { status: 'voided' }),
+        earlier('assessment', 330), earlier('make_safe', 220), earlier('custom', 440), earlier('variations', 110),
+      ]
+      db.invoice_deductions = [{ tenant_id: 't1', invoice_id: 'a', description: 'Policy Excess Payment Received', amount_inc_gst: 500 }]
+      const { invoice, lineItems, deductions } = await generateInvoice(supabase, 't1', { type: 'balance', jobId: 'j1' })
+      expect(lineItems.map(l => l.description)).toEqual(['Ceiling', 'Paint'])
+      expect(deductions.map(d => [d.description, d.amount_inc_gst])).toEqual([['Already invoiced — INV-quoted_amounts (before excess)', 1320]])
+      // 1500 × 1.2 × 1.1 = 1980, − 1320: exactly the second quote
+      expect(invoice).toMatchObject({ invoice_type: 'quoted_amounts', status: 'draft', amount_inc_gst: 660 })
+    })
 
-    db.quotes[0].status = 'partially_approved'
-    const { invoice, lineItems } = await generateInvoice(supabase, 't1', { type: 'balance', jobId: 'j1' })
-    expect(lineItems.map(l => l.description)).toEqual(['Ceiling'])
-    expect(invoice.amount_inc_gst).toBe(1320)
+    it('takes the excess off when no earlier invoice did', async () => {
+      db.invoices = [earlier('excess', 500), earlier('repair', 1320, { id: 'a' })]
+      const { invoice, deductions } = await generateInvoice(supabase, 't1', { type: 'balance', jobId: 'j1' })
+      expect(deductions.map(d => [d.description, d.amount_inc_gst])).toEqual([['Policy Excess Payment Received', 500], ['Already invoiced — INV-repair', 1320]])
+      expect(invoice.amount_inc_gst).toBe(160)
+    })
+
+    it('refuses when nothing is left, or nothing is approved', async () => {
+      db.invoices = [earlier('excess', 500), earlier('quoted_amounts', 1480)]
+      await expect(generateInvoice(supabase, 't1', { type: 'balance', jobId: 'j1' })).rejects.toThrow('Nothing is left to invoice')
+      db.quotes = []
+      await expect(generateInvoice(supabase, 't1', { type: 'balance', jobId: 'j1' })).rejects.toThrow('No approved quotes')
+      expect(db.invoices).toHaveLength(2)
+    })
   })
 
   it('refuses what it can’t do, without writing anything', async () => {

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AccountingInvoice, AccountingContact, AccountingLineItem } from '../types'
 import { mapInvoiceTypeToCategory } from '../category-mapper'
+import { isAlreadyInvoiced } from '@/lib/invoices/deductions'
 
 interface InvoiceRow {
   id: string
@@ -246,13 +247,39 @@ export async function mapIrcInvoiceToAccounting(
     )
   }
 
+  // A balance invoice lists all the works, less what earlier invoices billed.
+  // Those are in the accounting system already, so they go as negative lines
+  // here, or the same work would be counted as income twice.
+  const { data: deductionsData, error: deductionsError } = await supabase
+    .from('invoice_deductions')
+    .select('description, amount_inc_gst')
+    .eq('invoice_id', invoiceId)
+    .eq('tenant_id', tenantId)
+  if (deductionsError) throw new Error(`Failed to fetch deductions: ${deductionsError.message}`)
+
+  let amountExGst = invoice.amount_ex_gst
+  for (const d of (deductionsData ?? []) as { description: string | null; amount_inc_gst: number | null }[]) {
+    if (!isAlreadyInvoiced(d.description) || !d.amount_inc_gst) continue
+    const exGst = Math.round((d.amount_inc_gst / 1.1) * 100) / 100
+    amountExGst = Math.round((amountExGst - exGst) * 100) / 100
+    mappedLineItems.push({
+      description: d.description!,
+      quantity: 1,
+      unitPrice: -exGst,
+      lineTotal: -exGst,
+      accountId: defaultAccountId,
+      accountName: defaultAccountName,
+      taxCode: 'GST',
+    })
+  }
+
   const accountingInvoice: AccountingInvoice = {
     ircInvoiceRef: invoice.invoice_ref,
     issuedDate: invoice.issued_date ?? new Date().toISOString().split('T')[0],
     dueDate: dueDateStr,
     lineItems: mappedLineItems,
-    amountExGst: invoice.amount_ex_gst,
-    gst: invoice.gst,
+    amountExGst,
+    gst: amountExGst === invoice.amount_ex_gst ? invoice.gst : Math.round(amountExGst * 10) / 100,
     amountIncGst: invoice.amount_inc_gst,
     currency: 'AUD',
   }

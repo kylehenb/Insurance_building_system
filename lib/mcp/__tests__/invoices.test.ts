@@ -138,6 +138,17 @@ describe('void_invoice', () => {
     expect((await getInvoice.run({ job_number: 'IRC1001' }, ctx)).text).not.toContain('INV-IRC1001-2')
   })
 
+  it('puts the work back on a draft balance that took the voided invoice off', async () => {
+    withFinal()
+    Object.assign(db.invoices[0], { invoice_type: 'quoted_amounts', status: 'sent' })
+    db.invoice_deductions[0].description = `Already invoiced — ${db.invoices[0].invoice_ref} (before excess)`
+    db.invoice_deductions.push({ id: 'xd', tenant_id: 't1', invoice_id: 'i1', description: 'Policy Excess Payment Received', amount_inc_gst: 300 })
+    const res = await voidInvoiceTool.run({ invoice_id: 'i1', reason: 'Wrong amounts' }, ctx)
+    // The excess it had taken off now comes off the balance
+    expect(db.invoice_deductions.filter(d => d.invoice_id === 'q1')).toEqual([expect.objectContaining({ description: 'Policy Excess Payment Received', amount_inc_gst: 300 })])
+    expect(res.text).toContain(`INV-IRC1001-4 no longer takes ${db.invoices[0].invoice_ref} off — now $800 inc GST.`)
+  })
+
   it('voids it in the accounting system when it was synced, and says so when that fails', async () => {
     Object.assign(db.invoices[1], { accounting_sync_status: 'synced', accounting_ref_id: 'qbo-77' })
     const res = await voidInvoiceTool.run({ invoice_id: 'i2', reason: 'Raised twice' }, ctx)

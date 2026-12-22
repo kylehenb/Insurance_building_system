@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/lib/supabase/database.types'
 import { getAccountingProvider } from '@/lib/accounting/client'
+import { EXCESS_DEDUCTION, QUOTE_INVOICE_TYPES, alreadyInvoicedDeduction } from '@/lib/invoices/deductions'
 import { recalcInvoiceTotals, type Invoice } from '@/lib/invoices/edit'
 
 // Voiding an invoice: it stays on the job (status 'voided') with who voided
@@ -8,7 +9,8 @@ import { recalcInvoiceTotals, type Invoice } from '@/lib/invoices/edit'
 // quoted-amounts invoices' deductions and the payment poll all leave voided
 // invoices out. An invoice already in the accounting system is voided there
 // too. Voiding an excess invoice takes it off the job's draft quoted-amounts
-// invoices; sent ones are reported, as their copies can't change. Used by
+// invoices, and voiding an invoice for the works off the draft balances that
+// took it off; sent ones are reported, as their copies can't change. Used by
 // the invoice page's Void button (DELETE /api/invoices/[id]) and the voice
 // connector. The caller checks invoices.manage.
 
@@ -21,11 +23,7 @@ export class InvoiceVoidError extends Error {
   }
 }
 
-/** The excess deduction generateInvoice puts on a quoted-amounts invoice */
-export const EXCESS_DEDUCTION = 'Policy Excess Payment Received'
-
 const round2 = (n: number) => Math.round(n * 100) / 100
-const aud = (n: number) => n.toLocaleString('en-AU', { style: 'currency', currency: 'AUD' })
 
 export interface VoidInvoiceResult {
   invoice: Invoice
@@ -34,7 +32,7 @@ export interface VoidInvoiceResult {
    * failed: couldn't void it there (void it by hand); manual: a trade's bill, removed by hand
    */
   accounting: 'not_synced' | 'voided' | 'failed' | 'manual'
-  /** Draft quoted-amounts invoices whose excess deduction changed */
+  /** Draft quoted-amounts invoices whose deduction for this invoice changed */
   adjusted: { invoice_ref: string | null; amount_inc_gst: number | null }[]
   /** Things the user needs to do or know */
   warnings: string[]
@@ -100,7 +98,9 @@ export async function voidInvoice(
 
   const adjusted = invoice.invoice_type === 'excess' && invoice.direction === 'outbound'
     ? await afterExcessVoided(supabase, tenantId, invoice, warnings)
-    : []
+    : QUOTE_INVOICE_TYPES.includes(invoice.invoice_type) && invoice.direction === 'outbound' && invoice.invoice_ref
+      ? await afterWorksVoided(supabase, tenantId, invoice, warnings)
+      : []
 
   return { invoice: voided, accounting, adjusted, warnings }
 }
@@ -144,11 +144,40 @@ async function afterExcessVoided(supabase: Client, tenantId: string, voided: Inv
     const { data: after } = await supabase.from('invoices').select('amount_inc_gst').eq('id', inv.id).eq('tenant_id', tenantId).maybeSingle()
     adjusted.push({ invoice_ref: inv.invoice_ref, amount_inc_gst: after?.amount_inc_gst ?? null })
   }
-  for (const b of (others ?? []).filter(i => i.invoice_type === 'balance' && i.status === 'draft')) {
-    warnings.push(`Draft balance invoice ${b.invoice_ref ?? ''} may have counted the ${aud(voided.amount_inc_gst ?? 0)} excess as already invoiced — check it.`.replace('  ', ' '))
-  }
   if (job?.excess_decision === 'collect') {
     warnings.push('The job\'s excess decision still says collecting — record the new decision if the excess isn\'t being collected.')
+  }
+  return adjusted
+}
+
+/**
+ * A balance invoice took this one off as already invoiced: that work is now
+ * unbilled, so it goes back on, and any excess this one took off comes off there.
+ */
+async function afterWorksVoided(supabase: Client, tenantId: string, voided: Invoice, warnings: string[]): Promise<VoidInvoiceResult['adjusted']> {
+  const { data: others } = await supabase.from('invoices').select('id, invoice_ref, status')
+    .eq('tenant_id', tenantId).eq('job_id', voided.job_id).eq('invoice_type', 'quoted_amounts').neq('status', 'voided')
+  if (!others?.length) return []
+  const { data: deductions } = await supabase.from('invoice_deductions').select('id, invoice_id')
+    .eq('tenant_id', tenantId).in('invoice_id', others.map(i => i.id))
+    .in('description', [alreadyInvoicedDeduction(voided.invoice_ref), alreadyInvoicedDeduction(voided.invoice_ref, 1)])
+  const { data: taken } = await supabase.from('invoice_deductions').select('amount_inc_gst')
+    .eq('tenant_id', tenantId).eq('invoice_id', voided.id).eq('description', EXCESS_DEDUCTION)
+  const excess = round2((taken ?? []).reduce((s, d) => s + (d.amount_inc_gst ?? 0), 0))
+
+  const adjusted: VoidInvoiceResult['adjusted'] = []
+  for (const inv of others) {
+    const mine = (deductions ?? []).filter(d => d.invoice_id === inv.id)
+    if (!mine.length) continue
+    if (inv.status !== 'draft') {
+      warnings.push(`${inv.invoice_ref ?? 'A balance invoice'} was ${inv.status} with ${voided.invoice_ref} taken off as already invoiced — that work is now unbilled.`)
+      continue
+    }
+    for (const d of mine) await supabase.from('invoice_deductions').delete().eq('id', d.id).eq('tenant_id', tenantId)
+    if (excess > 0) await supabase.from('invoice_deductions').insert({ tenant_id: tenantId, invoice_id: inv.id, description: EXCESS_DEDUCTION, amount_inc_gst: excess, sort_order: 0 })
+    await recalcInvoiceTotals(supabase, tenantId, inv.id)
+    const { data: after } = await supabase.from('invoices').select('amount_inc_gst').eq('id', inv.id).eq('tenant_id', tenantId).maybeSingle()
+    adjusted.push({ invoice_ref: inv.invoice_ref, amount_inc_gst: after?.amount_inc_gst ?? null })
   }
   return adjusted
 }

@@ -84,45 +84,6 @@ export function generateExcessInvoice(params: {
   }
 }
 
-export function generateBalanceInvoice(params: {
-  tenantId: string
-  jobId: string
-  claimNumber: string | null
-  approvedQuoteAmountIncGst: number
-  previouslyInvoicedAmountIncGst: number
-  gstPct: number
-}): GeneratedInvoice {
-  const balanceIncGst = Math.round(
-    (params.approvedQuoteAmountIncGst - params.previouslyInvoicedAmountIncGst) * 100
-  ) / 100
-  const balanceExGst = Math.round((balanceIncGst / (1 + params.gstPct)) * 100) / 100
-  const gst = Math.round((balanceIncGst - balanceExGst) * 100) / 100
-
-  return {
-    invoiceData: {
-      tenant_id: params.tenantId,
-      job_id: params.jobId,
-      invoice_type: 'repair',
-      direction: 'outbound',
-      gst_treatment: 'exclusive',
-      amount_ex_gst: balanceExGst,
-      gst,
-      amount_inc_gst: balanceIncGst,
-      status: 'draft',
-    },
-    lineItems: [
-      {
-        tenant_id: params.tenantId,
-        description: `Balance of Works${params.claimNumber ? ` — Claim ${params.claimNumber}` : ''}`,
-        quantity: 1,
-        unit_price: balanceExGst,
-        line_total: balanceExGst,
-        sort_order: 0,
-      },
-    ],
-  }
-}
-
 export function generateMakeSafeInvoice(params: {
   tenantId: string
   jobId: string

@@ -242,7 +242,7 @@ export const createInvoiceTool: McpTool = {
   description: [
     'Raises a draft invoice on a job exactly like the invoice buttons on the Invoices tab, which work out its lines and amounts:',
     'assessment, make_safe, roof and leak_detection bill a report at the insurer\'s price (give report_id, from list_job_documents);',
-    'quoted_amounts bills the approved quotes (less the excess); variations bills work order variations; balance bills the lines of the newest approved or partly approved quote only, without taking off earlier invoices or the excess;',
+    'quoted_amounts bills the approved quotes (less the excess); variations bills work order variations; balance bills what\'s left of all the approved quotes: less the excess and anything already invoiced for them (reports, make safes, custom and variations invoices are separate and don\'t come off);',
     'excess bills the homeowner the excess (excess_amount_inc_gst, else the job\'s excess); custom starts empty — give lines.',
     'Lines can also be added to any type straight away. Nothing is sent: use send_documents to send it.',
     'Check list_job_documents first so you don\'t raise a second invoice for the same thing; read back the type and amounts and get a clear yes first.',
@@ -437,7 +437,7 @@ export const voidInvoiceTool: McpTool = {
   description: [
     'Voids one of our invoices, as the invoice page\'s Void button does — e.g. an excess invoice the insurer says won\'t be collected, or one raised by mistake.',
     'It isn\'t deleted: it stays on the job marked voided, with the reason, who and when. It then stops counting in the job\'s totals, the balance and the final (quoted amounts) invoice\'s excess deduction;',
-    'voiding an excess invoice takes it off the job\'s draft quoted-amounts invoices. If it was synced to the accounting system it\'s voided there too. Paid invoices can\'t be voided.',
+    'voiding an excess invoice takes it off the job\'s draft quoted-amounts invoices, and voiding an invoice for the works puts that work back on a draft balance. If it was synced to the accounting system it\'s voided there too. Paid invoices can\'t be voided.',
     'Give invoice_number (e.g. INV-IRC1053-2) or invoice_id, and the reason. Can\'t be undone: read back the invoice number, job, amount and reason and get a clear yes first.',
     'Pass on every warning (sent invoices that need re-issuing, the job\'s excess decision, anything to void by hand in accounting).',
   ].join(' '),
@@ -480,7 +480,7 @@ export const voidInvoiceTool: McpTool = {
         text: [
           `Voided ${invoice.invoice_ref ?? 'the invoice'}${view?.job_number ? ` on ${view.job_number}` : ''} (${TYPE_LABELS[invoice.invoice_type] ?? invoice.invoice_type}, ${amount(invoice.amount_inc_gst)}): ${reason}.`,
           ACCOUNTING_WORDS[result.accounting],
-          ...result.adjusted.map(a => `${a.invoice_ref ?? 'The quoted-amounts invoice'} no longer takes the excess off — now ${amount(a.amount_inc_gst)} inc GST.`),
+          ...result.adjusted.map(a => `${a.invoice_ref ?? 'The quoted-amounts invoice'} no longer takes ${invoice.invoice_type === 'excess' ? 'the excess' : invoice.invoice_ref} off — now ${amount(a.amount_inc_gst)} inc GST.`),
           ...result.warnings,
         ].filter(Boolean).join(' '),
         data: { invoice: view, accounting: result.accounting, adjusted: result.adjusted, warnings: result.warnings },

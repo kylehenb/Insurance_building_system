@@ -1,8 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/lib/supabase/database.types'
-import {
-  generateExcessInvoice, generateBalanceInvoice,
-} from '@/lib/invoices/generators'
+import { generateExcessInvoice } from '@/lib/invoices/generators'
+import { EXCESS_DEDUCTION, QUOTE_INVOICE_TYPES, alreadyInvoicedDeduction } from '@/lib/invoices/deductions'
 import { approvedLines } from '@/lib/quotes/approved'
 import { generateInvoiceRef } from '@/lib/invoices/ref'
 import { syncInvoiceToAccounting } from '@/lib/accounting/sync'
@@ -182,94 +181,10 @@ export async function generateInvoice(
       tenantId, jobId, claimNumber: job.claim_number, insuredName: job.insured_name, excessAmountIncGst, gstPct: DEFAULT_GST_PCT,
     })
 
-  } else if (type === 'balance') {
-    // The newest approved or partly approved quote
-    const { data: quote } = await supabase
-      .from('quotes')
-      .select('id, status, approved_amount, gst_pct, markup_pct, quote_ref')
-      .eq('job_id', jobId)
-      .eq('tenant_id', tenantId)
-      .in('status', ['approved', 'partially_approved'])
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-    // Without one the sum below would be nothing less what's been billed: a negative invoice
-    if (!quote) throw new InvoiceGenerateError('No approved quotes for this job', 400)
-
-    const gstPct = quote?.gst_pct ?? DEFAULT_GST_PCT
-    const markupPct = quote?.markup_pct ?? 0
-
-    // Fetch scope items from the approved quote
-    let scopeItems: Array<{
-      item_description: string | null
-      qty: number | null
-      rate_total: number | null
-      line_total: number | null
-      unit: string | null
-      sort_order: number | null
-    }> = []
-
-    if (quote?.id) {
-      const { data: items } = await supabase
-        .from('scope_items')
-        .select('item_description, qty, rate_total, line_total, unit, sort_order, approval_status, preliminary_formula, room')
-        .eq('quote_id', quote.id)
-        .eq('tenant_id', tenantId)
-        .order('sort_order', { ascending: true })
-      // Never bill what the insurer declined
-      scopeItems = approvedLines(quote, items ?? [])
-    }
-
-    if (scopeItems.length > 0) {
-      // Build line items from scope items — each item is listed explicitly
-      const lineItems = scopeItems.map((item, index) => ({
-        tenant_id: tenantId, description: item.item_description ?? 'Scope Item', quantity: item.qty ?? 1, unit_price: item.rate_total ?? 0, line_total: item.line_total ?? 0, unit: item.unit ?? null, quote_id: quote?.id ?? null, quote_ref: quote?.quote_ref ?? null, sort_order: item.sort_order ?? index,
-      }))
-
-      const subtotal = Math.round(
-        lineItems.reduce((sum, li) => sum + (li.line_total ?? 0), 0) * 100
-      ) / 100
-      const amountExGst = Math.round(subtotal * (1 + markupPct) * 100) / 100
-      const gst = Math.round(amountExGst * gstPct * 100) / 100
-      const amountIncGst = Math.round((amountExGst + gst) * 100) / 100
-
-      generated = {
-        invoiceData: {
-          tenant_id: tenantId, job_id: jobId, invoice_type: 'repair', direction: 'outbound', gst_treatment: 'exclusive', amount_ex_gst: amountExGst, gst, amount_inc_gst: amountIncGst, markup_pct: markupPct, status: 'draft',
-        }, lineItems,
-      }
-    } else {
-      // Fallback when no scope items: compute balance from approved amount minus prior invoices
-      let approvedQuoteAmountIncGst = quote?.approved_amount ?? 0
-
-      if (!approvedQuoteAmountIncGst && quote?.id) {
-        const { data: fallbackItems } = await supabase
-          .from('scope_items')
-          .select('line_total, qty, approval_status, preliminary_formula, room')
-          .eq('quote_id', quote.id)
-          .eq('tenant_id', tenantId)
-        const subtotal = approvedLines(quote, fallbackItems ?? []).reduce((sum, item) => sum + (item.line_total ?? 0), 0)
-        approvedQuoteAmountIncGst = Math.round(subtotal * (1 + markupPct) * (1 + gstPct) * 100) / 100
-      }
-
-      const { data: priorInvoices } = await supabase
-        .from('invoices')
-        .select('amount_inc_gst')
-        .eq('job_id', jobId)
-        .eq('tenant_id', tenantId)
-        .eq('direction', 'outbound')
-        .neq('status', 'voided')
-
-      const previouslyInvoicedAmountIncGst = (priorInvoices ?? []).reduce(
-        (sum, inv) => sum + (inv.amount_inc_gst ?? 0), 0
-      )
-
-      generated = generateBalanceInvoice({
-        tenantId, jobId, claimNumber: job.claim_number, approvedQuoteAmountIncGst, previouslyInvoicedAmountIncGst, gstPct,
-      })
-    }
-
-  } else if (type === 'quoted_amounts') {
+  } else if (type === 'quoted_amounts' || type === 'balance') {
+    // Both bill every approved or partly approved quote, less the excess. A
+    // balance also takes off what earlier invoices billed for those quotes; it's
+    // saved as a quoted-amounts invoice, so it edits, prints and voids like one.
     // Fetch all approved/partially-approved quotes, ordered oldest first
     const { data: approvedQuotes } = await supabase
       .from('quotes')
@@ -335,15 +250,52 @@ export async function generateInvoice(
     const amountExGst = Math.round(subtotal * (1 + markupPct) * 100) / 100
     const gst = Math.round(amountExGst * gstPct * 100) / 100
     const grossIncGst = Math.round((amountExGst + gst) * 100) / 100
+
+    // On a balance: only the excess no earlier invoice has taken off
+    let excessToTakeOff = excessDeductionIncGst
+    const alreadyInvoiced: { description: string; amount_inc_gst: number }[] = []
+    if (type === 'balance') {
+      const { data: earlier, error: earlierError } = await supabase
+        .from('invoices')
+        .select('id, invoice_ref, amount_inc_gst')
+        .eq('job_id', jobId)
+        .eq('tenant_id', tenantId)
+        .eq('direction', 'outbound')
+        .in('invoice_type', QUOTE_INVOICE_TYPES)
+        .neq('status', 'voided')
+        .order('created_at', { ascending: true })
+      // Without these the works would be billed twice
+      if (earlierError) throw new InvoiceGenerateError(earlierError.message, 500)
+      const { data: taken, error: takenError } = earlier?.length
+        ? await supabase.from('invoice_deductions').select('invoice_id, amount_inc_gst')
+            .eq('tenant_id', tenantId).in('invoice_id', earlier.map(i => i.id)).eq('description', EXCESS_DEDUCTION)
+        : { data: [], error: null }
+      if (takenError) throw new InvoiceGenerateError(takenError.message, 500)
+      for (const inv of earlier ?? []) {
+        const excess = (taken ?? []).filter(d => d.invoice_id === inv.id).reduce((sum, d) => sum + (d.amount_inc_gst ?? 0), 0)
+        const billed = Math.round(((inv.amount_inc_gst ?? 0) + excess) * 100) / 100
+        excessToTakeOff = Math.round((excessToTakeOff - excess) * 100) / 100
+        if (billed > 0) alreadyInvoiced.push({ description: alreadyInvoicedDeduction(inv.invoice_ref, excess), amount_inc_gst: billed })
+      }
+    }
+    const deductions = [
+      ...(excessToTakeOff > 0 ? [{ description: EXCESS_DEDUCTION, amount_inc_gst: excessToTakeOff }] : []),
+      ...alreadyInvoiced,
+    ]
+    const deductionsIncGst = deductions.reduce((sum, d) => sum + d.amount_inc_gst, 0)
     // Excess is subtracted after GST — amount_inc_gst is the net amount the insurer pays
-    const amountIncGst = Math.round((grossIncGst - excessDeductionIncGst) * 100) / 100
+    const amountIncGst = Math.round((grossIncGst - deductionsIncGst) * 100) / 100
+
+    if (type === 'balance' && amountIncGst <= 0) {
+      const aud = (n: number) => n.toLocaleString('en-AU', { style: 'currency', currency: 'AUD' })
+      throw new InvoiceGenerateError(
+        `Nothing is left to invoice: the approved quotes come to ${aud(grossIncGst)} inc GST, less ${deductions.map(d => `${aud(d.amount_inc_gst)} (${d.description})`).join(' and ') || 'nothing'}.`, 400)
+    }
 
     generated = {
       invoiceData: {
         tenant_id: tenantId, job_id: jobId, invoice_type: 'quoted_amounts', direction: 'outbound', gst_treatment: 'exclusive', amount_ex_gst: amountExGst, gst, amount_inc_gst: amountIncGst, markup_pct: markupPct, status: 'draft',
-      }, lineItems: allLineItems, deductions: excessDeductionIncGst > 0
-        ? [{ description: 'Policy Excess Payment Received', amount_inc_gst: excessDeductionIncGst }]
-        : [],
+      }, lineItems: allLineItems, deductions,
     }
 
   } else if (type === 'variations') {
