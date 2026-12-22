@@ -5,7 +5,7 @@ import { mobileUser } from '@/lib/mobile/page-user'
 import { createServiceClient } from '@/lib/supabase/server'
 import { searchJobs } from '@/lib/jobs/search'
 import { FIELD_APP_INSURER } from '@/lib/jobs/field-app'
-import { describePhase, PHASES } from '@/lib/jobs/phase-labels'
+import { describePhase, isDonePhase, PHASES } from '@/lib/jobs/phase-labels'
 
 // Jobs on the phone (tech spec §29): search by address, insured, job or claim
 // number; with no search, the open jobs by phase (or the closed ones).
@@ -37,7 +37,7 @@ export default async function MobileJobsPage({ searchParams }: Props) {
       .eq('tenant_id', me.tenantId).neq('insurer', FIELD_APP_INSURER)
     query = phase === 'closed' ? query.eq('phase', 'closed').order('updated_at', { ascending: false }).limit(60)
       : phase ? query.eq('phase', phase).order('created_at', { ascending: false }).limit(150)
-        : query.neq('phase', 'closed').order('created_at', { ascending: false }).limit(150)
+        : query.neq('phase', 'closed').neq('phase', 'finished').order('created_at', { ascending: false }).limit(150)
     const { data } = await query
     rows = (data ?? []) as Row[]
     heading = phase ? PHASES.find(p => p.key === phase)?.label ?? 'Jobs' : 'Open jobs'
@@ -46,7 +46,7 @@ export default async function MobileJobsPage({ searchParams }: Props) {
   // Open jobs grouped by phase, in the order a job goes through them
   const groups = q.trim() || phase
     ? [{ label: heading, rows }]
-    : PHASES.filter(p => p.key !== 'closed').map(p => ({ label: p.label, rows: rows.filter(r => (r.phase ?? 'awaiting_attendance') === p.key) })).filter(g => g.rows.length)
+    : PHASES.filter(p => !isDonePhase(p.key)).map(p => ({ label: p.label, rows: rows.filter(r => (r.phase ?? 'awaiting_attendance') === p.key) })).filter(g => g.rows.length)
 
   return (
     <MobileShell title="Jobs">
@@ -58,6 +58,7 @@ export default async function MobileJobsPage({ searchParams }: Props) {
           <Link href="/m/jobs" className={!phase ? 'on' : ''}>Open</Link>
           <Link href="/m/jobs?phase=in_repair" className={phase === 'in_repair' ? 'on' : ''}>In repair</Link>
           <Link href="/m/jobs?phase=invoicing" className={phase === 'invoicing' ? 'on' : ''}>Invoicing</Link>
+          <Link href="/m/jobs?phase=finished" className={phase === 'finished' ? 'on' : ''}>Finished</Link>
           <Link href="/m/jobs?phase=closed" className={phase === 'closed' ? 'on' : ''}>Closed</Link>
         </div>
       )}

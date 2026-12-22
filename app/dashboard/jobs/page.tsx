@@ -94,7 +94,7 @@ export default function JobsListPage() {
       .neq('insurer', FIELD_APP_INSURER)
       .order('created_at', { ascending: false })
 
-    if (filter === 'open') query = query.neq('phase', 'closed')
+    if (filter === 'open') query = query.neq('phase', 'closed').neq('phase', 'finished')
     else if (filter === 'on_hold') query = query.eq('override_stage', 'on_hold')
     else if (filter !== 'all') query = query.eq('phase', filter)
 

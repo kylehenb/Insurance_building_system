@@ -21,8 +21,8 @@ export const STAGE_PAGES: { path: string; title: string; phase: Phase | null; ab
   { path: 'stages/4-insurer-decision', title: 'Waiting on the insurer', phase: 'awaiting_decision', about: 'Waiting on the insurer\'s decision: chasing, approvals, declines' },
   { path: 'stages/5-signature', title: 'Quote approved: signature and excess', phase: 'awaiting_signature', about: 'After approval: sending for signature, the excess, confirming it' },
   { path: 'stages/6-repairs', title: 'Repairs', phase: 'in_repair', about: 'Work orders, booking trades in order, the homeowner and insurer kept informed, sign-off' },
-  { path: 'stages/7-invoicing', title: 'Invoicing', phase: 'invoicing', about: 'Trade invoices in, invoicing the insurer, getting paid' },
-  { path: 'stages/8-closing', title: 'Closing jobs', phase: 'closed', about: 'Complete, declined, cancelled or no decision' },
+  { path: 'stages/7-invoicing', title: 'Invoicing', phase: 'invoicing', about: 'Trade invoices in, the final invoice to the insurer with the clearance certificate' },
+  { path: 'stages/8-closing', title: 'Finished and closing jobs', phase: 'closed', about: 'Finished: all invoiced, only payment to be recorded. Closed: complete, declined, cancelled or no decision' },
 ]
 
 /** Pages about the whole office, read with every stage */
@@ -73,7 +73,8 @@ export function isManualPath(path: string): boolean {
 
 /** The page for a job's phase (no job, or not lodged yet: new orders) */
 export function stagePageFor(phase: string | null | undefined): string {
-  return (STAGE_PAGES.find(p => p.phase === phase) ?? STAGE_PAGES[0]).path
+  // Finished shares the closing page
+  return (STAGE_PAGES.find(p => p.phase === (phase === 'finished' ? 'closed' : phase)) ?? STAGE_PAGES[0]).path
 }
 
 /** Every page, in handbook order: stages, office pages, then insurers and people by name */

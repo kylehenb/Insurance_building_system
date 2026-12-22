@@ -9,14 +9,17 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 //   assessment          (Report & quote) write the report and quote → submit
 //   awaiting_decision   sent, waiting on the insurer
 //   awaiting_signature  send for signature → waiting on signed documents (and the excess) → confirm
-//   in_repair           book trades → works under way → sign-off
-//   invoicing           trade invoices in → invoice the insurer → waiting on payment
+//   in_repair           book trades → works under way → the homeowner's OK and clearance certificate
+//   invoicing           trade invoices in → invoice the insurer
+//   finished            nothing left to do: every invoice sent, only payment to be recorded
 //   closed              complete / declined / cancelled / no decision
 //
 // On hold is a flag on top (jobs.override_stage 'on_hold'), not a phase.
 // Report-only jobs (a make safe, a roof report, no quote) go assessment →
-// invoicing → closed. A job closes only when every invoice on it is paid.
-// The safety net (lapse, below) closes a job the insurer never decides on.
+// invoicing → finished → closed. A job closes only when every invoice on it is
+// paid. The office reconciles the bank every few months, so a finished job can
+// sit unpaid for a long while with nothing wrong. The safety net (lapse.ts)
+// finishes or closes a job the insurer never decides on.
 //
 // Phase changes are cheap and certain: a database trigger flags the job when
 // anything it's worked out from changes (quotes, reports, inspections,
@@ -26,7 +29,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { CLOSED_LABELS, STEP_LABELS, describePhase, phaseLabel, type ClosedReason, type Phase, type PhaseStep } from './phase-labels'
 
 // The names and labels live in phase-labels.ts so browser pages can use them
-export { CLOSED_LABELS, PHASES, STEP_LABELS, describePhase, phaseLabel } from './phase-labels'
+export { CLOSED_LABELS, DONE_PHASES, PHASES, STEP_LABELS, describePhase, isDonePhase, phaseLabel } from './phase-labels'
 export type { ClosedReason, Phase, PhaseStep } from './phase-labels'
 
 /** Invoices for an assessment's own work (the report fees), as against the repair */
@@ -39,6 +42,13 @@ const EXCESS = 'excess'
  * it's usually a make safe or other fee raised before the claim was approved.
  */
 const WORKS_TYPES = new Set(['repair', 'quoted_amounts', 'variations', 'standard'])
+/**
+ * Works invoiced before this were finished before the clearance certificate
+ * counted (it was rarely recorded), so they don't wait for one.
+ */
+export const TCC_COUNTS_FROM = '2026-12-22T00:00:00Z'
+/** A work order not sent to anyone: often work not needed, or done in-house, so never outstanding by itself */
+const NOT_SENT = 'pending'
 /** A signing request the homeowner still has */
 const SIGNING_OUT = new Set(['sent', 'viewed'])
 
@@ -55,8 +65,10 @@ export type PhaseContext = {
   quotes: { status: string | null }[]
   reports: { report_type: string; status: string | null; deleted_at?: string | null }[]
   inspections: { status: string | null; form_submitted_at: string | null }[]
-  visits: { status: string | null }[]
-  invoices: { direction: string | null; invoice_type: string | null; status: string | null }[]
+  visits: { status: string | null; work_order_id?: string | null }[]
+  invoices: { direction: string | null; invoice_type: string | null; status: string | null; created_at?: string | null }[]
+  /** Work orders, for work sent out after the works were invoiced (a variation) */
+  workOrders?: { id: string; status: string | null; created_at: string | null }[]
   /** Signing requests (contract / scope of works sent for e-signature) */
   signing?: { status: string | null; stage_confirmed_at: string | null }[]
   /** A calendar appointment is linked to the job (it's booked) */
@@ -66,6 +78,30 @@ export type PhaseContext = {
 export type PhaseResult = { phase: Phase; step: PhaseStep | null; closedReason: ClosedReason | null }
 
 const result = (phase: Phase, step: PhaseStep | null = null, closedReason: ClosedReason | null = null): PhaseResult => ({ phase, step, closedReason })
+
+/** No repair to do, just the report fee: send its invoice, then finished until it's paid */
+const feeOwed = (unpaid: { status: string | null }[]): PhaseResult =>
+  unpaid.some(i => i.status === 'draft') ? result('invoicing', 'invoice_fee') : result('finished', 'awaiting_payment')
+
+const isApproved = (ctx: PhaseContext) => ctx.quotes.some(q => q.status === 'approved' || q.status === 'partially_approved')
+
+/** Lapsed as no decision, and still: the quote is with the insurer and no approval has come since */
+export const lapseHolds = (ctx: PhaseContext) =>
+  !!ctx.job.lapsed_at && !isApproved(ctx) && ctx.quotes.some(q => q.status === 'sent')
+
+/**
+ * Work sent to a trade after both the last works invoice and the clearance
+ * certificate, and neither done nor invoiced by them: a variation still to do.
+ * Work orders sent before are taken as done — they are rarely marked complete.
+ */
+function workSentSince(ctx: PhaseContext, since: number): boolean {
+  return (ctx.workOrders ?? []).some(w => {
+    if (!w.created_at || Date.parse(w.created_at) <= since) return false
+    if (!w.status || [NOT_SENT, 'invoice_received', 'complete', 'completed', 'cancelled'].includes(w.status)) return false
+    const visits = ctx.visits.filter(v => v.work_order_id === w.id)
+    return !(visits.length && visits.every(v => v.status === 'complete'))
+  })
+}
 
 /** The job's phase and next step, from its records */
 export function computePhase(ctx: PhaseContext): PhaseResult {
@@ -80,7 +116,7 @@ export function computePhase(ctx: PhaseContext): PhaseResult {
   const tradeInvoices = ctx.invoices.filter(i => i.direction === 'inbound' && i.status !== 'voided')
 
   const statuses = new Set(ctx.quotes.map(q => q.status ?? ''))
-  const approved = statuses.has('approved') || statuses.has('partially_approved')
+  const approved = isApproved(ctx)
   const sent = statuses.has('sent')
   const declined = !approved && !sent && statuses.has('rejected')
 
@@ -111,17 +147,24 @@ export function computePhase(ctx: PhaseContext): PhaseResult {
     if (works.length === 0) {
       return result('invoicing', tradeInvoices.some(i => i.status !== 'approved' && i.status !== 'paid') ? 'trade_invoices' : 'invoice_insurer')
     }
-    return result('invoicing', works.some(i => i.status === 'draft') ? 'invoice_insurer' : 'awaiting_payment')
+    if (works.some(i => i.status === 'draft')) return result('invoicing', 'invoice_insurer')
+    if (unpaid.some(i => i.status === 'draft' && FEE_TYPES.has(i.invoice_type ?? ''))) return result('invoicing', 'invoice_fee')
+    // Every invoice is out: finished, unless work went out since, or the homeowner hasn't said they're happy
+    const lastInvoiced = Math.max(0, ...works.map(i => Date.parse(i.created_at ?? '') || 0))
+    if (workSentSince(ctx, Math.max(lastInvoiced, Date.parse(job.completion_approved_at ?? '') || 0))) return result('in_repair', 'works_underway')
+    if (!job.completion_approved_at && lastInvoiced >= Date.parse(TCC_COUNTS_FROM)) return result('in_repair', 'record_signoff')
+    return result('finished', 'awaiting_payment')
   }
 
   if (declined) {
     // A declined claim still owes its report fee: closed once that's paid
-    if (unpaid.length) return result('invoicing', unpaid.some(i => i.status === 'draft') ? 'invoice_fee' : 'awaiting_payment')
+    if (unpaid.length) return feeOwed(unpaid)
     return result('closed', null, 'declined')
   }
 
   if (sent) {
-    if (job.lapsed_at) return result('closed', null, 'no_decision')
+    // Never decided: finished while its report fee shows unpaid, then closed
+    if (job.lapsed_at) return unpaid.length ? feeOwed(unpaid) : result('closed', null, 'no_decision')
     return result('awaiting_decision', 'waiting_on_insurer')
   }
 
@@ -133,7 +176,7 @@ export function computePhase(ctx: PhaseContext): PhaseResult {
     // A report-only job (a make safe, a roof report): invoice it, then it's done
     if (ours.length === 0) return result('invoicing', 'invoice_fee')
     if (allPaid) return result('closed', null, 'complete')
-    return result('invoicing', unpaid.some(i => i.status === 'draft') ? 'invoice_fee' : 'awaiting_payment')
+    return feeOwed(unpaid)
   }
 
   // Attended once the field app is submitted. Lodging makes a draft quote and
@@ -172,15 +215,16 @@ export function legacyStage(r: PhaseResult, overrideStage: string | null = null)
 type CurrentPhase = { tenant_id: string | null; phase: string | null; phase_step: string | null; phase_since: string | null; closed_reason: string | null; created_at: string | null; current_stage: string | null }
 
 export async function loadPhaseContext(db: SupabaseClient, jobId: string): Promise<PhaseContext & { current: CurrentPhase } | null> {
-  const [{ data: job }, { data: quotes }, { data: reports }, { data: inspections }, { data: visits }, { data: invoices }, { count }, { data: signing }] = await Promise.all([
+  const [{ data: job }, { data: quotes }, { data: reports }, { data: inspections }, { data: visits }, { data: invoices }, { count }, { data: signing }, { data: workOrders }] = await Promise.all([
     db.from('jobs').select('override_stage, homeowner_signoff_sent_at, homeowner_signoff_received_at, completion_approved_at, lapsed_at, closed_by_hand, tenant_id, phase, phase_step, phase_since, closed_reason, created_at, current_stage').eq('id', jobId).maybeSingle(),
     db.from('quotes').select('status, created_at').eq('job_id', jobId).eq('is_active_version', true),
     db.from('reports').select('report_type, status, deleted_at').eq('job_id', jobId),
     db.from('inspections').select('status, form_submitted_at').eq('job_id', jobId),
-    db.from('work_order_visits').select('status').eq('job_id', jobId),
-    db.from('invoices').select('direction, invoice_type, status').eq('job_id', jobId),
+    db.from('work_order_visits').select('status, work_order_id').eq('job_id', jobId),
+    db.from('invoices').select('direction, invoice_type, status, created_at').eq('job_id', jobId),
     db.from('calendar_events').select('id', { count: 'exact', head: true }).eq('job_id', jobId).neq('status', 'cancelled'),
     db.from('signing_requests').select('status, stage_confirmed_at').eq('job_id', jobId),
+    db.from('work_orders').select('id, status, created_at').eq('job_id', jobId),
   ])
   if (!job) return null
   const j = job as PhaseContext['job'] & CurrentPhase
@@ -191,6 +235,7 @@ export async function loadPhaseContext(db: SupabaseClient, jobId: string): Promi
     inspections: (inspections as PhaseContext['inspections'] | null) ?? [],
     visits: (visits as PhaseContext['visits'] | null) ?? [],
     invoices: (invoices as PhaseContext['invoices'] | null) ?? [],
+    workOrders: (workOrders as PhaseContext['workOrders'] | null) ?? [],
     signing: (signing as PhaseContext['signing'] | null) ?? [],
     hasAppointment: (count ?? 0) > 0,
     current: { tenant_id: j.tenant_id ?? null, phase: j.phase, phase_step: j.phase_step ?? null, phase_since: j.phase_since, closed_reason: j.closed_reason, created_at: j.created_at, current_stage: j.current_stage },
@@ -215,12 +260,17 @@ export async function recomputePhase(db: SupabaseClient, jobId: string, at = new
     }
   }
   const stage = legacyStage(out, ctx.job.override_stage)
-  await db.from('jobs').update({
+  const { error } = await db.from('jobs').update({
     phase: out.phase, phase_step: out.step, closed_reason: out.closedReason, phase_since: since, phase_stale: false,
     ...(stage !== ctx.current.current_stage ? { current_stage: stage, current_stage_updated_at: at.toISOString() } : {}),
     // An approval after a lapse reopens the job
-    ...(out.phase !== 'closed' && ctx.job.lapsed_at ? { lapsed_at: null } : {}),
+    ...(ctx.job.lapsed_at && out.phase !== 'closed' && !lapseHolds(ctx) ? { lapsed_at: null } : {}),
   }).eq('id', jobId)
+  // Not saved: not said either, or the flagged job would log the same move every minute
+  if (error) {
+    console.error(`[phase] job ${jobId} not saved:`, error.message)
+    return out
+  }
   // Into the job's ledger: a move to another phase or step (not the first time a job is worked out)
   const changed = moved || (ctx.current.phase_step ?? null) !== out.step || (ctx.current.closed_reason ?? null) !== out.closedReason
   if (ctx.current.phase && changed && ctx.current.tenant_id) {
