@@ -64,7 +64,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   signing.defaults.mockResolvedValue({
     jobStage: 'approved_awaiting_signoff', propertyAddress: '123 Test Street',
-    quotes: [{ id: Q1, ref: 'Q-IRC1001-7', status: 'approved', totalInclGst: 6450, signable: true }],
+    quotes: [{ id: Q1, ref: 'Q-IRC1001-7', status: 'approved', totalInclGst: 6450, signable: true, coveredBy: null }],
     suggestedQuoteIds: [Q1], suggestedDocumentType: 'scope_of_works', suggestedTotalInclGst: 6450,
     signer: { name: 'Jane Smith', email: 'jane@example.com', phone: '' }, signerSource: 'insured',
     excess: excessCtx(),
@@ -84,6 +84,63 @@ describe('get_signing', () => {
     expect(res.text).toContain('Signer: Jane Smith, jane@example.com (the insured).')
     expect(res.text).toContain('Sending moves the job to Awaiting Signed Document.')
     expect(res.text).toContain('create an excess invoice for $500 and attach it')
+  })
+})
+
+// Two approved quotes over the threshold together, a third already out, and a draft
+const Q2 = '33333333-3333-3333-3333-333333333333'
+const Q3 = '44444444-4444-4444-4444-444444444444'
+const Q4 = '55555555-5555-5555-5555-555555555555'
+async function severalQuotes() {
+  signing.defaults.mockResolvedValue({
+    ...(await signing.defaults()),
+    quotes: [
+      { id: Q1, ref: 'Q-1', status: 'approved', totalInclGst: 6450, signable: true, coveredBy: null },
+      { id: Q2, ref: 'Q-2', status: 'approved', totalInclGst: 3956.04, signable: true, coveredBy: null },
+      { id: Q3, ref: 'Q-3', status: 'partially_approved', totalInclGst: 3801.6, signable: true, coveredBy: { requestId: REQ, status: 'open' } },
+      { id: Q4, ref: 'Q-4', status: 'draft', totalInclGst: 100, signable: false, coveredBy: null },
+    ],
+    suggestedQuoteIds: [Q1, Q2], suggestedDocumentType: 'building_contract', suggestedTotalInclGst: 10406.04,
+  })
+  signing.list.mockResolvedValue([request({ quoteIds: [Q3] })])
+}
+
+describe('choosing the quotes', () => {
+  beforeEach(severalQuotes)
+  const excess = { kind: 'no_excess' }
+
+  it('get_signing lists the approved quotes and works out just the ones asked for', async () => {
+    const all = await getSigning.run({ job_number: 'IRC1001' }, ctx)
+    expect(all.text).toContain('Q-3 $3,801.60, partly approved, already out for signature')
+    expect(all.text).toContain('Building Contract for Q-1 ($6,450), Q-2 ($3,956.04), total $10,406.04.')
+    const one = await getSigning.run({ job_number: 'IRC1001', quote_ids: [Q3] }, ctx)
+    expect(one.text).toContain('A new request would send the Scope of Works Authorisation for Q-3 ($3,801.60), total $3,801.60.')
+    expect(one.data).toMatchObject({ new_request: { suggested_quote_ids: [Q3], suggested_document_type: 'scope_of_works', suggested_total_incl_gst: 3801.6 } })
+  })
+
+  it('sends only the chosen quotes, with the document their own total calls for', async () => {
+    await sendForSignatureTool.run({ job_number: 'IRC1001', quote_ids: [Q2], excess }, ctx)
+    expect(signing.send.mock.calls[0][1]).toMatchObject({ quoteIds: [Q2], documentType: 'scope_of_works' })
+    await sendForSignatureTool.run({ job_number: 'IRC1001', quote_ids: [Q1, Q2], excess }, ctx)
+    expect(signing.send.mock.calls[1][1]).toMatchObject({ quoteIds: [Q1, Q2], documentType: 'building_contract' })
+  })
+
+  it('an open request for one quote doesn’t stop another quote going, but does stop its own, as does a signed one', async () => {
+    expect((await sendForSignatureTool.run({ job_number: 'IRC1001', quote_ids: [Q2], excess }, ctx)).isError).toBeFalsy()
+    const again = await sendForSignatureTool.run({ job_number: 'IRC1001', quote_ids: [Q3], excess }, ctx)
+    expect(again).toMatchObject({ isError: true, text: expect.stringMatching(/^Not sent: /) })
+    signing.list.mockResolvedValue([request({ status: 'signed', signedAt: '2026-10-21T02:00:00Z', quoteIds: [Q3] })])
+    expect(await sendForSignatureTool.run({ job_number: 'IRC1001', quote_ids: [Q3], excess }, ctx)).toMatchObject({ isError: true, text: expect.stringContaining('already signed') })
+    expect(signing.send).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses no quotes, unknown quotes and unapproved ones, and says when everything is covered', async () => {
+    for (const quote_ids of [[], ['nope'], [Q4]]) {
+      expect((await sendForSignatureTool.run({ job_number: 'IRC1001', quote_ids, excess }, ctx)).isError).toBe(true)
+    }
+    signing.defaults.mockResolvedValue({ ...(await signing.defaults()), suggestedQuoteIds: [] })
+    expect((await sendForSignatureTool.run({ job_number: 'IRC1001', excess }, ctx)).text).toContain('already signed or out for signature')
+    expect(signing.send).not.toHaveBeenCalled()
   })
 })
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { generateBuildingContractHtml, BUILDING_CONTRACT_MARKERS } from '@/lib/documents/building-contract-html'
 import { generateSowHtml, SOW_AGREEMENT, SOW_MARKERS } from '@/lib/documents/sow-html'
 import { fieldMarkerHref } from '@/lib/pdf/field-markers'
-import { loadQuoteDocumentData, quotesTotalInclGst } from '@/lib/documents/quote-document-data'
+import { approvedQuoteContent, loadQuoteDocumentData } from '@/lib/documents/quote-document-data'
 import { CONTRACT_TEXT } from '../documents/building-contract'
 import { SIGNING_DOCUMENT_TYPES } from '../documents/registry'
 import { SIGNING_DOCUMENT_CATALOG } from '../documents/catalog'
@@ -64,12 +64,15 @@ describe('quote document data', () => {
     expect(data.scopeItems.some(i => i.approval_status === 'declined')).toBe(false)
   })
 
-  it('works out the total like the contract (approved amount wins)', () => {
-    const f = quoteDocumentFixture({ approvedAmount: null })
-    const lines = f.scopeItems.reduce((s, i) => s + (i.line_total ?? 0), 0)
-    expect(quotesTotalInclGst([f.quote], f.scopeItems)).toBeCloseTo(lines * 1.2 * 1.1, 6)
-    const g = quoteDocumentFixture({ approvedAmount: 9000 })
-    expect(quotesTotalInclGst([g.quote], g.scopeItems)).toBe(9000)
+  it('totals the approved items, whatever amount was saved, and the contract states it', () => {
+    const f = quoteDocumentFixture({ approvedAmount: 9000 })
+    const lines = f.scopeItems.filter(i => i.approval_status !== 'declined').reduce((s, i) => s + (i.line_total ?? 0), 0)
+    const content = approvedQuoteContent([f.quote], f.scopeItems)
+    expect(content.totalInclGst).toBeCloseTo(lines * 1.2 * 1.1, 2)
+    const contract = generateBuildingContractHtml({ ...content, job: f.job })
+    expect(contract).toContain(new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' }).format(content.totalInclGst))
+    expect(contract).not.toContain('9,000.00')
+    expect(contract).not.toContain('Repair item 2:')
   })
 
   it('refuses quotes from another job or not approved', async () => {

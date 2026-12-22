@@ -7,12 +7,15 @@ import { SIGNED_DOCUMENTS_BUCKET } from './config'
 //   tenants/{tenantId}/signing/{requestId}/signed.pdf   stamped + Signature Certificate
 //   tenants/{tenantId}/signing/{requestId}/excess-invoice.pdf  excess invoice as emailed (if any)
 //   tenants/{tenantId}/signing/{requestId}/pages/page-{n}.png  source pages as images (signer page)
+// A resend makes the document again: its source.pdf and pages/ go in a new
+// folder, .../{requestId}/versions/{versionId}/, and signing_requests.
+// source_pdf_path moves to it. Earlier versions are kept as a record.
 // Only the service role can read or write this bucket.
 
 type Service = SupabaseClient<Database>
 
-export function sourcePdfPath(tenantId: string, requestId: string): string {
-  return `tenants/${tenantId}/signing/${requestId}/source.pdf`
+export function sourcePdfPath(tenantId: string, requestId: string, versionId?: string): string {
+  return `tenants/${tenantId}/signing/${requestId}/${versionId ? `versions/${versionId}/` : ''}source.pdf`
 }
 
 export function signedPdfPath(tenantId: string, requestId: string): string {
@@ -24,9 +27,9 @@ export function excessInvoicePdfPath(tenantId: string, requestId: string): strin
   return `tenants/${tenantId}/signing/${requestId}/excess-invoice.pdf`
 }
 
-/** Image of page n (1-based) of the source PDF, shown on the signer page. */
-export function pageImagePath(tenantId: string, requestId: string, pageNumber: number): string {
-  return `tenants/${tenantId}/signing/${requestId}/pages/page-${pageNumber}.png`
+/** Image of page n (1-based) of a source PDF, kept beside it; shown on the signer page. */
+export function pageImagePath(sourcePath: string, pageNumber: number): string {
+  return `${sourcePath.slice(0, sourcePath.lastIndexOf('/'))}/pages/page-${pageNumber}.png`
 }
 
 export async function uploadSigningFile(service: Service, path: string, data: Uint8Array, contentType: string): Promise<void> {

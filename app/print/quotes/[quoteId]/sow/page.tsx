@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/supabase/database.types'
 import { SowPrintButton } from './SowPrintButton'
+import { approvedQuoteContent } from '@/lib/documents/quote-document-data'
 import { groupScopeItemsAcrossQuotes, combinedQuoteRefLabel } from '@/lib/documents/scope-grouping'
 
 type Tenant = Database['public']['Tables']['tenants']['Row']
@@ -102,7 +103,7 @@ export default async function SowPrintPage({
     return new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' }).format(v)
   }
 
-  const { groupedByRoom, sortedRooms, quoteRefById } = groupScopeItemsAcrossQuotes(quotes, scopeItems || [])
+  const { groupedByRoom, sortedRooms, quoteRefById } = groupScopeItemsAcrossQuotes(quotes, approvedQuoteContent(quotes, scopeItems || []).scopeItems)
 
   const sowReference = isMultiQuote ? `${job.job_number}-SOW` : `${quotes[0].quote_ref}-SOW`
   const excessValue = job.excess != null && job.excess !== 0 ? fmt(job.excess) : 'N/A'

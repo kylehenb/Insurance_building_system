@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/lib/supabase/database.types'
+import { approvedQuoteTotal, isApprovedItem } from '@/lib/quotes/approved'
 
 // Data for documents built from a job's approved quotes (Scope of Works
 // Authorisation, Building Contract). Read-only.
@@ -25,11 +26,11 @@ export class QuoteDocumentError extends Error {
 export interface QuoteDocumentData {
   job: Job
   tenant: Tenant
-  /** In creation order */
+  /** In creation order, each with approved_amount set to what its approved items come to now */
   quotes: Quote[]
-  /** Items of those quotes, without items the insurer declined */
+  /** The approved items of those quotes: declined ones are left out */
   scopeItems: ScopeItem[]
-  /** Contract price incl GST, worked out as the Building Contract does */
+  /** The approved total incl GST, as the Building Contract states it */
   totalInclGst: number
 }
 
@@ -37,17 +38,19 @@ export interface QuoteDocumentData {
 export const SIGNABLE_QUOTE_STATUSES = ['approved', 'partially_approved']
 
 /**
- * Total incl GST per quote (its own markup/GST against its own items), summed.
- * approved_amount wins when set. Same formula as building-contract-html.ts.
+ * Quotes and their items as a document for the homeowner uses them: approved
+ * items only, and each quote's approved_amount worked out from those items
+ * now, so an out-of-date saved amount can't reach a document. Pass every item,
+ * declined ones included.
  */
-export function quotesTotalInclGst(quotes: Quote[], scopeItems: ScopeItem[]): number {
-  return quotes.reduce((sum, quote) => {
-    if (quote.approved_amount != null) return sum + Number(quote.approved_amount)
-    const subtotal = scopeItems
-      .filter(item => item.quote_id === quote.id)
-      .reduce((s, item) => s + (item.line_total || 0), 0)
-    return sum + subtotal * (1 + (quote.markup_pct || 0.2)) * (1 + (quote.gst_pct || 0.1))
-  }, 0)
+export function approvedQuoteContent(quotes: Quote[], allItems: ScopeItem[]): Pick<QuoteDocumentData, 'quotes' | 'scopeItems' | 'totalInclGst'> {
+  const priced = quotes.map(q => ({ ...q, approved_amount: approvedQuoteTotal(q, allItems.filter(i => i.quote_id === q.id)) }))
+  const byId = new Map(quotes.map(q => [q.id, q]))
+  return {
+    quotes: priced,
+    scopeItems: allItems.filter(i => { const q = byId.get(i.quote_id); return !!q && isApprovedItem(q, i) }),
+    totalInclGst: Math.round(priced.reduce((sum, q) => sum + q.approved_amount, 0) * 100) / 100,
+  }
 }
 
 export async function loadQuoteDocumentData(
@@ -83,14 +86,13 @@ export async function loadQuoteDocumentData(
     }
   }
 
-  const scopeItems = (itemsRes.data ?? []).filter(item => item.approval_status !== 'declined')
-  if (scopeItems.length === 0) throw new QuoteDocumentError('The selected quotes have no scope items', 422)
+  if (itemsRes.error) throw new QuoteDocumentError('Could not load the quotes’ items', 500)
+  const content = approvedQuoteContent(quotes, itemsRes.data ?? [])
+  if (content.scopeItems.length === 0) throw new QuoteDocumentError('The selected quotes have no approved scope items', 422)
 
   return {
     job: jobRes.data,
     tenant: tenantRes.data,
-    quotes,
-    scopeItems,
-    totalInclGst: quotesTotalInclGst(quotes, scopeItems),
+    ...content,
   }
 }

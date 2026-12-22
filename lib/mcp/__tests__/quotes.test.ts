@@ -10,6 +10,7 @@ const recompute = vi.fn(async (..._a: unknown[]) => 'approved_awaiting_signoff')
 vi.mock('@/lib/jobs/recomputeStage', () => ({ recomputeAndSaveStage: (...a: unknown[]) => recompute(...a) }))
 
 const { getQuote, findLineItemsTool, createQuoteTool, updateQuoteTool, approveQuoteTool, editQuoteItems } = await import('../tools/quotes')
+const { updateScopeItem } = await import('@/lib/quotes/service')
 
 const db: Record<string, Row[]> = {}
 const ctx = { supabase: fakeSupabase(db) as never, tenantId: 't1', userId: 'u1' }
@@ -195,6 +196,26 @@ describe('update_quote', () => {
     expect(db.quotes[0]).toMatchObject({ status: 'partially_approved', is_locked: true, approved_amount: 132 })
     expect(db.work_orders.map(w => [w.trade_name, w.trade_id])).toEqual([['Plasterer', 'tr1']])
     expect(res.text).toContain('Created 1 work order: Plasterer.')
+  })
+
+  it('records the amount again when an approval changes, and takes declined lines off unsent work orders', async () => {
+    await updateQuoteTool.run({ quote_id: 'q1', status: 'approved' }, ctx)
+    expect(db.quotes[0].approved_amount).toBe(396)
+    expect(db.scope_items.find(i => i.id === 's1')!.assigned_work_order_id).toBeTruthy()
+    await updateQuoteTool.run({ quote_id: 'q1', status: 'partially_approved', approved_item_ids: ['s2'] }, ctx)
+    expect(db.quotes[0]).toMatchObject({ status: 'partially_approved', approved_amount: 264 })
+    expect(db.scope_items.find(i => i.id === 's1')!.assigned_work_order_id).toBeNull()
+    // The insurer changes its mind on the other line
+    await updateScopeItem(ctx.supabase, 't1', 'q1', 's1', { approval_status: 'approved' })
+    expect(db.quotes[0].approved_amount).toBe(396)
+  })
+
+  it('leaves a declined line on a work order the trade already has', async () => {
+    await updateQuoteTool.run({ quote_id: 'q1', status: 'approved' }, ctx)
+    const wo = db.scope_items.find(i => i.id === 's1')!.assigned_work_order_id
+    db.work_orders.find(w => w.id === wo)!.gary_state = 'sent'
+    await updateQuoteTool.run({ quote_id: 'q1', status: 'partially_approved', approved_item_ids: ['s2'] }, ctx)
+    expect(db.scope_items.find(i => i.id === 's1')!.assigned_work_order_id).toBe(wo)
   })
 
   it('records the approved amount on a full approval from the items, margin and GST', async () => {

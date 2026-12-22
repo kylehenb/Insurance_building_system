@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/supabase/database.types'
+import { isApprovedItem } from '@/lib/quotes/approved'
 import { SowPrintButton } from './SowPrintButton'
 
 type Quote = Database['public']['Tables']['quotes']['Row']
@@ -97,7 +98,7 @@ export default async function SowPrintPage({
     return new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' }).format(v)
   }
 
-  const items = (scopeItems || []).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+  const items = (scopeItems || []).filter(i => isApprovedItem(quote, i)).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
 
   // Group items by room
   const groupedByRoom = items.reduce((acc, item) => {

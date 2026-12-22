@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/lib/supabase/database.types'
 import { orderReportPhotos } from '@/lib/photos/report-order'
+import { isApprovedItem } from '@/lib/quotes/approved'
 
 // Data for the documents that started life as browser print pages (quote,
 // invoice, report, telephone clearance certificate, photo pages). The print
@@ -77,7 +78,11 @@ export interface ScopePrintData {
   tenant: Tenant
 }
 
-/** One or more quotes of the same job, for the uncosted scope of works. */
+/**
+ * One or more quotes of the same job, for the uncosted scope of works. An
+ * approved or partly approved quote shows only what the insurer approved; one
+ * they haven't decided on shows everything.
+ */
 export async function loadScopePrintData(quoteIds: string[], ctx: PrintDataContext): Promise<ScopePrintData> {
   const { supabase, tenantId } = ctx
   const ids = [...new Set(quoteIds)]
@@ -100,7 +105,9 @@ export async function loadScopePrintData(quoteIds: string[], ctx: PrintDataConte
   if (itemsError) throw new PrintDataError('Error fetching scope items', 500)
 
   const { job, tenant } = await loadJobAndTenant(ctx, found[0].job_id)
-  return { quotes: found, scopeItems: scopeItems ?? [], job, tenant }
+  const decided = new Map(found.filter(q => q.status === 'approved' || q.status === 'partially_approved').map(q => [q.id, q]))
+  const shown = (scopeItems ?? []).filter(i => { const q = decided.get(i.quote_id); return !q || isApprovedItem(q, i) })
+  return { quotes: found, scopeItems: shown, job, tenant }
 }
 
 // ── Invoice ──────────────────────────────────────────────────────────────

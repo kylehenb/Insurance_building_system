@@ -1,7 +1,8 @@
 import { createServiceClient } from '@/lib/supabase/server'
 import type { JobContact } from '@/lib/types/contacts'
-import { quotesTotalInclGst, SIGNABLE_QUOTE_STATUSES } from '@/lib/documents/quote-document-data'
-import { suggestDocumentType } from './documents/catalog'
+import { SIGNABLE_QUOTE_STATUSES } from '@/lib/documents/quote-document-data'
+import { approvedQuoteTotal } from '@/lib/quotes/approved'
+import { selectedTotal, suggestDocumentType } from './documents/catalog'
 import { InHouseSigningProvider } from './in-house/provider'
 import { confirmSignedStage, markJobSignoffSent } from './job-sync'
 import { SigningError, type AccompanyingDocuments, type CreateSigningRequestInput, type SigningActor, type SigningProvider } from './provider'
@@ -20,10 +21,12 @@ import {
 } from '@/lib/excess/server'
 import { logSigningEvent } from './events'
 import {
+  effectiveStatus,
   toSigningEventSummary,
   toSigningRequestSummary,
   type SigningDocumentTypeKey,
   type SigningEventSummary,
+  type SigningRequestRow,
   type SigningRequestSummary,
 } from './types'
 
@@ -186,7 +189,8 @@ export async function sendForSignature(
 }
 
 /**
- * Office "Resend": a fresh link, with the excess invoice attached again if one
+ * Office "Resend": a fresh link to the document made again from what's
+ * approved now, with the excess invoice attached again if one
  * went with the original. (Automatic reminders don't re-attach it.)
  */
 export async function resendSigningRequest(actor: SigningActor, requestId: string): Promise<SigningRequestSummary> {
@@ -253,14 +257,18 @@ export interface SendDialogQuote {
   id: string
   ref: string | null
   status: string | null
+  /** What its approved items come to */
   totalInclGst: number
   signable: boolean
+  /** The request that already covers it: out for signature, or signed */
+  coveredBy: { requestId: string; status: 'open' | 'signed' } | null
 }
 
 export interface SendDialogDefaults {
   jobStage: string | null
   propertyAddress: string | null
   quotes: SendDialogQuote[]
+  /** Approved quotes that no open or signed request covers yet */
   suggestedQuoteIds: string[]
   suggestedDocumentType: SigningDocumentTypeKey
   suggestedTotalInclGst: number
@@ -269,30 +277,49 @@ export interface SendDialogDefaults {
   excess: ExcessContext
 }
 
+/** Which request covers each quote: a signed one, else one still open. Expired and cancelled ones don't count. */
+export function quoteCoverage(
+  requests: Pick<SigningRequestRow, 'id' | 'status' | 'expires_at' | 'quote_ids'>[],
+): Map<string, NonNullable<SendDialogQuote['coveredBy']>> {
+  const covered = new Map<string, NonNullable<SendDialogQuote['coveredBy']>>()
+  for (const r of requests) {
+    const status = effectiveStatus(r)
+    if (status !== 'signed' && status !== 'sent' && status !== 'viewed') continue
+    for (const id of r.quote_ids ?? []) {
+      if (covered.get(id)?.status !== 'signed') covered.set(id, { requestId: r.id, status: status === 'signed' ? 'signed' : 'open' })
+    }
+  }
+  return covered
+}
+
 export async function getSendDialogDefaults(actor: SigningActor, jobId: string): Promise<SendDialogDefaults> {
   const service = createServiceClient()
-  const [jobRes, quotesRes] = await Promise.all([
+  const [jobRes, quotesRes, requestsRes] = await Promise.all([
     service.from('jobs').select('*').eq('id', jobId).eq('tenant_id', actor.tenantId).maybeSingle(),
     service.from('quotes').select('*').eq('job_id', jobId).eq('tenant_id', actor.tenantId).order('created_at', { ascending: true }),
+    service.from('signing_requests').select('id, status, expires_at, quote_ids').eq('job_id', jobId).eq('tenant_id', actor.tenantId),
   ])
   const job = jobRes.data
   if (!job) throw new SigningError('Job not found', 404)
+  // Without these, a quote already out for signature would be offered again
+  if (requestsRes.error) throw new SigningError(`Could not load signing requests: ${requestsRes.error.message}`, 500)
+  const coveredBy = quoteCoverage(requestsRes.data ?? [])
 
   const quotes = (quotesRes.data ?? []).filter(q => q.is_active_version !== false)
   const { data: items } = quotes.length
     ? await service.from('scope_items').select('*').in('quote_id', quotes.map(q => q.id)).eq('tenant_id', actor.tenantId)
     : { data: [] }
-  const liveItems = (items ?? []).filter(i => i.approval_status !== 'declined')
 
   const dialogQuotes: SendDialogQuote[] = quotes.map(q => ({
     id: q.id,
     ref: q.quote_ref,
     status: q.status,
-    totalInclGst: Math.round(quotesTotalInclGst([q], liveItems) * 100) / 100,
+    totalInclGst: approvedQuoteTotal(q, (items ?? []).filter(i => i.quote_id === q.id)),
     signable: SIGNABLE_QUOTE_STATUSES.includes(q.status ?? ''),
+    coveredBy: coveredBy.get(q.id) ?? null,
   }))
-  const suggested = dialogQuotes.filter(q => q.signable)
-  const total = suggested.reduce((s, q) => s + q.totalInclGst, 0)
+  const suggested = dialogQuotes.filter(q => q.signable && !q.coveredBy)
+  const total = selectedTotal(suggested)
 
   // Signer: the contact with the 'auth' role (who authorises work), else the insured
   const contacts = (Array.isArray(job.contacts) ? job.contacts : []) as unknown as JobContact[]
@@ -307,7 +334,7 @@ export async function getSendDialogDefaults(actor: SigningActor, jobId: string):
     quotes: dialogQuotes,
     suggestedQuoteIds: suggested.map(q => q.id),
     suggestedDocumentType: suggestDocumentType(total),
-    suggestedTotalInclGst: Math.round(total * 100) / 100,
+    suggestedTotalInclGst: total,
     signer,
     signerSource: auth ? 'authority contact' : job.insured_name || job.insured_email ? 'insured' : null,
     excess: await loadExcessContext(service, actor.tenantId, jobId),

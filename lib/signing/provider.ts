@@ -43,7 +43,7 @@ export interface AccompanyingDocuments {
 }
 
 export interface SendSigningRequestOptions {
-  /** Send again with a fresh link (the previous link stops working) */
+  /** Send again with a fresh link (the previous link stops working) and the document made again from the approved items as they are now */
   resend?: boolean
   /** Reminder wording; implies a fresh link like resend */
   reminder?: boolean

@@ -1,5 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/server'
-import { RATE_LIMITS, SUBMIT_GRACE_HOURS } from '@/lib/signing/config'
+import { RATE_LIMITS, SUBMIT_GRACE_HOURS, SIGNING_LOCK_TIMEOUT_MS } from '@/lib/signing/config'
 import { recordSignedDocument } from '@/lib/signing/completion'
 import { logSigningEvent } from '@/lib/signing/events'
 import { appendCertificatePage } from '@/lib/signing/pdf/certificate'
@@ -81,7 +81,6 @@ const EMPTY_VIEW: SignerView = {
   excessInvoice: null,
 }
 
-const LOCK_TIMEOUT_MS = 2 * 60_000
 
 function withinGrace(row: Pick<SigningRequestRow, 'expires_at' | 'viewed_at'>, now: Date): boolean {
   // Opened before the link expired: allow a little longer to finish signing.
@@ -236,7 +235,7 @@ export async function openPageImage(token: string, pageNumber: number, meta: Req
   const blocks = Array.isArray(row.display_content) ? (row.display_content as unknown as DisplayBlock[]) : []
   const pages = blocks.find((b): b is Extract<DisplayBlock, { type: 'pages' }> => b.type === 'pages')
   if (!pages || !Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > pages.pages.length) return null
-  return downloadSigningFile(service, pageImagePath(row.tenant_id, row.id, pageNumber))
+  return downloadSigningFile(service, pageImagePath(row.source_pdf_path, pageNumber))
 }
 
 /**
@@ -335,7 +334,7 @@ export async function submitSignature(token: string, input: SubmitSignatureInput
 
   // Claim the request (single use)
   const nowIso = new Date().toISOString()
-  const staleLock = new Date(Date.now() - LOCK_TIMEOUT_MS).toISOString()
+  const staleLock = new Date(Date.now() - SIGNING_LOCK_TIMEOUT_MS).toISOString()
   const { data: claimed } = await service
     .from('signing_requests')
     .update({ signing_locked_at: nowIso })

@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { generateBuildingContractHtml } from '@/lib/documents/building-contract-html'
+import { approvedQuoteContent } from '@/lib/documents/quote-document-data'
 
 export default async function BuildingContractPrintPage({
   params,
@@ -70,11 +71,12 @@ export default async function BuildingContractPrintPage({
     return <div>Job not found</div>
   }
 
-  // Generate HTML
+  // Generate HTML from what the insurer approved
+  const approved = approvedQuoteContent(quotes, scopeItems || [])
   const html = generateBuildingContractHtml({
-    quotes,
+    quotes: approved.quotes,
     job,
-    scopeItems: scopeItems || [],
+    scopeItems: approved.scopeItems,
   })
 
   return (

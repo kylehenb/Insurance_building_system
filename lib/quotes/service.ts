@@ -4,6 +4,7 @@ import { placeApprovedQuoteLines } from '@/lib/work-orders/placement'
 import { logError } from '@/lib/health/errors'
 import { recomputeAndSaveStage } from '@/lib/jobs/recomputeStage'
 import { isPreliminary, preliminaryRate } from '@/lib/quotes/preliminaries'
+import { approvedQuoteTotal } from '@/lib/quotes/approved'
 import { loadJobInsurer, loadScopeCatalogue, quoteJobId } from '@/lib/scope-library/catalogue'
 import { fillQuantity } from '@/lib/scope-library/pricing'
 
@@ -151,7 +152,8 @@ export const QUOTE_EDITABLE_FIELDS: (keyof QuoteUpdate)[] = [
 /**
  * Changes a quote's details. A status change recomputes the job's stage; an
  * approval also puts its lines on work orders (a trade's unsent one, else a
- * new unplaced one) and records the approved amount.
+ * new unplaced one) and records the approved amount. A changed margin or GST
+ * on an approved quote records the amount again.
  */
 export async function updateQuote(
   supabase: Client,
@@ -168,36 +170,46 @@ export async function updateQuote(
     .from('quotes').update(safeUpdates).eq('id', quoteId).eq('tenant_id', tenantId).select('*').single()
   if (error || !data) throw new QuoteEditError(error?.message ?? 'Quote not found', error ? 500 : 404)
 
+  if ('status' in safeUpdates || 'markup_pct' in safeUpdates || 'gst_pct' in safeUpdates) {
+    data.approved_amount = await syncApprovedAmount(supabase, tenantId, data)
+  }
+
   if ('status' in safeUpdates && data.job_id) {
     await recomputeAndSaveStage(data.job_id)
 
     const newStatus = safeUpdates.status as string
     if (APPROVED_QUOTE_STATUSES.includes(newStatus)) {
       await placeLinesAfterApproval(supabase, data.job_id, data.tenant_id ?? tenantId)
-
-      // Auto-set approved_amount if not already set: the approved items (all
-      // but declined ones for a full approval) with margin and GST. The quote's
-      // stored total_amount is only used when one was saved — the editor never
-      // saves it, so it can't be relied on.
-      if (!data.approved_amount) {
-        let approvedAmount: number | null = newStatus === 'approved' ? data.total_amount : null
-        if (approvedAmount == null) {
-          let itemsQuery = supabase
-            .from('scope_items').select('line_total')
-            .eq('quote_id', quoteId).eq('tenant_id', tenantId)
-          itemsQuery = newStatus === 'approved'
-            ? itemsQuery.or('approval_status.is.null,approval_status.neq.declined')
-            : itemsQuery.eq('approval_status', 'approved')
-          const { data: approvedItems } = await itemsQuery
-          const subtotal = (approvedItems ?? []).reduce((sum, item) => sum + (item.line_total ?? 0), 0)
-          approvedAmount = Math.round(subtotal * (1 + (data.markup_pct ?? 0)) * (1 + (data.gst_pct ?? DEFAULT_GST_PCT)) * 100) / 100
-        }
-        await supabase.from('quotes').update({ approved_amount: approvedAmount }).eq('id', quoteId).eq('tenant_id', tenantId)
-        data.approved_amount = approvedAmount
-      }
     }
   }
   return data
+}
+
+/**
+ * Records what an approved quote's approved items come to (approved.ts), and
+ * returns it. Always worked out afresh: a quote approved in full and then in
+ * part must not keep the full amount. A quote that isn't approved is left alone.
+ */
+async function syncApprovedAmount(supabase: Client, tenantId: string, quote: Quote): Promise<number | null> {
+  if (!APPROVED_QUOTE_STATUSES.includes(quote.status ?? '')) return quote.approved_amount
+  const { data: items, error } = await supabase
+    .from('scope_items').select('approval_status, line_total, qty, preliminary_formula, room')
+    .eq('quote_id', quote.id).eq('tenant_id', tenantId)
+  if (error) throw new QuoteEditError(error.message, 500)
+  const amount = approvedQuoteTotal(quote, items ?? [])
+  if (amount === quote.approved_amount) return amount
+  const { error: saveError } = await supabase
+    .from('quotes').update({ approved_amount: amount }).eq('id', quote.id).eq('tenant_id', tenantId)
+  if (saveError) throw new QuoteEditError(saveError.message, 500)
+  return amount
+}
+
+/** The same after a change to a quote's items */
+async function syncApprovedAmountFor(supabase: Client, tenantId: string, quoteId: string): Promise<void> {
+  const { data: quote, error } = await supabase
+    .from('quotes').select('*').eq('id', quoteId).eq('tenant_id', tenantId).maybeSingle()
+  if (error) throw new QuoteEditError(error.message, 500)
+  if (quote) await syncApprovedAmount(supabase, tenantId, quote)
 }
 
 /**
@@ -257,11 +269,30 @@ export async function addScopeItem(
     })
     .select('*').single()
   if (error || !data) throw new QuoteEditError(error?.message ?? 'Could not add the item', 500)
+  await syncApprovedAmountFor(supabase, tenantId, quoteId)
   return data
 }
 
-/** Changes a line; a new quantity or rate recalculates its total. */
+/** Fields that change what an approved quote comes to */
+const AMOUNT_FIELDS = ['approval_status', 'qty', 'rate_labour', 'rate_materials', 'line_total', 'preliminary_formula', 'room']
+
+/**
+ * Changes a line; a new quantity or rate recalculates its total, and anything
+ * that changes what an approved quote comes to updates its approved amount.
+ */
 export async function updateScopeItem(
+  supabase: Client,
+  tenantId: string,
+  quoteId: string,
+  itemId: string,
+  rawUpdates: Record<string, unknown>,
+): Promise<ScopeItem> {
+  const item = await saveScopeItem(supabase, tenantId, quoteId, itemId, rawUpdates)
+  if (AMOUNT_FIELDS.some(f => f in rawUpdates)) await syncApprovedAmountFor(supabase, tenantId, quoteId)
+  return item
+}
+
+async function saveScopeItem(
   supabase: Client,
   tenantId: string,
   quoteId: string,
@@ -295,6 +326,7 @@ export async function removeScopeItem(supabase: Client, tenantId: string, quoteI
   const { error } = await supabase
     .from('scope_items').delete().eq('id', itemId).eq('quote_id', quoteId).eq('tenant_id', tenantId)
   if (error) throw new QuoteEditError(error.message, 500)
+  await syncApprovedAmountFor(supabase, tenantId, quoteId)
 }
 
 /**
@@ -378,7 +410,8 @@ export async function setQuoteStatus(supabase: Client, tenantId: string, quoteId
     const unknown = change.approvedItemIds.filter(id => !(items ?? []).some(i => i.id === id))
     if (!approved.size || unknown.length) throw new QuoteEditError('Say which of this quote\'s items the insurer approved', 400)
     for (const item of items ?? []) {
-      await updateScopeItem(supabase, tenantId, quoteId, item.id, { approval_status: approved.has(item.id) ? 'approved' : 'declined' })
+      // The amount is recorded once, with the status below
+      await saveScopeItem(supabase, tenantId, quoteId, item.id, { approval_status: approved.has(item.id) ? 'approved' : 'declined' })
     }
   }
   const updates: Record<string, unknown> = { status: change.status, is_locked: change.status !== 'draft' }

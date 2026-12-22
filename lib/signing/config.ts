@@ -66,3 +66,6 @@ export function appBaseUrl(): string {
 export function signingLinkFor(token: string): string {
   return `${appBaseUrl()}/sign/${token}`
 }
+
+/** How long a request stays locked by a signature being saved before the lock counts as abandoned */
+export const SIGNING_LOCK_TIMEOUT_MS = 2 * 60_000

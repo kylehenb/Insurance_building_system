@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/lib/supabase/database.types'
+import { isApprovedItem } from '@/lib/quotes/approved'
 import { isWorkOrderLine } from '@/lib/work-orders/scope-item-ownership'
 
 // Placing approved quote lines on work orders. Work orders belong to the job;
@@ -132,6 +133,30 @@ export interface PlacementResult {
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /**
+ * Lines the insurer has since declined (a quote approved in full, then only in
+ * part) come off work orders that haven't been sent. A sent one is left as the
+ * trade has it.
+ */
+async function takeDeclinedLinesOff(supabase: Client, tenantId: string, quoteIds: string[], woById: Map<string, WorkOrder>) {
+  const { data: declined, error } = await supabase
+    .from('scope_items').select('id, assigned_work_order_id, estimated_hours')
+    .eq('tenant_id', tenantId).in('quote_id', quoteIds).eq('approval_status', 'declined').not('assigned_work_order_id', 'is', null)
+  if (error) throw new PlacementError(error.message, 500)
+  for (const wo of woById.values()) {
+    const off = (declined ?? []).filter(i => i.assigned_work_order_id === wo.id)
+    if (!off.length || isSent(wo)) continue
+    const { error: offError } = await supabase
+      .from('scope_items').update({ assigned_work_order_id: null }).in('id', off.map(i => i.id)).eq('tenant_id', tenantId)
+    if (offError) throw new PlacementError(offError.message, 500)
+    const hours = off.reduce((s, i) => s + (i.estimated_hours ?? 0), 0)
+    if (hours > 0 && wo.estimated_hours) {
+      wo.estimated_hours = Math.max(0, wo.estimated_hours - hours)
+      await supabase.from('work_orders').update({ estimated_hours: wo.estimated_hours }).eq('id', wo.id).eq('tenant_id', tenantId)
+    }
+  }
+}
+
+/**
  * Puts every approved line on the job that isn't on a work order yet onto
  * one, by the rule above. `placeNew` puts new work orders in the schedule
  * (Sync from quote); approving a quote leaves them unplaced. Nothing is sent.
@@ -143,7 +168,7 @@ export async function placeApprovedQuoteLines(
   opts: { placeNew: boolean },
 ): Promise<PlacementResult> {
   const { data: quotes, error: quotesError } = await supabase
-    .from('quotes').select('id, created_at')
+    .from('quotes').select('id, created_at, status')
     .eq('job_id', jobId).eq('tenant_id', tenantId).in('status', APPROVED_QUOTE_STATUSES).eq('is_active_version', true)
     .order('created_at', { ascending: true })
   if (quotesError) throw new PlacementError(quotesError.message, 500)
@@ -154,7 +179,8 @@ export async function placeApprovedQuoteLines(
     .from('scope_items').select('*').eq('tenant_id', tenantId).in('quote_id', quotes.map(q => q.id))
     .or('approval_status.is.null,approval_status.neq.declined')
   if (itemsError) throw new PlacementError(itemsError.message, 500)
-  const approvedLines = (allItems ?? []).filter(isWorkOrderLine)
+  const quoteById = new Map(quotes.map(q => [q.id, q]))
+  const approvedLines = (allItems ?? []).filter(i => isWorkOrderLine(i) && isApprovedItem(quoteById.get(i.quote_id)!, i))
   const tradesInQuotes = [...new Map(approvedLines.map(i => [tradeKey(i.trade), i.trade!.trim()])).values()]
   const lines = approvedLines
     .filter(i => !i.assigned_work_order_id)
@@ -175,6 +201,7 @@ export async function placeApprovedQuoteLines(
   }
   const workOrders = (existing ?? []).filter(wo => !orphanIds.includes(wo.id))
   const woById = new Map(workOrders.map(wo => [wo.id, wo]))
+  await takeDeclinedLinesOff(supabase, tenantId, quotes.map(q => q.id), woById)
 
   const tradesById = new Map((allTrades ?? []).map(t => [t.id, t]))
   const labelFor = (wo: WorkOrder) => wo.trade_name ?? (wo.trade_id ? tradesById.get(wo.trade_id)?.primary_trade ?? null : null)

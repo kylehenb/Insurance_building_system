@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/lib/supabase/database.types'
+import { isApprovedItem } from '@/lib/quotes/approved'
 import { getUnallocatedScopeItems, resolveOwnedScopeItems } from '@/lib/work-orders/scope-item-ownership'
 import { APPROVED_QUOTE_STATUSES, PlacementError, placeApprovedQuoteLines, type PlacementResult } from '@/lib/work-orders/placement'
 import { woIsSent } from '@/app/dashboard/jobs/[jobId]/work-orders/types'
@@ -79,14 +80,16 @@ export async function createWorkOrder(
   if (error || !data) throw new WorkOrderEditError(error?.message ?? 'Could not create the work order', 500)
 
   const { data: quotes } = await supabase
-    .from('quotes').select('id').eq('job_id', input.jobId).eq('tenant_id', tenantId)
+    .from('quotes').select('id, status').eq('job_id', input.jobId).eq('tenant_id', tenantId)
     .in('status', APPROVED_QUOTE_STATUSES).eq('is_active_version', true)
   if (quotes?.length) {
     const { data: items } = await supabase
       .from('scope_items').select('*').eq('tenant_id', tenantId).in('quote_id', quotes.map(q => q.id))
       .or('approval_status.is.null,approval_status.neq.declined')
     const wanted = input.tradeName.trim().toLowerCase()
-    const ids = getUnallocatedScopeItems(items ?? []).filter(i => i.trade!.trim().toLowerCase() === wanted).map(i => i.id)
+    const quoteById = new Map(quotes.map(q => [q.id, q]))
+    const approved = (items ?? []).filter(i => isApprovedItem(quoteById.get(i.quote_id)!, i))
+    const ids = getUnallocatedScopeItems(approved).filter(i => i.trade!.trim().toLowerCase() === wanted).map(i => i.id)
     if (ids.length) {
       await supabase.from('scope_items').update({ assigned_work_order_id: data.id })
         .in('id', ids).eq('tenant_id', tenantId).is('assigned_work_order_id', null)

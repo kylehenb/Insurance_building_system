@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { X } from 'lucide-react'
-import { SIGNING_DOCUMENT_CATALOG, suggestDocumentType } from '@/lib/signing/documents/catalog'
+import { selectedTotal, SIGNING_DOCUMENT_CATALOG, suggestDocumentType } from '@/lib/signing/documents/catalog'
 import { BUILDING_CONTRACT_THRESHOLD, DEFAULT_EXPIRY_DAYS, REMINDER_DEFAULTS } from '@/lib/signing/config'
 import type { SigningDocumentTypeKey } from '@/lib/signing/types'
 import { createAndSend, fetchJobSigning, type SendDialogDefaults } from './api'
@@ -91,7 +91,7 @@ function SendForm({
   const [pending, setPending] = useState<string | null>(null)
 
   const total = useMemo(
-    () => defaults.quotes.filter(q => quoteIds.includes(q.id)).reduce((s, q) => s + q.totalInclGst, 0),
+    () => selectedTotal(defaults.quotes.filter(q => quoteIds.includes(q.id))),
     [defaults, quoteIds],
   )
   const suggested = suggestDocumentType(total)
@@ -148,6 +148,11 @@ function SendForm({
                   <input type="checkbox" checked={quoteIds.includes(q.id)} onChange={() => toggleQuote(q.id)} />
                   <span className="font-medium text-ink">{q.ref ?? 'Quote'}</span>
                   <span className="text-subtle">{q.status === 'partially_approved' ? 'Partially approved' : 'Approved'}</span>
+                  {q.coveredBy && (
+                    <span className="rounded-full bg-surface-5 px-2 py-0.5 text-[10px] font-semibold text-body-soft">
+                      {q.coveredBy.status === 'signed' ? 'Already signed' : 'Out for signature'}
+                    </span>
+                  )}
                   <span className="ml-auto font-mono text-[12px] text-body">{fmt(q.totalInclGst)}</span>
                 </label>
               ))}

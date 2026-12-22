@@ -28,6 +28,11 @@ export function signingDocumentLabel(key: string): string {
   return (SIGNING_DOCUMENT_CATALOG as Record<string, SigningDocumentCatalogEntry>)[key]?.label ?? key
 }
 
+/** Total incl GST of the quotes chosen for one request, to the cent. */
+export function selectedTotal(quotes: { totalInclGst: number }[]): number {
+  return Math.round(quotes.reduce((s, q) => s + q.totalInclGst, 0) * 100) / 100
+}
+
 /** Building Contract over the WA threshold, Scope of Works Authorisation otherwise. */
 export function suggestDocumentType(totalInclGst: number): SigningDocumentTypeKey {
   return totalInclGst > BUILDING_CONTRACT_THRESHOLD ? 'building_contract' : 'scope_of_works'
