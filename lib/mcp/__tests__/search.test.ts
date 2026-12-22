@@ -6,7 +6,6 @@ import { fakeSupabase, type Row } from './fake-supabase'
 // directory, email history and signatures, and the mailbox when nothing on
 // file has a number.
 
-vi.mock('@/lib/jobs/fetchJobContext', () => ({ fetchJobContext: async () => ({}) }))
 let mailAllowed = true
 vi.mock('@/lib/permissions/resolve', () => ({ permissionLevel: async () => (mailAllowed ? 'allowed' : 'blocked'), refusalMessage: () => 'no' }))
 const b64 = (s: string) => Buffer.from(s).toString('base64url')

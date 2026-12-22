@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/lib/supabase/database.types'
 import { STAGE_CONFIG } from '@/lib/jobs/stageConfig'
 import { describePhase } from '@/lib/jobs/phase'
-import type { JobStageKey } from '@/lib/jobs/getJobStage'
+import type { JobStageKey } from '@/lib/jobs/stageConfig'
 
 // Finding a job from what someone remembers about it: part of the street or
 // suburb, the insured's or the client's name, the claim number or the job

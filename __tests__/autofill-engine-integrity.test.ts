@@ -82,7 +82,7 @@ describe('autofill script engine: backslash escape sequences survive the pipelin
 
     it('server response appends the engine constant to Claude output', () => {
       // The return statement for A&G must concatenate the engine, not return Claude text alone
-      expect(src).toContain("javascript: jsContent.text.trimEnd() + '\\n\\n' + AUTO_GENERAL_JS_ENGINE")
+      expect(src).toContain("javascript: stripMarkdownFences(jsContent.text) + '\\n\\n' + AUTO_GENERAL_JS_ENGINE")
     })
 
   })

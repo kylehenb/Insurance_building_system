@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { fakeSupabase, type Row } from './fake-supabase'
 import { setHealthDbForTests } from '@/lib/health/db'
 import { getHealthCheck, getAiCosts, listHealthSuggestions, decideHealthSuggestion } from '@/lib/mcp/tools/health'
@@ -18,7 +18,11 @@ const sug = (id: string, title: string, status = 'open', extra: Row = {}) => ({
   evidence: [], times_raised: 1, status, note: null, decided_by: null, decided_at: null, done_at: null, created_at: '2026-11-02T00:00:00Z', ...extra,
 })
 
+// The tools read the clock themselves: held at NOW, or the figures fall out of "this week"
+afterEach(() => { vi.useRealTimers() })
+
 beforeEach(() => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
   for (const k of Object.keys(tables)) delete tables[k]
   setHealthDbForTests(fakeSupabase(tables) as never)
   tables.ai_calls = [

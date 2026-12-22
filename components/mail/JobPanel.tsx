@@ -92,12 +92,12 @@ export function JobPanel({ detail, onChanged, onError, onEmail, top }: Props) {
                 {job.insured_phone && <div className="jp-muted">{job.insured_phone}</div>}
                 {(job.insurer || job.claim_number) && <div className="jp-muted">{[job.insurer, job.claim_number && `Claim ${job.claim_number}`].filter(Boolean).join(' · ')}</div>}
               </div>
-              {job.stage && (
+              {job.phase && (
                 <div className="jp-block">
-                  <div className="jp-label">Stage</div>
-                  <div className="jp-strong">{job.stage.label}</div>
-                  {job.stage.next && <div className="jp-next">Next: {job.stage.next}</div>}
-                  {job.stage.warning && <div className="jp-warn">{job.stage.warning}</div>}
+                  <div className="jp-label">Phase</div>
+                  <div className="jp-strong">{job.phase.label}</div>
+                  {job.phase.step && <div className="jp-next">{job.phase.step}</div>}
+                  {job.phase.warning && <div className="jp-warn">{job.phase.warning}</div>}
                 </div>
               )}
               <div className="jp-block">

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/server'
 import { legacyStage, recomputePhase } from './phase'
-import type { JobStageKey } from './getJobStage'
+import type { JobStageKey } from './stageConfig'
 
 /**
  * Works the job's phase out again now (lib/jobs/phase.ts) — which also

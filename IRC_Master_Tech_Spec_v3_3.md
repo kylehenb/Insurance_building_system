@@ -274,7 +274,7 @@ CREATE TABLE jobs (
   kpi_booked_at TIMESTAMPTZ,           -- set when inspection confirmed
   kpi_visited_at TIMESTAMPTZ,          -- set when field app safety tick fires
   kpi_reported_at TIMESTAMPTZ,         -- set when report sent to insurer
-  -- Job stage tracking (computed by getJobStage function)
+  -- Job stage tracking (written to match the job's phase, §23.15)
   current_stage TEXT,                  -- e.g. 'order_received', 'awaiting_schedule', 'inspection_scheduled', etc.
   current_stage_updated_at TIMESTAMPTZ,
   override_stage TEXT,                 -- 'on_hold' | 'cancelled' | null (takes precedence over current_stage)
@@ -1925,10 +1925,9 @@ Every user has a level for each action: **allowed**, **needs approval** or **not
     /visit-splitter.ts           -- splits estimated_hours across visits; applies lag from scope_library
     /gary-triggers.ts            -- logic for when to fire Gary per work_order visit state
   /jobs/
-    /getJobStage.ts              -- computes job stage from live data (inspections, quotes, reports, work orders, etc.)
+    /phase.ts                    -- works out a job's phase and next step from its records (§23.15)
     /stageConfig.ts              -- stage metadata (label, description, primary action, waiting state)
-    /recomputeStage.ts           -- recomputes and persists current_stage to jobs table
-    /fetchJobContext.ts          -- fetches all data needed for stage computation
+    /recomputeStage.ts           -- works the phase out again now, and the current_stage that matches it
     /openLoops.ts                -- open loop types and configuration (blockers, urgent items)
 /components
   /jobs/
@@ -1946,7 +1945,7 @@ Every user has a level for each action: **allowed**, **needs approval** or **not
 ### WF-0: Platform Design Principles ✅ LOCKED
 
 #### Job Stage System
-The job stage system provides a unified view of where each job is in its lifecycle. Stages are computed dynamically from live data (inspections, quotes, reports, work orders, invoices, open loops) via the `getJobStage` function in `lib/jobs/getJobStage.ts`.
+The job stage system provides a unified view of where each job is in its lifecycle. Jobs now go by phase (§23.15, `lib/jobs/phase.ts`); the stage keys below are the older names, kept in `jobs.current_stage` to match the phase (`legacyStage`) for what still reads them. The older rules that worked stages out on their own (`getJobStage`, `fetchJobContext`) were removed in Dec 2026, when the Mail page's job panel, the last to use them, moved to the phase.
 
 **Stage Keys:**
 - `order_received` - Review insurer order and lodge as job
@@ -1966,7 +1965,7 @@ The job stage system provides a unified view of where each job is in its lifecyc
 - `cancelled` - Job cancelled (override)
 
 **Stage Computation:**
-The `getJobStage` function fetches job context via `fetchJobContext` and applies conditional logic to determine the current stage. Override stages (`on_hold`, `cancelled`) take precedence over computed stages.
+`legacyStage` (`lib/jobs/phase.ts`) gives the stage key for a job's phase and step. On hold and cancelled (`override_stage`) take precedence.
 
 **Stage Banner Component:**
 The `StageBanner` component (`components/jobs/StageBanner.tsx`) displays the current job stage with:
@@ -2669,7 +2668,7 @@ The floating chat and the dashboard chat (`POST /api/ai/assistant`, `lib/ai/assi
 | Tool | Type | Calls | Notes |
 |---|---|---|---|
 | `find_job(query)` | read | `searchJobs` (`lib/jobs/search.ts`) | A job from what's remembered: every word must match the job number, street/suburb, insured, client, insurer, claim number (dashes optional), adjuster ref or a contact's name. Best 8 with job number, address, insured, client, claim and stage |
-| `get_job_summary(job_number)` | read | `fetchJobContext` + `getJobStage`, pending `action_queue`, and the work order / document / signing / excess / email tools | Who and where (every contact on the job, from `jobContacts`), stage + next step + warning, what's waiting (pending action cards), work orders, documents, signing, excess, latest 3 emails, recent job notes, the last 8 things that happened ("What happened lately", from the ledger §23.16), last 600 chars of notes. A section that fails says so; the rest still return |
+| `get_job_summary(job_number)` | read | the job's saved phase (`describePhase`), pending `action_queue`, and the work order / document / signing / excess / email tools | Who and where (every contact on the job, from `jobContacts`), phase + next step, what's waiting (pending action cards), work orders, documents, signing, excess, latest 3 emails, recent job notes, the last 8 things that happened ("What happened lately", from the ledger §23.16), last 600 chars of notes. A section that fails says so; the rest still return |
 | `get_job_history(job_number, limit?, kinds?)` | read | `jobLedger` (`lib/communications/ledger.ts`) | The job's ledger, newest first (default 30, up to 300): emails in and out, job notes, and everything done on it by people or by itself (§23.16). Each email is a line of what it says, without the thread quoted under it; `full_emails` (up to 25) gives the newest that many emails in full. `kinds` narrows to emails / notes / events |
 | `add_job_note(job_number, note)` | change (`jobs.notes`) | `addJobNote` (`lib/communications/notes.ts`, also the Comms feed's **Add note** box via `POST /api/communications/notes`) | Adds a `communications` row of type `note` (source `voice`, or `assistant` from the in-app chat; author in `contact_name`) so it shows in the job's Comms feed. `get_job_summary` lists the latest 5 under "Recent job notes"; the Overview tab's free-text Notes field (`jobs.notes`) is separate |
 | `add_job_appointment(job_number, title, start, duration_minutes?, note?)` | change (`jobs.notes`) | Google Calendar `events.insert` on the first watched calendar, `addJobNote` (§23.13) | "Put it in my calendar": an event titled "IRC1079 — …" at the job's address (linked to the job in `calendar_events`), plus the job note if given. `get_job_summary` lists the job's appointments (from 14 days ago to 60 days ahead) under "Appointments" |
@@ -4280,7 +4279,7 @@ Migration `20261105_scheduled_emails.sql`.
 **Filing** (`lib/mail/filing.ts`): each conversation's place in IRC, from the emails filed in `communications`, kept in `mail_threads.filing` / `job_id` — `job` (newest linked job), `admin` (filed as not job related), `to_file` (recorded, not on a job — the old unlinked inbox), or null (never recorded, or an insurer order email, which waits in the Insurer Orders queue). Worked out when threads sync, when a conversation is opened, and whenever `linkThreadToJob` / `setThreadCategory` run (`refreshThreadFiling`, service role, so it works from the browser-client routes too). Inbox and All mail have All / Jobs / To file / Admin filters (`?filing=`); rows show the job chip or "To file", admin rows are greyed. The old dashboard to-file list is gone: the To file filter (with its count) is on the dashboard's inbox itself.
 
 **Job panel** (`components/mail/JobPanel.tsx`, `lib/mail/job-context.ts`), beside an open conversation:
-- On a job: job number (to the job), insured, address, phone, insurer and claim; stage and next step (`getJobStage`); who to email about it — insured, order sender, insurer and adjuster inboxes (client submission emails), other job contacts — each starting a new email about the job; Move to another job.
+- On a job: job number (to the job), insured, address, phone, insurer and claim; phase and next step in the job page's words (`panelPhase`, from the job's saved phase), with a missed visit flagged while there's one to book; who to email about it — insured, order sender, insurer and adjuster inboxes (client submission emails), other job contacts — each starting a new email about the job; Move to another job.
 - Not on a job: the matcher's suggestions (`match_candidates`), a job search, Mark as admin / Not admin, Create order (`createOrderFromEmail`, `lib/insurer-orders/from-email.ts` — the auto lodger's reader and writer, shared with the voice connector's `create_order_from_email`).
 - Filing (`lib/mail/file-thread.ts`, `POST /api/mail/threads/[id]/file`, permission `orders.manage`) uses `linkThreadToJob` / `setThreadCategory`; picking a job moves the conversation from any other job. A conversation the app never recorded gets its latest incoming email recorded first (`recordInboxMessage`, `lib/communications/inbound-email.ts` — shared with `save_email`).
 
