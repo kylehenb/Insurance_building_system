@@ -18,6 +18,7 @@ import { linkEmailToJob, saveEmail } from '@/lib/mcp/tools/inbox'
 import { recoverDroppedEmails } from '@/lib/mcp/tools/recovery'
 import { addJobNote, findJob, getJobHistory, getJobSummary } from '@/lib/mcp/tools/jobs'
 import { findContact } from '@/lib/mcp/tools/contacts'
+import { addBusinessTool, deleteBusinessTool, getBusinessTool, updateBusinessTool } from '@/lib/mcp/tools/businesses'
 import { decideApprovalTool, listApprovalsTool } from '@/lib/mcp/tools/approvals'
 import { listActivityTool } from '@/lib/mcp/tools/activity'
 import { getBriefing, getJobPlan, planJobTool } from '@/lib/mcp/tools/plans'
@@ -140,6 +141,10 @@ export const MCP_TOOLS: McpTool[] = [
   decideApprovalTool,
   listActivityTool,
   findContact,
+  getBusinessTool,
+  addBusinessTool,
+  updateBusinessTool,
+  deleteBusinessTool,
   sendTextTool,
   listTextsTool,
   callPhoneTool,

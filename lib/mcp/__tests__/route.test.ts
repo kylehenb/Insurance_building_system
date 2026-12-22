@@ -121,6 +121,7 @@ describe('mcp route', () => {
       'decide_approval',
       'list_activity',
       'find_contact',
+      'get_business', 'add_business', 'update_business', 'delete_business',
       'send_text',
       'list_texts',
       'call_phone',
