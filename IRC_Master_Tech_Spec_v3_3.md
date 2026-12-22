@@ -4999,6 +4999,7 @@ Some cards are made as before either way:
 - The job's card: `action_queue` row with source `plan`, `source_ref` `<job id>:job`, rule `job_plan`. `breaks_at` says when leaving it undone starts to cost, and the briefing is ordered by it.
 - `job_plan_signals` (one row per job): what has happened since the last look (newest 12), `first_at`, `last_at`.
   - Database triggers add to it when an email or note lands on a job (`communications`) or something is done on it (`activity_log`, except reading and the cards' own sends). They only fire for companies with job cards on.
+  - An email's signal has the date it was sent, not when it was recorded. An email over 7 days old added to the feed (a conversation being filled from Gmail) isn't a signal at all; putting a conversation on a job still is, whatever its age (`20261225_plan_signal_dates.sql`, Dec 2026: a catch-up of old emails had read as nine sent that morning).
   - `add_job_plan_signal()` does the same from code. Only the service role can call it.
 
 ### 26.2 When a job is looked at
