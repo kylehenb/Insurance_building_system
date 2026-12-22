@@ -49,6 +49,10 @@ export const CLOSED_LABELS: Record<ClosedReason, string> = {
   complete: 'Complete', declined: 'Declined', cancelled: 'Cancelled', no_decision: 'No decision',
 }
 
+/** Jobs with nothing left for the office to do: no planned looks (an email still brings one up) */
+export const DONE_PHASES: string[] = ['finished', 'closed']
+export const isDonePhase = (p: string | null | undefined) => DONE_PHASES.includes(p ?? '')
+
 export const phaseLabel = (p: string | null | undefined) => PHASES.find(x => x.key === p)?.label ?? 'Awaiting attendance'
 
 /** Where a phase sits in a job's life (0 first); unknown phases go last */
