@@ -8,6 +8,7 @@ import { triageJob } from './triage'
 import { fillJobThreads } from '@/lib/communications/fill-thread'
 import type { JobPlan } from './plan'
 import { planSettings, plansOn, plansTenants } from './settings'
+import { isDonePhase } from '@/lib/jobs/phase-labels'
 
 // When a job's plan is made again (tech spec §26):
 // - something happened on it (job_plan_signals, marked by the database when
@@ -26,6 +27,8 @@ import { planSettings, plansOn, plansTenants } from './settings'
 export const QUIET_MS = 90_000
 /** Planned by then whatever, so a busy job still gets looked at */
 export const MAX_WAIT_MS = 15 * 60_000
+/** A planned look that changed nothing looks again after this long, so a quiet job is never dropped */
+export const NEXT_LOOK_MS = 7 * 86_400_000
 /** The job page says it's open every minute; seen within this, someone's on it */
 const PRESENT_MS = 2 * 60_000
 /** Someone on the job's page holds its look back only this long, so the card catches up while they work */
@@ -50,20 +53,29 @@ async function callsToday(db: SupabaseClient, tenantId: string, at: Date): Promi
 
 type Signal = { at: string; kind: string; text: string }
 
+/** When to look again at a job whose look made no new plan. Keeps a date it already has */
+async function setNextLook(db: SupabaseClient, jobId: string, at: Date): Promise<void> {
+  await db.from('jobs').update({ plan_due_at: new Date(at.getTime() + NEXT_LOOK_MS).toISOString() }).eq('id', jobId).is('plan_due_at', null)
+}
+
 /**
  * The first look, then the plan at the size it said — or nothing, when what
  * happened changes nothing (the job's card stays as it is). size skips the
  * first look (the owner asked for a fresh look: big).
  */
 export async function lookAtJob(db: SupabaseClient, tenantId: string, jobId: string, opts: { client?: Pick<Anthropic, 'beta'>; at?: Date; signals: Signal[]; size?: 'small' | 'big' }): Promise<PlanResult & { size: 'none' | 'small' | 'big'; why?: string }> {
-  const { data } = await db.from('jobs').select('id, job_number, insurer, plan').eq('tenant_id', tenantId).eq('id', jobId).maybeSingle()
-  const job = data as { id: string; job_number: string; insurer: string | null; plan: JobPlan | null } | null
+  const { data } = await db.from('jobs').select('id, job_number, insurer, plan, phase').eq('tenant_id', tenantId).eq('id', jobId).maybeSingle()
+  const job = data as { id: string; job_number: string; insurer: string | null; plan: JobPlan | null; phase: string | null } | null
   if (!job || isFieldAppJob(job)) return { jobId, job: job?.job_number ?? '', made: false, size: 'none' }
   // Every message of the job's conversations on the feed first, so the first
   // look sees what was missing too (planJob is then told not to do it again)
   await fillJobThreads(db, tenantId, jobId)
   const sorted = opts.size ? { size: opts.size, why: '' } : await triageJob(db, { tenantId, jobId, jobNumber: job.job_number, plan: job.plan, signals: opts.signals, client: opts.client })
-  if (sorted.size === 'none') return { jobId, job: job.job_number, made: false, size: 'none', why: sorted.why }
+  if (sorted.size === 'none') {
+    // No new plan means no new date: a job with none gets one, so it's never dropped
+    if (!isDonePhase(job.phase)) await setNextLook(db, jobId, opts.at ?? new Date())
+    return { jobId, job: job.job_number, made: false, size: 'none', why: sorted.why }
+  }
   const out = await planJob(db, tenantId, jobId, { client: opts.client, at: opts.at, signals: opts.signals, size: sorted.size, hint: sorted.why || undefined, fill: false })
   return { ...out, size: sorted.size, why: sorted.why }
 }
@@ -169,16 +181,22 @@ export async function runJobPlans({ db = mailDb(), budgetMs = 60_000, client, at
     }
 
     // Time to look again
-    const { data: due } = await db.from('jobs').select('id, tenant_id, plan_due_at, plan')
+    const { data: due } = await db.from('jobs').select('id, tenant_id, plan_due_at, plan, phase')
       .in('tenant_id', open).lte('plan_due_at', when.toISOString()).order('plan_due_at', { ascending: true }).limit(20)
-    for (const job of (due as { id: string; tenant_id: string; plan_due_at: string; plan: { next_look_why?: string | null } | null }[] | null) ?? []) {
+    for (const job of (due as { id: string; tenant_id: string; plan_due_at: string; phase: string | null; plan: { next_look_why?: string | null } | null }[] | null) ?? []) {
       if (!timeLeft()) break
       if (signalled.has(job.id)) continue
       const { data: claimed } = await db.from('jobs').update({ plan_due_at: null })
         .eq('id', job.id).eq('plan_due_at', job.plan_due_at).select('id')
       if (!((claimed as unknown[] | null) ?? []).length) continue
+      // Finished or closed: nothing to look for until something comes in
+      if (isDonePhase(job.phase)) continue
       const why = job.plan ? job.plan.next_look_why || 'the look the last plan asked for' : 'its first plan'
-      out.push(await lookAtJob(db, job.tenant_id, job.id, { client, at: when, signals: [{ at: job.plan_due_at, kind: 'look', text: why }] }))
+      out.push(await lookAtJob(db, job.tenant_id, job.id, { client, at: when, signals: [{ at: job.plan_due_at, kind: 'look', text: why }] }).catch(async err => {
+        // Its date was taken above: put one back, or it's never looked at again
+        await db.from('jobs').update({ plan_due_at: new Date(when.getTime() + 3_600_000).toISOString() }).eq('id', job.id).is('plan_due_at', null)
+        throw err
+      }))
     }
   } catch (err) {
     console.error('[job-plan] run failed:', err)
@@ -268,4 +286,24 @@ export async function queueFirstPlans(db: SupabaseClient, jobIds: string[], at =
   const { data } = await db.from('jobs').update({ plan_due_at: at.toISOString() })
     .in('id', jobIds).is('planned_at', null).is('plan_due_at', null).select('id')
   return ((data as unknown[] | null) ?? []).length
+}
+
+/**
+ * The morning's safety net: open jobs that have a plan but no date to look again (lost, or the job came
+ * back from finished) are looked at now, so no open job goes unwatched. Returns how many. Never throws
+ */
+export async function queueLostLooks(db: SupabaseClient, tenantId: string, at = new Date()): Promise<number> {
+  try {
+    const { data } = await db.from('jobs').select('id, plan, phase, insurer').eq('tenant_id', tenantId)
+      .is('plan_due_at', null).neq('phase', 'closed').limit(1000)
+    const ids = ((data as { id: string; plan: JobPlan | null; phase: string | null; insurer: string | null }[] | null) ?? [])
+      .filter(j => j.plan && !isDonePhase(j.phase) && !isFieldAppJob(j)).map(j => j.id)
+    if (!ids.length) return 0
+    await db.from('jobs').update({ plan_due_at: at.toISOString() }).in('id', ids).is('plan_due_at', null)
+    return ids.length
+  } catch (err) {
+    const { logError } = await import('@/lib/health/errors')
+    await logError('lost-looks', err, { tenantId })
+    return 0
+  }
 }

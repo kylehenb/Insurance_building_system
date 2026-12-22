@@ -9,6 +9,7 @@ import { pinnedTo } from '@/lib/actions/waits'
 import { pruneOldEvents } from '@/lib/calendar/sync'
 import { isFieldAppJob } from './field-app'
 import { runLapses } from './lapse'
+import { isDonePhase } from './phase-labels'
 import { trackAi } from '@/lib/health/ai-usage'
 import { watchLearning } from './watch-learning'
 import { isSetAsideKind, SET_ASIDE_KINDS, SET_ASIDE_RULE } from '@/lib/actions/set-aside'
@@ -76,11 +77,11 @@ export async function openJobs(db: SupabaseClient, tenantId: string, at = new Da
 export async function jobsToReview(db: SupabaseClient, tenantId: string, limit: number, at = new Date()): Promise<JobRow[]> {
   const open = await openJobs(db, tenantId, at)
   if (!open.size) return []
-  const { data } = await db.from('jobs').select('id, job_number, created_at, reviewed_at, insurer').eq('tenant_id', tenantId).in('id', [...open.keys()])
+  const { data } = await db.from('jobs').select('id, job_number, created_at, reviewed_at, insurer, phase').eq('tenant_id', tenantId).in('id', [...open.keys()])
   const quiet = new Date(at.getTime() - QUIET_DAYS * DAY_MS).toISOString()
   return ((data as JobRow[] | null) ?? [])
     .filter(j => {
-      if (isFieldAppJob(j)) return false
+      if (isFieldAppJob(j) || isDonePhase((j as { phase?: string | null }).phase)) return false
       if (!j.reviewed_at) return true
       const last = open.get(j.id)?.lastActivity
       return (!!last && last > j.reviewed_at) || j.reviewed_at < quiet
@@ -231,9 +232,10 @@ export async function reviewAllJobs(db: SupabaseClient, opts: { client?: Pick<An
     for (const t of (data as { id: string }[] | null) ?? []) {
       // With job plans on, the plan keeps each job (lib/plans): open jobs with no plan yet get their first
       if (await plansOn(db, t.id)) {
-        const { queueFirstPlans } = await import('@/lib/plans/run')
+        const { queueFirstPlans, queueLostLooks } = await import('@/lib/plans/run')
         await queueFirstPlans(db, (await jobsToReview(db, t.id, await dailyLimit(db, t.id), at)).map(j => j.id), at)
           .catch(err => console.error('[job-review] first plans failed:', err))
+        await queueLostLooks(db, t.id, at)
         // Jobs sitting on one of the office's steps with nothing open on them: their next step comes up
         const { nudgeStalledJobs } = await import('@/lib/plans/stalled')
         await nudgeStalledJobs(db, t.id, at)

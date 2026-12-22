@@ -21,7 +21,7 @@ const aiCalls: Row[] = []
 vi.mock('@/lib/health/ai-usage', () => ({ trackAi: async (meta: Row, call: () => Promise<unknown>) => { aiCalls.push(meta); return call() } }))
 
 const { planJob, PLAN_MODEL, PLAN_SMALL_MODEL } = await import('../planner')
-const { handToPlan, queueFirstPlans, lookAtJob, planNow, redoJobCard, nextAfterCard, afterCardText } = await import('../run')
+const { handToPlan, queueFirstPlans, lookAtJob, planNow, redoJobCard, runJobPlans, queueLostLooks, nextAfterCard, afterCardText } = await import('../run')
 
 const AT = new Date('2026-12-04T01:00:00Z')
 
@@ -329,6 +329,31 @@ describe('handing cards to the plan', () => {
     expect(await handToPlan(db as never, { ...todo, job_id: null } as never)).toBe(false)
     expect(await handToPlan(db as never, { ...todo, starred_by: 'u1' } as never)).toBe(false)
     expect(tables.action_queue[0].status).toBe('queued')
+  })
+
+  it('sets another look when a planned one changes nothing, and none for a finished job', async () => {
+    const due = AT.toISOString()
+    const plan = { summary: 'Waiting on the painter', made_at: '2026-12-01T00:00:00Z', health: 'calm', dates: [] }
+    Object.assign(tables.jobs[0], { plan, plan_due_at: due, phase: 'in_repair' })
+    tables.job_plan_signals = []
+    const c = client(sorted('none'))
+    expect(await runJobPlans({ db: db as never, client: c as never, at: AT })).toMatchObject([{ made: false, size: 'none' }])
+    expect(tables.jobs[0].plan_due_at).toBe(new Date(AT.getTime() + 7 * 86_400_000).toISOString())
+    // Finished: its date is dropped, with no AI
+    Object.assign(tables.jobs[0], { plan_due_at: due, phase: 'finished' })
+    const quiet = client(sorted('none'))
+    expect(await runJobPlans({ db: db as never, client: quiet as never, at: AT })).toEqual([])
+    expect(tables.jobs[0].plan_due_at).toBeNull()
+    expect(quiet.create).not.toHaveBeenCalled()
+  })
+
+  it('looks again at open jobs whose next look was lost, not finished ones', async () => {
+    const plan = { summary: 's', made_at: '2026-12-01T00:00:00Z' }
+    Object.assign(tables.jobs[0], { plan, plan_due_at: null, phase: 'in_repair' })
+    tables.jobs.push({ id: 'done', tenant_id: 't1', plan, plan_due_at: null, phase: 'finished' })
+    expect(await queueLostLooks(db as never, 't1', AT)).toBe(1)
+    expect(tables.jobs[0].plan_due_at).toBe(AT.toISOString())
+    expect(tables.jobs.find(j => j.id === 'done')!.plan_due_at).toBeNull()
   })
 
   it('queues a first plan only for jobs that have none', async () => {
