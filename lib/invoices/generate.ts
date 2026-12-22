@@ -183,16 +183,18 @@ export async function generateInvoice(
     })
 
   } else if (type === 'balance') {
-    // Fetch approved quote
+    // The newest approved or partly approved quote
     const { data: quote } = await supabase
       .from('quotes')
       .select('id, status, approved_amount, gst_pct, markup_pct, quote_ref')
       .eq('job_id', jobId)
       .eq('tenant_id', tenantId)
-      .eq('status', 'approved')
+      .in('status', ['approved', 'partially_approved'])
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle()
+    // Without one the sum below would be nothing less what's been billed: a negative invoice
+    if (!quote) throw new InvoiceGenerateError('No approved quotes for this job', 400)
 
     const gstPct = quote?.gst_pct ?? DEFAULT_GST_PCT
     const markupPct = quote?.markup_pct ?? 0

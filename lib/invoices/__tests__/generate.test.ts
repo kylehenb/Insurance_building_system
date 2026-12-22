@@ -104,6 +104,22 @@ describe('generateInvoice', () => {
     expect(invoice.amount_inc_gst).toBe(1320)
   })
 
+  it('raises a balance invoice for a partly approved quote, and none without an approved quote', async () => {
+    db.invoices = [{ tenant_id: 't1', job_id: 'j1', invoice_type: 'assessment', direction: 'outbound', status: 'sent', amount_inc_gst: 330 }]
+    db.quotes = [{ id: 'q1', tenant_id: 't1', job_id: 'j1', status: 'sent', gst_pct: 0.1, markup_pct: 0.2, quote_ref: 'Q1' }]
+    db.scope_items = [
+      { tenant_id: 't1', quote_id: 'q1', item_description: 'Ceiling', qty: 1, rate_total: 1000, line_total: 1000, approval_status: 'approved' },
+      { tenant_id: 't1', quote_id: 'q1', item_description: 'Carpet', qty: 1, rate_total: 600, line_total: 600, approval_status: 'declined' },
+    ]
+    await expect(generateInvoice(supabase, 't1', { type: 'balance', jobId: 'j1' })).rejects.toThrow('No approved quotes')
+    expect(db.invoices).toHaveLength(1)
+
+    db.quotes[0].status = 'partially_approved'
+    const { invoice, lineItems } = await generateInvoice(supabase, 't1', { type: 'balance', jobId: 'j1' })
+    expect(lineItems.map(l => l.description)).toEqual(['Ceiling'])
+    expect(invoice.amount_inc_gst).toBe(1320)
+  })
+
   it('refuses what it can’t do, without writing anything', async () => {
     await expect(generateInvoice(supabase, 't1', { type: 'teleport', jobId: 'j1' })).rejects.toMatchObject({ status: 400 })
     await expect(generateInvoice(supabase, 't2', { type: 'excess', jobId: 'j1' })).rejects.toMatchObject({ status: 404 })

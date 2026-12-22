@@ -242,7 +242,7 @@ export const createInvoiceTool: McpTool = {
   description: [
     'Raises a draft invoice on a job exactly like the invoice buttons on the Invoices tab, which work out its lines and amounts:',
     'assessment, make_safe, roof and leak_detection bill a report at the insurer\'s price (give report_id, from list_job_documents);',
-    'quoted_amounts bills the approved quotes (less the excess); variations bills work order variations; balance bills what\'s left;',
+    'quoted_amounts bills the approved quotes (less the excess); variations bills work order variations; balance bills the lines of the newest approved or partly approved quote only, without taking off earlier invoices or the excess;',
     'excess bills the homeowner the excess (excess_amount_inc_gst, else the job\'s excess); custom starts empty — give lines.',
     'Lines can also be added to any type straight away. Nothing is sent: use send_documents to send it.',
     'Check list_job_documents first so you don\'t raise a second invoice for the same thing; read back the type and amounts and get a clear yes first.',
