@@ -1,4 +1,22 @@
-import type { JobStageKey } from './getJobStage'
+/** The old stage keys, still in jobs.current_stage: written to match the phase (legacyStage, phase.ts) */
+export type JobStageKey =
+  | 'order_received'
+  | 'awaiting_schedule'
+  | 'inspection_scheduled'
+  | 'awaiting_compilation'
+  | 'sent_awaiting_approval'
+  | 'declined_close_out'
+  | 'approved_awaiting_signoff'
+  | 'awaiting_signed_document'
+  | 'signed_build_schedule'
+  | 'repairs_in_progress'
+  | 'awaiting_completion_signoff'
+  | 'awaiting_trade_invoices'
+  | 'ready_to_invoice'
+  | 'invoiced_awaiting_payment'
+  | 'complete'
+  | 'on_hold'
+  | 'cancelled'
 
 export const STAGE_CONFIG: Record<
   JobStageKey,
