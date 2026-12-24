@@ -14,6 +14,7 @@ import { getSigning, resendSigningRequestTool, sendForSignatureTool } from '@/li
 import { createOrderFromEmail, findOrderEmails, linkOrderToJob, listInsurerOrders, lodgeOrder, updateInsurerOrder } from '@/lib/mcp/tools/orders'
 import { getEmail, listJobEmails, replyToEmailTool } from '@/lib/mcp/tools/emails'
 import { readEmailAttachment } from '@/lib/mcp/tools/attachments'
+import { saveEmailPhotos } from '@/lib/mcp/tools/email-photos'
 import { linkEmailToJob, saveEmail } from '@/lib/mcp/tools/inbox'
 import { recoverDroppedEmails } from '@/lib/mcp/tools/recovery'
 import { addJobNote, findJob, getJobHistory, getJobSummary } from '@/lib/mcp/tools/jobs'
@@ -111,6 +112,7 @@ export const MCP_TOOLS: McpTool[] = [
   getEmail,
   replyToEmailTool,
   readEmailAttachment,
+  saveEmailPhotos,
   saveEmail,
   linkEmailToJob,
   recoverDroppedEmails,

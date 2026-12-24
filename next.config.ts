@@ -18,8 +18,9 @@ const NO_FULL_PUPPETEER = ["./node_modules/puppeteer/**"];
 const nextConfig: NextConfig = {
   // Headless Chromium for server-side PDF rendering (lib/pdf/render-html-to-pdf.ts).
   // Loaded with native require so the Chromium binary and its brotli archives
-  // stay as files on disk instead of being bundled.
-  serverExternalPackages: ["puppeteer-core", "@sparticuz/chromium"],
+  // stay as files on disk instead of being bundled. heic-decode / libheif-js
+  // (iPhone photos, lib/photos/save-email-photos.ts) carry their own WebAssembly.
+  serverExternalPackages: ["puppeteer-core", "@sparticuz/chromium", "heic-decode", "libheif-js"],
   outputFileTracingIncludes: {
     "/api/work-orders/\\[id\\]/pdf": [...CHROMIUM_FILES, ...DOCUMENT_IMAGES],
     // Send & Lock renders the work order PDF too

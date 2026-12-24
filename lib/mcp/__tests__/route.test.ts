@@ -92,7 +92,7 @@ describe('mcp route', () => {
       'list_insurer_orders', 'find_order_emails', 'create_order_from_email', 'lodge_order',
       'update_insurer_order', 'link_order_to_job',
       'list_job_emails', 'get_email', 'reply_to_email',
-      'read_email_attachment', 'save_email', 'link_email_to_job',
+      'read_email_attachment', 'save_email_photos', 'save_email', 'link_email_to_job',
       'recover_dropped_emails',
       'list_mailbox',
       'read_conversation',

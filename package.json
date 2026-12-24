@@ -38,6 +38,7 @@
     "domhandler": "^5.0.3",
     "fuse.js": "^7.3.0",
     "googleapis": "^171.4.0",
+    "heic-decode": "^2.1.0",
     "htmlparser2": "^10.0.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.7.0",

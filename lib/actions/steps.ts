@@ -53,6 +53,7 @@ const RECORDS: Record<string, { title: string; read: string; update: string; idK
 const NOTES: Record<string, string> = {
   create_order_from_email: 'The order\'s details are read from the email when this step runs. You can check and correct them before it\'s lodged.',
   file_conversation: 'Files this conversation (and its attachments) on the job.',
+  save_email_photos: 'Puts the photos from this conversation\'s incoming emails on the job\'s Photos tab.',
 }
 
 export type StepRecord = { title: string; id: string; fields: StepField[]; warnings: string[] }

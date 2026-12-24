@@ -55,7 +55,7 @@ export const kindTool = (kind: string): string => kind.split(':')[0]
 /** Inside the office: nothing leaves it */
 const LOW = new Set([
   'add_job_note', 'add_todo', 'set_follow_up', 'change_follow_up', 'file_conversation', 'link_email_to_job',
-  'star_email', 'organise_emails', 'save_draft', 'add_job_appointment', 'save_email',
+  'star_email', 'organise_emails', 'save_draft', 'add_job_appointment', 'save_email', 'save_email_photos',
 ])
 
 /** Goes to a trade, or changes the job's own record */

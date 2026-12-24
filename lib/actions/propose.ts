@@ -53,9 +53,10 @@ const LEFT_OUT = new Set([
  * step: every email is already in the job's Comms feed (the ledger), and a
  * conversation the AI can place on a job is filed there automatically. Offered
  * only when the office asks for it in their instructions — and a job note for
- * an appointment check-in, where the office fills in what happened.
+ * an appointment check-in, where the office fills in what happened. Emailed
+ * photos go on the job's Photos tab only when asked, too.
  */
-const RECORD_KEEPING = new Set(['add_job_note', 'file_conversation'])
+const RECORD_KEEPING = new Set(['add_job_note', 'file_conversation', 'save_email_photos'])
 
 /**
  * The business phone's actions: only offered once the virtual number is

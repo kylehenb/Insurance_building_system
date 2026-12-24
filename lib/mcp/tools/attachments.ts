@@ -11,7 +11,7 @@ import { AttachmentReadError, attachmentKind, readAttachment } from '@/lib/attac
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const GMAIL_ID_RE = /^[0-9a-zA-Z]{8,32}$/
 
-interface AttachmentSource {
+export interface AttachmentSource {
   filename: string
   mimeType: string
   size: number | null
@@ -20,20 +20,48 @@ interface AttachmentSource {
 
 interface StoredAttachment { filename?: unknown; storage_path?: unknown; mime_type?: unknown; size_bytes?: unknown }
 
-async function fromGmail(messageId: string): Promise<{ subject: string; attachments: AttachmentSource[] }> {
+export interface EmailAttachments {
+  subject: string
+  attachments: AttachmentSource[]
+  /** Attachments Gmail lists but couldn't hand over */
+  missing: { filename: string; mimeType: string }[]
+  /** gmailFirst was asked for, but only the app's stored copy could be had */
+  fromStoredCopy?: boolean
+}
+
+async function fromGmail(messageId: string): Promise<EmailAttachments> {
   const msg = await extractMessageParts(await getFullMessage(messageId))
   return {
     subject: msg.subject,
     attachments: msg.attachments
       .filter(a => a.data)
       .map(a => ({ filename: a.filename, mimeType: a.mimeType, size: a.size, load: async () => Buffer.from(a.data, 'base64') })),
+    missing: msg.attachments.filter(a => !a.data).map(a => ({ filename: a.filename, mimeType: a.mimeType })),
   }
 }
 
-/** The email's attachments, or a tool result explaining why there are none to read. */
-async function emailAttachments(args: Record<string, unknown>, ctx: McpContext): Promise<{ subject: string; attachments: AttachmentSource[] } | McpToolResult> {
-  const emailId = typeof args.email_id === 'string' ? args.email_id.trim() : ''
-  const messageId = typeof args.message_id === 'string' ? args.message_id.trim() : ''
+/** Every incoming email's attachments in a conversation, oldest first */
+async function fromConversation(threadId: string): Promise<EmailAttachments | McpToolResult> {
+  const thread = (await getGmailClient().users.threads.get({ userId: 'me', id: threadId, format: 'minimal' })).data
+  const incoming = (thread.messages ?? []).filter(m => m.id && !(m.labelIds ?? []).some(l => l === 'SENT' || l === 'DRAFT'))
+  if (!incoming.length) return { text: 'There\'s no incoming email in that conversation.', isError: true }
+  const emails: EmailAttachments[] = []
+  for (const m of incoming) emails.push(await fromGmail(m.id!))
+  return { subject: emails[0].subject, attachments: emails.flatMap(e => e.attachments), missing: emails.flatMap(e => e.missing) }
+}
+
+const isNotFound = (err: unknown) => [400, 404].includes(Number((err as { code?: unknown } | null)?.code))
+
+/**
+ * The email's attachments, or a tool result explaining why there are none to
+ * read. The stored copy is used when there is one, unless gmailFirst: storage
+ * refuses some types (HEIC), so only Gmail's copy is sure to be complete.
+ */
+export async function emailAttachments(args: Record<string, unknown>, ctx: McpContext, { gmailFirst = false } = {}): Promise<EmailAttachments | McpToolResult> {
+  const id = (k: string) => (typeof args[k] === 'string' ? (args[k] as string).trim() : '')
+  const emailId = id('email_id')
+  const messageId = id('message_id')
+  const conversationId = id('conversation_id')
 
   if (emailId) {
     if (!UUID_RE.test(emailId)) return { text: 'Email not found — use list_job_emails for its id.', isError: true }
@@ -56,21 +84,36 @@ async function emailAttachments(args: Record<string, unknown>, ctx: McpContext):
           return Buffer.from(await blob.arrayBuffer())
         },
       }))
-    if (fromStorage.length) return { subject: data.subject ?? '', attachments: fromStorage }
+    const storedCopy = { subject: data.subject ?? '', attachments: fromStorage, missing: [] }
+    if (fromStorage.length && !gmailFirst) return storedCopy
 
-    // No stored copies (order emails, older emails): fetch from Gmail by its Message-ID
+    // From Gmail by its Message-ID: no stored copies (order emails, older emails), or gmailFirst
     if (data.gmail_message_id) {
-      const rfcId = data.gmail_message_id.replace(/^<|>$/g, '')
-      const found = await getGmailClient().users.messages.list({ userId: 'me', q: `rfc822msgid:${rfcId}`, maxResults: 1 })
-      const id = found.data.messages?.[0]?.id
-      if (id) return fromGmail(id)
+      try {
+        const rfcId = data.gmail_message_id.replace(/^<|>$/g, '')
+        const found = await getGmailClient().users.messages.list({ userId: 'me', q: `rfc822msgid:${rfcId}`, maxResults: 1 })
+        const gmailId = found.data.messages?.[0]?.id
+        if (gmailId) return await fromGmail(gmailId)
+      } catch (err) {
+        if (!fromStorage.length) throw err
+        console.error('[mcp] email attachments: Gmail failed, using the stored copy:', err)
+      }
     }
-    return { subject: data.subject ?? '', attachments: [] }
+    return { ...storedCopy, fromStoredCopy: gmailFirst }
   }
 
-  if (messageId) {
-    if (!GMAIL_ID_RE.test(messageId)) return { text: 'Email not found — use find_order_emails for its id.', isError: true }
-    return fromGmail(messageId)
+  try {
+    if (messageId) {
+      if (!GMAIL_ID_RE.test(messageId)) return { text: 'Email not found — use find_order_emails for its id.', isError: true }
+      return await fromGmail(messageId)
+    }
+    if (conversationId) {
+      if (!GMAIL_ID_RE.test(conversationId)) return { text: 'Conversation not found — use list_mailbox for its id.', isError: true }
+      return await fromConversation(conversationId)
+    }
+  } catch (err) {
+    if (isNotFound(err)) return { text: 'That email isn\'t in the mailbox — look it up again for its id.', isError: true }
+    throw err
   }
   return { text: 'Which email? Give email_id (from list_job_emails) or message_id (from find_order_emails).', isError: true }
 }
