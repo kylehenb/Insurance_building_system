@@ -281,6 +281,15 @@ describe('generateCard', () => {
     expect(cardTools(phone as never, 'plan', false, true).map(t => t.name)).toEqual(['send_text', 'call_phone', 'send_email'])
   })
 
+  it('passes on emailed photos from the card\'s own conversation unless the step names another', async () => {
+    const { cleanStepArgs, describeStep } = await import('../propose')
+    const send = { name: 'send_email' }
+    expect(cleanStepArgs(send, { attach_email_photos: {} }, 'th1')).toEqual({ attach_email_photos: { conversation_id: 'th1' } })
+    expect(cleanStepArgs(send, { attach_email_photos: { conversation_id: 'th2' } }, 'th1')).toEqual({ attach_email_photos: { conversation_id: 'th2' } })
+    expect(describeStep({ name: 'send_email' } as never, { to: 'claims@insurer.com', subject: 'Photos', attach_email_photos: { conversation_id: 'th1' } }).summary)
+      .toBe('Email to claims@insurer.com: "Photos", with the emailed photos')
+  })
+
   it('records an email step without a sign-off (the signature is added) and says what a report or quote step changes', async () => {
     const { cleanStepArgs, describeStep } = await import('../propose')
     expect(cleanStepArgs({ name: 'send_email' }, { body: 'Hi Casey,\n\nBooked.\n\nKind regards,\nIRC', to: 'a@b.c' })).toEqual({ body: 'Hi Casey,\n\nBooked.', to: 'a@b.c' })

@@ -49,7 +49,15 @@ vi.mock('@/lib/mail/compose', async () => {
     discardDraft: vi.fn(async (_m: unknown, id: string) => { discarded.push(id) }),
   }
 })
-vi.mock('@/lib/mcp/tools/job-attachments', () => ({ ATTACH_PROPERTIES: {}, skippedText: () => '', hasAttachArgs: () => false, loadJobAttachments: async () => [], fitJobAttachments: async () => ({ kept: [], skipped: [] }), storeJobAttachments: async () => [] }))
+vi.mock('@/lib/mcp/tools/job-attachments', () => ({ ATTACH_PROPERTIES: {}, skippedText: () => '', hasAttachArgs: (a: Row) => !!a.attach_photos,
+  loadJobAttachments: async (a: Row) => (a.attach_photos as string[])[0] === 'gone' ? { text: 'Not on IRC1001: photo "gone".', isError: true } : (a.attach_photos as string[]).map(filename => ({ filename })),
+  fitJobAttachments: async (kept: unknown[]) => ({ kept, skipped: [] }), storeJobAttachments: async (_c: unknown, f: unknown[]) => f,
+}))
+const passOn = vi.fn(async (_a: Row, _ctx: { userId: string }): Promise<unknown> => ({ args: { attach_photos: ['new1', 'new2'] }, note: '' }))
+vi.mock('@/lib/mcp/tools/email-photos', () => ({
+  EMAIL_PHOTOS_PROPERTY: {}, hasEmailPhotos: (a: Row) => !!a.attach_email_photos,
+  attachEmailPhotos: async (a: Row, c: { userId: string }) => a.attach_email_photos ? passOn(a, c) : { args: a, note: '' },
+}))
 
 const { stepDetail, saveStepEdits, saveStepDraft, stepCompose, updateStepRecord, discardStepDrafts, addStep, removeSteps } = await import('../steps')
 const { stepFields, cleanEdits } = await import('../step-fields')
@@ -204,5 +212,28 @@ describe('the step list', () => {
     expect(discarded).toEqual(['r-9'])
     await expect(removeSteps('t1', 'k1', ['s3'], opts)).rejects.toMatchObject({ status: 409 })
     await expect(removeSteps('t1', 'k1', ['zz'], opts)).rejects.toMatchObject({ status: 404 })
+  })
+})
+
+describe('an email step\'s photos in the composer', () => {
+  const emailCard = (args: Row) => {
+    card([{ id: 's1', tool: 'send_email', args: { mode: 'new', to: 'claims@insurer.com', body: 'Hi', ...args }, summary: 'Email', kind: 'email' }])
+    tables.jobs = [{ id: 'j1', tenant_id: 't1', job_number: 'IRC1001' }]
+  }
+
+  it('saves and attaches the emailed photos it passes on, as the person opening it', async () => {
+    emailCard({ attach_email_photos: { conversation_id: 'th1' } })
+    const start = await stepCompose('t1', 'k1', 's1', db as never, 'u1')
+    expect(start.attachments).toEqual([{ filename: 'new1' }, { filename: 'new2' }])
+    expect(start.attachWarning).toBeUndefined()
+    expect(passOn.mock.calls[0][1].userId).toBe('u1')
+  })
+
+  it('warns when something couldn\'t be attached, instead of dropping it silently', async () => {
+    emailCard({ attach_photos: ['gone'] })
+    expect(await stepCompose('t1', 'k1', 's1', db as never, 'u1')).toMatchObject({ attachments: [], attachWarning: 'Not on IRC1001: photo "gone".' })
+    passOn.mockResolvedValueOnce({ text: 'Couldn\'t get a.jpg.', isError: true })
+    emailCard({ attach_email_photos: { conversation_id: 'th1' } })
+    expect((await stepCompose('t1', 'k1', 's1', db as never, 'u1')).attachWarning).toBe('Couldn\'t get a.jpg.')
   })
 })

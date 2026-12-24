@@ -2,7 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/lib/supabase/database.types'
 import { callTool, type McpContext, type McpTool } from '@/lib/mcp/server'
 import { MCP_TOOLS } from '@/lib/mcp/tools'
-import { fitJobAttachments, hasAttachArgs, loadJobAttachments, storeJobAttachments } from '@/lib/mcp/tools/job-attachments'
+import { fitJobAttachments, hasAttachArgs, loadJobAttachments, skippedText, storeJobAttachments } from '@/lib/mcp/tools/job-attachments'
+import { attachEmailPhotos, hasEmailPhotos } from '@/lib/mcp/tools/email-photos'
 import { plainTextToRichHtml } from '@/lib/email/rich-text'
 import { stripSignOff } from '@/lib/email/sign-off'
 import { ComposeError, discardDraft, openDraft, startCompose } from '@/lib/mail/compose'
@@ -209,7 +210,7 @@ export async function addStep(
   if (card.steps.length >= MAX_CARD_STEPS) throw new CardError(`A card has at most ${MAX_CARD_STEPS} steps`)
   // The tool's own arguments only; a step about the conversation is about this card's
   const known = (tool.inputSchema.properties ?? {}) as Record<string, unknown>
-  const cleaned = cleanStepArgs(tool, Object.fromEntries(Object.entries(args).filter(([k, v]) => k in known && v !== null && v !== undefined && v !== '')))
+  const cleaned = cleanStepArgs(tool, Object.fromEntries(Object.entries(args).filter(([k, v]) => k in known && v !== null && v !== undefined && v !== '')), cardThreadId(card))
   const thread = cardThreadId(card)
   if ('conversation_id' in known && !cleaned.conversation_id && thread) cleaned.conversation_id = thread
   const { summary, kind } = describeStep(tool, cleaned)
@@ -244,9 +245,11 @@ export async function saveStepDraft(
  * An email step ready for the composer: its draft if it's been edited,
  * else the reply, forward or new email it proposes — recipients, subject and
  * quoted email as the Mail page starts them, with the AI's text and any job
- * photos or files it chose.
+ * photos or files it chose. Emailed photos it passes on are saved to the job
+ * here, as they would be on sending. Anything that couldn't be attached is
+ * said in attachWarning, so it's never sent without them unnoticed.
  */
-export async function stepCompose(tenantId: string, cardId: string, stepId: string, db = mailDb()): Promise<ComposeStart> {
+export async function stepCompose(tenantId: string, cardId: string, stepId: string, db = mailDb(), userId = ''): Promise<ComposeStart> {
   const card = await getCard(db, tenantId, cardId)
   const step = findStep(card, stepId)
   if (step.tool !== 'send_email') throw new CardError('That step isn\'t an email')
@@ -285,13 +288,18 @@ export async function stepCompose(tenantId: string, cardId: string, stepId: stri
     body: s('body') ? plainTextToRichHtml(stripSignOff(s('body'))) : start.body,
   }
   // The job photos, files and documents the AI chose, as send_email attaches them
-  if (jobId && hasAttachArgs(a)) {
-    const { data: job } = await db.from('jobs').select('id, job_number').eq('tenant_id', tenantId).eq('id', jobId).maybeSingle()
-    const ctx = asCtx(db, tenantId, '')
-    const loaded = job ? await loadJobAttachments(a, ctx, job as { id: string; job_number: string }) : []
+  if (hasAttachArgs(a) || hasEmailPhotos(a)) {
+    const { data } = jobId ? await db.from('jobs').select('id, job_number').eq('tenant_id', tenantId).eq('id', jobId).maybeSingle() : { data: null }
+    const job = data as { id: string; job_number: string } | null
+    const ctx = asCtx(db, tenantId, userId)
+    const passed = job ? await attachEmailPhotos(a, ctx, job) : { text: 'The card isn\'t on a job, so there are no job photos or files to attach.' }
+    const loaded = 'args' in passed && job ? (hasAttachArgs(passed.args) ? await loadJobAttachments(passed.args, ctx, job) : []) : passed as { text: string }
     if (Array.isArray(loaded)) {
       const fit = await fitJobAttachments(loaded, state.attachments.reduce((n, x) => n + (x.size || 0), 0))
       state.attachments = [...state.attachments, ...await storeJobAttachments(ctx, fit.kept)]
+      if (fit.skipped.length) state.attachWarning = skippedText(fit)
+    } else {
+      state.attachWarning = loaded.text
     }
   }
   return state

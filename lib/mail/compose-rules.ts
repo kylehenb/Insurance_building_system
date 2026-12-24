@@ -40,7 +40,11 @@ export type ComposeState = {
 }
 
 /** A ComposeState plus what the page shows but doesn't edit */
-export type ComposeStart = ComposeState & { quoteHtml: string }
+export type ComposeStart = ComposeState & {
+  quoteHtml: string
+  /** An action card's email: attachments it should carry that couldn't be attached */
+  attachWarning?: string
+}
 
 /** Gmail's limit for a whole email */
 export const MAX_EMAIL_BYTES = 25 * 1024 * 1024

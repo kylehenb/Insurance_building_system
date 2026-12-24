@@ -36,7 +36,10 @@ vi.mock('@/lib/mail/job-files', () => ({
   listJobAttachables: async () => ({ files: [], photos: db.photos.map(p => ({ id: p.id, name: p.file_name, label: p.label })) }),
 }))
 
-const { saveEmailPhotos } = await import('../tools/email-photos')
+let level = 'allowed'
+vi.mock('@/lib/permissions/resolve', () => ({ permissionLevel: async () => level }))
+
+const { saveEmailPhotos, attachEmailPhotos } = await import('../tools/email-photos')
 
 const E1 = '66666666-6666-6666-6666-666666666666'
 const files = new Map<string, { bytes: Buffer; type: string }>()
@@ -60,6 +63,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   files.clear()
   failUpload = false
+  level = 'allowed'
   db = {
     photos: [{ id: 'old', tenant_id: 't1', job_id: 'j1', storage_path: 't1/j1/x.jpg', file_name: 'x.jpg', label: null }],
     communications: [{ id: E1, tenant_id: 't1', type: 'email', subject: 'Roof done', gmail_message_id: '<a@b>', attachments: [{ filename: 'roof.jpg', storage_path: 'p/roof.jpg', mime_type: 'image/jpeg', size_bytes: 5 }] }],
@@ -116,9 +120,10 @@ describe('save_email_photos', () => {
   })
 
   it('converts other types, and one bad photo doesn\'t lose the rest', async () => {
-    emails.gm111111.attachments = [att('scan.tiff', 'image/tiff', scan), att('broken.jpg', 'image/jpeg', Buffer.from('nope')), att('big.jpg', 'image/jpeg', null)]
+    emails.gm111111.attachments = [att('scan.tiff', 'image/tiff', scan), att('broken.jpg', 'image/jpeg', Buffer.alloc(30_000, 1)), att('image002.emz', 'image/x-emz', Buffer.from('tiny')), att('big.jpg', 'image/jpeg', null)]
     const res = await run({ message_id: 'gm111111' })
     expect(db.photos.slice(1).map(p => p.file_name)).toEqual(['scan.jpg'])
+    expect(res.text).toMatch(/Left out as logos or icons: image002\.emz /)
     expect(res.text).toMatch(/Couldn't save: big\.jpg, broken\.jpg/)
   })
 
@@ -130,6 +135,47 @@ describe('save_email_photos', () => {
     failUpload = true
     expect((await run({ message_id: 'gm222222' })).text).toMatch(/^No photos were saved .*Couldn't save: roof again\.jpg, gutter\.jpg/)
     expect(logError).toHaveBeenCalled()
+    expect(db.photos).toHaveLength(1)
+  })
+})
+
+describe('attach_email_photos', () => {
+  const JOB = { id: 'j1', job_number: 'IRC1055' }
+  const attach = (ref: Row, rest: Row = {}) => attachEmailPhotos({ to: 'claims@insurer.com', ...rest, attach_email_photos: ref }, ctx(), JOB)
+
+  it('saves the photos and names exactly those in the email, keeping what it already attached', async () => {
+    const out = await attach({ conversation_id: 'th123456' }, { attach_photos: ['1'] })
+    const ids = db.photos.slice(1).map(p => p.id)
+    expect(ids).toHaveLength(3)
+    expect(out).toEqual({
+      args: { to: 'claims@insurer.com', attach_photos: ['1', ...ids] },
+      note: '3 photos from "Roof done" are on IRC1055 and attached. Left out as logos or icons: image001.png (name them in photos to save them anyway).',
+    })
+  })
+
+  it('uses photos already saved, so trying again is safe', async () => {
+    await run({ message_id: 'gm111111' })
+    const ids = db.photos.slice(1).map(p => p.id)
+    expect(await attach({ message_id: 'gm111111' })).toMatchObject({ args: { attach_photos: ids } })
+    expect(db.photos).toHaveLength(3)
+  })
+
+  it('makes one PDF of them when asked, or when there are many', async () => {
+    expect(await attach({ message_id: 'gm111111', as: 'pdf' })).toMatchObject({ args: { attach_photos_pdf: [expect.any(String), expect.any(String)] } })
+    emails.gm111111.attachments = await Promise.all(Array.from({ length: 11 }, async (_, i) => att(`p${i}.jpg`, 'image/jpeg', await img(400 + i, 300, 'jpeg'))))
+    const many = await attach({ message_id: 'gm111111' }) as { args: Row }
+    expect(many.args.attach_photos_pdf).toHaveLength(11)
+    expect(many.args.attach_photos).toBeUndefined()
+  })
+
+  it('is an error when a photo can\'t be had, there are none, or the user may not save them', async () => {
+    emails.gm222222.attachments.push(att('big.jpg', 'image/jpeg', null))
+    expect(await attach({ message_id: 'gm222222' })).toMatchObject({ isError: true, text: expect.stringMatching(/^Couldn't get big\.jpg/) })
+    emails.gm222222.attachments = [att('image001.png', 'image/png', logo)]
+    expect(await attach({ message_id: 'gm222222' })).toMatchObject({ isError: true, text: expect.stringMatching(/has no photos to attach\. Left out/) })
+    level = 'approval'
+    db.photos.length = 1
+    expect(await attach({ message_id: 'gm111111' })).toMatchObject({ isError: true })
     expect(db.photos).toHaveLength(1)
   })
 })

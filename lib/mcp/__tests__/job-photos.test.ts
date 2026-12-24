@@ -53,6 +53,11 @@ vi.mock('@/lib/mcp/tools/excess', () => ({
     String(args.job_number).toUpperCase() === 'IRC1055' ? JOB : { text: `No job ${args.job_number} found.`, isError: true },
 }))
 
+let passOn: () => unknown = () => ({})
+vi.mock('@/lib/mcp/tools/email-photos', () => ({
+  EMAIL_PHOTOS_PROPERTY: {}, hasEmailPhotos: (a: { attach_email_photos?: unknown }) => !!a.attach_email_photos,
+  attachEmailPhotos: async (a: { attach_email_photos?: unknown }) => a.attach_email_photos ? passOn() : { args: a, note: '' },
+}))
 const mailbox = { id: 'mb1', tenant_id: 't1', email_address: 'office@insurancerepairco.com.au' }
 vi.mock('@/lib/mail/sync', () => ({ getMailbox: async () => mailbox }))
 vi.mock('@/lib/mail/list', () => ({ getThreadDetail: async () => null, listFolder: async () => ({ threads: [] }), searchFolder: async () => ({ threads: [] }) }))
@@ -335,5 +340,23 @@ describe('send_documents attachments', () => {
     expect(out.text).toBe('Emailed Quote Q-IRC1055-1, photo 2 (Floor plan), Insurer scope.pdf to claims@insurer.com.')
     const overrides = calls.sendDocumentEmail[0][2] as { extraAttachments: { filename: string }[] }
     expect(overrides.extraAttachments.map(f => f.filename)).toEqual(['IMG_1001.jpg', 'Insurer scope.pdf'])
+  })
+})
+
+describe('passing on emailed photos (attach_email_photos)', () => {
+  const args = { to: 'claims@insurer.com', subject: 'Photos', body: 'Hi', job_number: 'IRC1055', attach_email_photos: { conversation_id: 'abc12345' } }
+
+  it('sends exactly the photos it saved, and says so', async () => {
+    passOn = () => ({ args: { attach_photos: [pid(64), pid(65)] }, note: '2 photos from "Roof done" are on IRC1055 and attached.' })
+    const out = await sendEmailTool.run(args, ctx())
+    expect(out.text).toBe('Sent "Photos" to claims@insurer.com with 2 attachments. 2 photos from "Roof done" are on IRC1055 and attached.')
+    expect(calls.readJobFile.map(c => c[3])).toEqual([pid(64), pid(65)])
+  })
+
+  it('sends nothing when the photos can\'t be had, or no job is given', async () => {
+    passOn = () => ({ text: 'Couldn\'t get a.jpg.', isError: true })
+    expect(await sendEmailTool.run(args, ctx())).toMatchObject({ isError: true, text: 'Not sent. Couldn\'t get a.jpg.' })
+    expect(await sendEmailTool.run({ ...args, job_number: undefined }, ctx())).toMatchObject({ isError: true, text: expect.stringMatching(/^Which job/) })
+    expect(calls.saveDraft).toBeUndefined()
   })
 })

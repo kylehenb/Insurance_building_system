@@ -4,7 +4,7 @@ import { CardError, confirmCard, type StepChoice } from '@/lib/actions/confirm'
 import { withContext } from '@/lib/actions/cards'
 import { mailDb } from '@/lib/mail/sync'
 
-export const maxDuration = 120
+export const maxDuration = 300
 
 type Params = { params: Promise<{ id: string }> }
 

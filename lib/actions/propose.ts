@@ -12,7 +12,7 @@ import { getThreadDetail } from '@/lib/mail/list'
 import { getMailbox, mailDb } from '@/lib/mail/sync'
 import type { Situation } from '@/lib/learning/events'
 import { bringForward, waitBrief } from './waits'
-import { CATEGORIES, CardError, cardActor, claimQueued, getCard, isCategory, PRIORITY, queueEmailCard, type ActionCard, type CardStep, type StepKind } from './cards'
+import { CATEGORIES, CardError, cardActor, cardThreadId, claimQueued, getCard, isCategory, PRIORITY, queueEmailCard, type ActionCard, type CardStep, type StepKind } from './cards'
 import { cardLearning, cardSituation, recordCardInstruction } from './learning'
 import { orderUpdateBrief } from '@/lib/insurer-orders/order-update'
 import { trackAi } from '@/lib/health/ai-usage'
@@ -75,11 +75,20 @@ export function cardTools(tools: McpTool[], source: ActionCard['source'], instru
 /**
  * A step's arguments as recorded on a card. An email's body loses any sign-off
  * the AI wrote: the company signature is added to every email, so it would
- * carry two.
+ * carry two. Emailed photos to pass on come from the card's conversation
+ * (threadId) unless the step names another.
  */
-export function cleanStepArgs(tool: Pick<McpTool, 'name'>, args: Record<string, unknown>): Record<string, unknown> {
-  if ((tool.name === 'send_email' || tool.name === 'save_draft') && typeof args.body === 'string') return { ...args, body: stripSignOff(args.body) }
-  return args
+export function cleanStepArgs(tool: Pick<McpTool, 'name'>, args: Record<string, unknown>, threadId: string | null = null): Record<string, unknown> {
+  if (tool.name !== 'send_email' && tool.name !== 'save_draft') return args
+  const out = { ...args }
+  if (typeof out.body === 'string') out.body = stripSignOff(out.body)
+  // Photos to pass on, from no conversation named: the card's own
+  const photos = out.attach_email_photos
+  if (threadId && photos && typeof photos === 'object' && !Array.isArray(photos)) {
+    const p = photos as Record<string, unknown>
+    if (!p.conversation_id && !p.message_id) out.attach_email_photos = { ...p, conversation_id: threadId }
+  }
+  return out
 }
 
 /** A tool a card can carry as a step: an action (not a read), and not one cards leave out */
@@ -128,6 +137,7 @@ How it works:
 - To propose a step, call the tool you would use to do it (send_email, send_work_order, send_documents, send_clearance_certificate, send_for_signature, lodge_order, create_order_from_email, set_job_excess_decision, organise_emails…). Nothing runs: each call is recorded as a step on the card. Propose at most ${MAX_PROPOSED_STEPS} steps, in the order they should happen, and only steps the email or the job actually calls for.
 - Replies: send_email with mode "reply" and the conversation_id. Write the body as plain text in the office's voice — friendly, short, Australian English, a greeting with the person's first name. No sign-off or signature: the company signature is added. Don't promise dates, amounts or anything the job file doesn't support. If something needs deciding, make the call from the job file and the emails and say why in reasoning (the office corrects it if it's wrong, and IRC learns from that); use a [placeholder] only for a fact nothing in the system can tell you.
 - Record-keeping is automatic, never a step: every email (in and out) and everything done on a job is already in the job's Comms feed. Don't propose job notes that record what an email says or what a step did, and don't propose filing. If the conversation isn't on a job and you're sure which job it's about, give its job_number in finish_card and it's filed there automatically; if it isn't job related at all, set admin true. If filing is all it needs, nothing needs doing (needs_action false).
+- PASSING ON EMAILED PHOTOS (the office asks for a trade's photos to go to the insurer or someone else): one send_email step with job_number and attach_email_photos: { conversation_id } naming the conversation the photos came in. It saves them to the job and attaches them when the step runs, so don't add a save_email_photos step, don't put photo numbers in attach_photos (they have none yet), and don't say they can't be attached. Use mode "new" to that person's own address from the job file (not a reply or forward to the trade, unless asked). Only when the office asks for it: in their instructions, or in a to-do or follow-up they wrote. If they only want the photos kept on the job, use save_email_photos.
 - If it's an insurer's new work order that hasn't become an order, propose create_order_from_email.
 - If the insured says the repairs are finished and they're happy with them (or the office says the clearance call is done), propose send_clearance_certificate for the job, filled in from how they confirmed it: by email → contact_method Email with that email's date and time; the office's call → what the office said. It goes to the insurer.
 - Notifications, newsletters, receipts, spam-like mail, thank-yous and FYIs need nothing: call finish_card with needs_action false (you may propose organise_emails archive if it's clutter).
@@ -160,7 +170,7 @@ export function describeStep(tool: McpTool, args: Record<string, unknown>): { su
       const mode = s('mode') || 'new'
       const what = mode === 'reply' ? 'Reply' : mode === 'reply_all' ? 'Reply all' : mode === 'forward' ? 'Forward' : 'Email'
       const to = s('to')
-      return { summary: `${what}${to ? ` to ${to}` : ''}${s('subject') ? `: "${s('subject')}"` : ''}${s('send_at') ? ` (scheduled ${s('send_at')})` : ''}`, kind: 'email' }
+      return { summary: `${what}${to ? ` to ${to}` : ''}${s('subject') ? `: "${s('subject')}"` : ''}${args.attach_email_photos ? ', with the emailed photos' : ''}${s('send_at') ? ` (scheduled ${s('send_at')})` : ''}`, kind: 'email' }
     }
     case 'file_conversation':
       return { summary: s('job_number') ? `File on ${s('job_number')}` : s('filing') === 'admin' ? 'File as admin' : 'Move to To file', kind: 'filing' }
@@ -327,7 +337,7 @@ export async function generateCard(
             text = `Not recorded: a card has at most ${MAX_PROPOSED_STEPS} steps. Call finish_card.`
             isError = true
           } else {
-            const recorded = cleanStepArgs(tool, args)
+            const recorded = cleanStepArgs(tool, args, cardThreadId(card))
             const { summary, kind } = describeStep(tool, recorded)
             steps.push({ id: randomUUID(), tool: tool.name, args: recorded, summary, kind })
             text = `Recorded as step ${steps.length} ("${summary}") for the user to confirm. It has NOT been done.`

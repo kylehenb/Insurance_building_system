@@ -175,6 +175,7 @@ export const readActionCard: McpTool = {
         if (str(a.to)) lines.push(`To: ${str(a.to)}${str(a.cc) ? `, cc ${str(a.cc)}` : ''}`)
         if (str(a.subject)) lines.push(`Subject: ${str(a.subject)}`)
         if (str(a.body)) lines.push(`Body:\n${str(a.body)}`)
+        if (a.attach_email_photos) lines.push('Attached: the photos from the email conversation, saved to the job as it goes.')
       } else if (s.tool === 'add_job_note' && str(a.note)) {
         lines.push(`Note: ${str(a.note)}`)
       }

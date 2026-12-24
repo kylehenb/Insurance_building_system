@@ -37,6 +37,11 @@ const nextConfig: NextConfig = {
     "/api/documents/pdf": [...CHROMIUM_FILES, ...DOCUMENT_IMAGES],
     // Preview links the voice connector hands out (any document, work orders too)
     "/api/preview/\\[token\\]": [...CHROMIUM_FILES, ...DOCUMENT_IMAGES],
+    // Action cards, the assistant and approvals run the same tools as the voice connector
+    "/api/actions/\\[id\\]/confirm": [...CHROMIUM_FILES, ...DOCUMENT_IMAGES, ...PDFJS_FILES],
+    "/api/actions/\\[id\\]/steps/\\[stepId\\]/compose": [...CHROMIUM_FILES, ...DOCUMENT_IMAGES],
+    "/api/ai/assistant": [...CHROMIUM_FILES, ...DOCUMENT_IMAGES, ...PDFJS_FILES],
+    "/api/approvals/\\[id\\]": [...CHROMIUM_FILES, ...DOCUMENT_IMAGES, ...PDFJS_FILES],
     // Voice connector: work order, document and signing PDFs (signing also runs pdf.js)
     "/api/mcp": [...CHROMIUM_FILES, ...DOCUMENT_IMAGES, ...PDFJS_FILES],
   },
@@ -49,6 +54,10 @@ const nextConfig: NextConfig = {
     "/api/documents/pdf": NO_FULL_PUPPETEER,
     "/api/preview/\\[token\\]": NO_FULL_PUPPETEER,
     "/api/mcp": NO_FULL_PUPPETEER,
+    "/api/actions/\\[id\\]/confirm": NO_FULL_PUPPETEER,
+    "/api/actions/\\[id\\]/steps/\\[stepId\\]/compose": NO_FULL_PUPPETEER,
+    "/api/ai/assistant": NO_FULL_PUPPETEER,
+    "/api/approvals/\\[id\\]": NO_FULL_PUPPETEER,
   },
   async headers() {
     // Signing links carry a secret token in the URL: never leak it in a

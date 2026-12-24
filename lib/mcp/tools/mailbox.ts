@@ -18,6 +18,7 @@ import { isToolResult, jobFromArgs } from '@/lib/mcp/tools/excess'
 import {
   ATTACH_PROPERTIES, fitJobAttachments, hasAttachArgs, loadJobAttachments, skippedText, storeJobAttachments, type JobAttachment,
 } from '@/lib/mcp/tools/job-attachments'
+import { attachEmailPhotos, EMAIL_PHOTOS_PROPERTY, hasEmailPhotos } from '@/lib/mcp/tools/email-photos'
 import { CATEGORIES, cardsForThreads, isCategory, starredThreadIds, type RowStar } from '@/lib/actions/cards'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { stripSignOff } from '@/lib/email/sign-off'
@@ -270,6 +271,7 @@ export const sendEmailTool: McpTool = {
     'Outside Perth send hours (weekdays 6:30am-7pm, weekends and public holidays 8am-4pm) it is scheduled for the next opening instead and the reply says when; send_now: true sends straight away — only when the user says so ("send it now", it\'s urgent).',
     'ONLY call this after reading back who it goes to, the subject, the whole text, the attachments and when it will send, and the user has clearly said yes.',
     'job_number files the email on that job (a new email\'s subject defaults to "job number - address"). attach_photos_pdf: ["all"] attaches all that job\'s photos laid out as ONE photos PDF (the job\'s Export photos document) — use it whenever someone wants "the photos" sent, never every photo one by one; with numbers or labels it\'s a PDF of just those. attach_photos / attach_files / attach_documents attach a few photos ("2", "45-47", a label) as separate files, uploaded files, and quotes/reports/invoices as PDFs; photos are compressed if the total is over Gmail\'s 25 MB.',
+    'attach_email_photos passes on photos someone emailed in (e.g. a trade\'s photos to the insurer): it saves them to the job and attaches them, in one step.',
     'draft_id sends a draft saved earlier (e.g. an action card\'s email edited in the app) exactly as it is, or schedules it with send_at; leave out body then.',
     'To email quotes, reports and invoices to the insurer with the standard template (and mark them sent) use send_documents instead.',
     'The same text to the same person within 10 minutes is refused as a likely repeat unless send_anyway: true. If a call returns an error, tell the user what it says instead of retrying.',
@@ -291,6 +293,7 @@ export const sendEmailTool: McpTool = {
       send_now: { type: 'boolean', description: 'Send now even outside Perth send hours — only when the user says so.' },
       job_number: { type: 'string', description: 'The job it\'s about, e.g. IRC1001: the sent email is filed on it. Required with attachments.' },
       ...ATTACH_PROPERTIES,
+      ...EMAIL_PHOTOS_PROPERTY,
       draft_id: { type: 'string', description: 'Send this saved draft as it is (body, to and subject are the draft\'s).' },
     },
     required: [],
@@ -327,15 +330,23 @@ export const sendEmailTool: McpTool = {
       const found = await jobFromArgs(args, ctx)
       if (isToolResult(found)) return found
       job = found
-    } else if (hasAttachArgs(args)) {
+    } else if (hasAttachArgs(args) || hasEmailPhotos(args)) {
       return { text: 'Which job are the attachments from? Give job_number.', isError: true }
     }
     const draftOnly = args.draft_only === true
 
     try {
       let loaded: JobAttachment[] = []
-      if (job && hasAttachArgs(args)) {
-        const found = await loadJobAttachments(args, ctx, job)
+      let photosNote = ''
+      let attachArgs = args
+      if (job && hasEmailPhotos(args)) {
+        const passed = await attachEmailPhotos(args, ctx, job)
+        if (isToolResult(passed)) return { ...passed, text: `${draftOnly ? 'Not saved' : 'Not sent'}. ${passed.text}` }
+        attachArgs = passed.args
+        photosNote = ` ${passed.note}`
+      }
+      if (job && hasAttachArgs(attachArgs)) {
+        const found = await loadJobAttachments(attachArgs, ctx, job)
         if (isToolResult(found)) return found
         loaded = found
       }
@@ -373,17 +384,17 @@ export const sendEmailTool: McpTool = {
       const attached = state.attachments.length
       const withFiles = attached ? ` with ${attached} attachment${attached === 1 ? '' : 's'}` : ''
       const data = { draft_id: saved.draftId, conversation_id: saved.threadId, to: toText, subject: state.subject, job_number: job?.job_number ?? null, attachments: state.attachments.map(a => a.filename), compressed: fit.compressed }
-      if (draftOnly) return { text: `Saved to Drafts: "${state.subject || '(no subject)'}" to ${toText}${withFiles}.${fit.skipped.length ? ` ${skippedText(fit)}` : ''}`, data }
+      if (draftOnly) return { text: `Saved to Drafts: "${state.subject || '(no subject)'}" to ${toText}${withFiles}.${fit.skipped.length ? ` ${skippedText(fit)}` : ''}${photosNote}`, data }
       if (sendAt) {
         const scheduled = await scheduleDraft(mailbox, ctx.userId || null, saved.draftId, sendAt)
-        return { text: `Scheduled "${state.subject}" to ${toText}${withFiles} for ${spokenSendAt(scheduled.send_at)}. It's in Drafts until then.`, data: { ...data, send_at: scheduled.send_at } }
+        return { text: `Scheduled "${state.subject}" to ${toText}${withFiles} for ${spokenSendAt(scheduled.send_at)}. It's in Drafts until then.${photosNote}`, data: { ...data, send_at: scheduled.send_at } }
       }
       if (held) {
         const scheduled = await scheduleDraft(mailbox, ctx.userId || null, saved.draftId, held)
-        return { text: `${HELD} goes at ${spokenSendAt(scheduled.send_at)}: "${state.subject}" to ${toText}${withFiles}. It's in Drafts until then. Say "send it now" to send it straight away.`, data: { ...data, send_at: scheduled.send_at, held: true } }
+        return { text: `${HELD} goes at ${spokenSendAt(scheduled.send_at)}: "${state.subject}" to ${toText}${withFiles}. It's in Drafts until then. Say "send it now" to send it straight away.${photosNote}`, data: { ...data, send_at: scheduled.send_at, held: true } }
       }
       await sendDraft(mailbox, saved.draftId)
-      return { text: `Sent "${state.subject}" to ${toText}${withFiles}.`, data }
+      return { text: `Sent "${state.subject}" to ${toText}${withFiles}.${photosNote}`, data }
     } catch (err) {
       if (err instanceof ComposeError) return { text: err.message, isError: true }
       throw err
@@ -421,6 +432,7 @@ export const saveDraftTool: McpTool = {
       body: { type: 'string', description: 'The text, plain. Replaces the draft\'s text when editing.' },
       job_number: { type: 'string', description: 'The job it\'s about, e.g. IRC1055. Needed for attachments unless the draft is already on a job.' },
       ...ATTACH_PROPERTIES,
+      ...EMAIL_PHOTOS_PROPERTY,
       remove_attachments: { type: 'array', items: { type: 'string' }, description: 'Editing: attachment file names to take off, or ["all"].' },
     },
     additionalProperties: false,
@@ -491,9 +503,13 @@ export const saveDraftTool: McpTool = {
 
       let skipped = ''
       let compressed: string[] = []
-      if (hasAttachArgs(args)) {
+      let photosNote = ''
+      if (hasAttachArgs(args) || hasEmailPhotos(args)) {
         if (!job) return { text: 'Which job are the attachments from? Give job_number.', isError: true }
-        const loaded = await loadJobAttachments(args, ctx, job)
+        const passed = await attachEmailPhotos(args, ctx, job)
+        if (isToolResult(passed)) return { ...passed, text: `Not saved. ${passed.text}` }
+        photosNote = passed.note
+        const loaded = await loadJobAttachments(passed.args, ctx, job)
         if (isToolResult(loaded)) return loaded
         const fit = await fitJobAttachments(loaded, attachedBytes(state.attachments))
         state.attachments = [...state.attachments, ...await storeJobAttachments(ctx, fit.kept)]
@@ -509,6 +525,7 @@ export const saveDraftTool: McpTool = {
           `Draft ${draftId ? 'updated' : 'saved'}: "${state.subject || '(no subject)'}" to ${toText}${files.length ? `, attached ${files.join(', ')}` : ''}.`,
           ...(compressed.length ? [`Compressed to fit: ${compressed.join(', ')}.`] : []),
           ...(skipped ? [skipped] : []),
+          ...(photosNote ? [photosNote] : []),
         ].join(' '),
         data: { draft_id: saved.draftId, conversation_id: saved.threadId, to: toText, subject: state.subject, job_number: job?.job_number ?? null, attachments: files, compressed },
       }

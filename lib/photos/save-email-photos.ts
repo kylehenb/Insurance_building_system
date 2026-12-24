@@ -9,11 +9,12 @@ import { ImageError, jpegName } from '@/lib/images/downscale'
 // photos PDF and can be attached to an email. Used by the voice connector's
 // save_email_photos.
 //
+// Which attachments count as photos: lib/photos/email-photo-rules.ts.
+//
 // The photos bucket only takes JPEG, PNG, GIF and WebP, and browsers and
 // insurers can't open an iPhone's HEIC, so anything else is saved as JPEG.
 
 const BUCKET = 'photos'
-const PHOTO_EXTENSIONS = /\.(jpe?g|jfif|png|webp|gif|hei[cf]|avif|tiff?|bmp)$/i
 /** HEVC-coded HEIF brands: sharp's build can't decode these */
 const HEIC_BRANDS = new Set(['heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1'])
 const CONVERTED_MAX_EDGE = 4096
@@ -22,13 +23,6 @@ const KEPT: Record<string, { mimeType: string; ext: string }> = {
   jpeg: { mimeType: 'image/jpeg', ext: 'jpg' },
   png: { mimeType: 'image/png', ext: 'png' },
   webp: { mimeType: 'image/webp', ext: 'webp' },
-}
-
-/** Could the attachment be a photo? By type or, as mail apps often send "application/octet-stream", by name. */
-export function isPhotoAttachment(a: { filename: string; mimeType: string }): boolean {
-  const mime = a.mimeType.toLowerCase().split(';')[0].trim()
-  if (mime === 'image/svg+xml') return false
-  return mime.startsWith('image/') || PHOTO_EXTENSIONS.test(a.filename)
 }
 
 export interface PreparedEmailPhoto {
@@ -64,17 +58,6 @@ export async function prepareEmailPhoto(file: { filename: string; content: Buffe
   } catch (err) {
     throw new ImageError(`Couldn't open the image (${err instanceof Error ? err.message : 'unknown format'})`)
   }
-}
-
-/**
- * An email signature's logo, icon or banner rather than a photo: tiny, very
- * wide, or a smallish graphic (PNG). A photo mailed at a phone's "small" size
- * (320 × 240 JPEG) still counts as a photo.
- */
-export function looksLikeLogo(p: Pick<PreparedEmailPhoto, 'width' | 'height' | 'mimeType'>): boolean {
-  const short = Math.min(p.width, p.height)
-  const long = Math.max(p.width, p.height)
-  return short < (p.mimeType === 'image/png' ? 400 : 200) || long / short > 3
 }
 
 export interface SavedEmailPhoto {

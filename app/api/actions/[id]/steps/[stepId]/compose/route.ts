@@ -4,7 +4,7 @@ import { CardError } from '@/lib/actions/cards'
 import { stepCompose } from '@/lib/actions/steps'
 import { composeAccess, composeErrorResponse } from '@/lib/mail/access'
 
-export const maxDuration = 60
+export const maxDuration = 300
 
 type Params = { params: Promise<{ id: string; stepId: string }> }
 
@@ -19,7 +19,7 @@ export async function GET(_req: Request, { params }: Params): Promise<NextRespon
   const { id, stepId } = await params
   if (!isUuid(id) || !isUuid(stepId)) return NextResponse.json({ error: 'Invalid step' }, { status: 400 })
   try {
-    return NextResponse.json(await stepCompose(access.tenantId, id, stepId))
+    return NextResponse.json(await stepCompose(access.tenantId, id, stepId, undefined, access.userId))
   } catch (err) {
     if (err instanceof CardError) return NextResponse.json({ error: err.message }, { status: err.status })
     return composeErrorResponse(err, 'open the email')

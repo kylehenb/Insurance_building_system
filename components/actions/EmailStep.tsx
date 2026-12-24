@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Composer, type ComposerHandle } from '@/components/mail/Composer'
 import { MessageBody } from '@/components/mail/MessageBody'
+import { EmailedPhotos } from './EmailedPhotos'
 import type { CardStep, CardWithContext } from '@/lib/actions/cards'
 import type { ComposeStart, ComposeState } from '@/lib/mail/compose-rules'
 import { spokenSendAt } from '@/lib/mail/schedule-rules'
@@ -183,6 +184,7 @@ export function EmailStep({ card, step, editable, composing, onComposing, onCard
     if (!start) return <div className="es-note">Opening the email…</div>
     return (
       <div className={`es-compose${busy ? ' busy' : ''}`}>
+        {start.attachWarning && <div className="es-warn" role="alert">Not everything is attached: {start.attachWarning}</div>}
         <Composer
           ref={composerRef}
           initial={start}
@@ -211,6 +213,7 @@ export function EmailStep({ card, step, editable, composing, onComposing, onCard
   const sendAt = str(a.send_at)
   const files = (Array.isArray(a.attach_photos) ? a.attach_photos.length : 0) + (Array.isArray(a.attach_files) ? a.attach_files.length : 0)
     + (Array.isArray(a.attach_photos_pdf) && a.attach_photos_pdf.length ? 1 : 0)
+  const emailed = a.attach_email_photos && typeof a.attach_email_photos === 'object' ? a.attach_email_photos as Record<string, unknown> : null
 
   if (inPlace) {
     return (
@@ -226,6 +229,7 @@ export function EmailStep({ card, step, editable, composing, onComposing, onCard
             onChange={e => edit('body', e.target.value)} onBlur={() => void saveFields().catch(() => {})} />
           {sig?.html && <div className="es-sig" title="Added when sent — change it in Settings → Email Templates" dangerouslySetInnerHTML={{ __html: sig.html }} />}
           {files > 0 && <div className="es-note">📎 {files} job photo{files === 1 ? '' : 's'} or file{files === 1 ? '' : 's'} attached</div>}
+          {emailed && <EmailedPhotos from={emailed} sent={false} />}
           <div className="es-foot">
             <span className="es-note">{state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved on the card' : 'Type to change it'}{mode !== 'new' ? ' · the email it answers is quoted underneath' : ''}</span>
             <button type="button" className="ac-link" onClick={() => onComposing(true)} title="Cc/Bcc, attachments, formatting, schedule send">More options</button>
@@ -252,6 +256,7 @@ export function EmailStep({ card, step, editable, composing, onComposing, onCard
         {!d && sig?.html && <div className="es-sig" title="Added when sent — change it in Settings → Email Templates" dangerouslySetInnerHTML={{ __html: sig.html }} />}
         {!d && sig && !sig.html && <div className="es-note">No company signature set up yet.</div>}
         {files > 0 && <div className="es-note">📎 {files} job photo{files === 1 ? '' : 's'} or file{files === 1 ? '' : 's'} attached</div>}
+        {emailed && !d && <EmailedPhotos from={emailed} sent={step.status === 'done'} />}
         {mode !== 'new' && <div className="es-note">The email it answers is quoted underneath.</div>}
       </div>
       <style>{EMAIL_CSS}</style>
@@ -279,6 +284,7 @@ const EMAIL_CSS = `
   .es-area:hover { border-color: var(--line); }
   .es-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 6px; }
   .es-compose { margin-top: 8px; }
+  .es-warn { font-size: 12px; color: var(--danger-dark); background: var(--danger-bg); border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; }
   .es-compose.busy { opacity: .6; pointer-events: none; }
   .es-compose .cmp-inline { margin: 0; }
 `

@@ -451,6 +451,7 @@ async function voiceDetail(tool: string, args: Record<string, unknown>, ctx: Ope
   const listed = (k: string) => (Array.isArray(args[k]) ? (args[k] as unknown[]).map(v => (typeof v === 'string' ? v : JSON.stringify(v))) : [])
   const extras = [
     ...listed('attach_photos').map(p => `photo ${p}`), ...listed('attach_files'), ...(listed('attach_documents').length ? [`${listed('attach_documents').length} document PDF(s)`] : []),
+    ...(args.attach_email_photos ? ['the photos emailed in'] : []),
   ]
   const withExtras = (summary: string) => (extras.length ? `${summary}, attaching ${clip(extras.join(', '), 120)}` : summary)
   try {
