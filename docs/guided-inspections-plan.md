@@ -270,9 +270,70 @@ Answers were written down before each scan was opened, then compared. Some of th
 5. What makes you ask for leak detection, an electrician or a roof report?
 6. What do you check that isn't written anywhere above?
 
-## 6. Next
-1. Owner corrects section 3 and answers section 5.
-2. Talk aloud on the next few water jobs. Compare what was said with this draft.
-3. Turn the corrected draft into steps the app can read.
-4. Test it live and offline on the same rooms, mud map included.
-5. Then the storm playbook: roof water first, then wind damage.
+## 6. How it should feel
+
+Agreed with the owner, December 2026:
+- **Like a video call with a senior inspector.** Mostly talking. Typing and tapping are the backup, and for anything the insured shouldn't hear.
+- **Live and offline look the same** and follow the same playbook. Offline is the base. Live is the bonus, hopefully about 90% of the time.
+- **Room sizes are part of the inspection,** not a separate screen. The same answers feed the mud map, scope and report. So do the sizes of damage and materials.
+- **Live directs the camera** (move, point, get closer) to work out how rooms join. It still asks for sizes.
+- **Offline is a senior inspector on the phone who can't see the camera.** It asks, listens, reads back and follows up on answers. Anything needing eyes is saved for when there's signal.
+- **Quiet button** at any time. Sensitive questions, such as whether the insured should have noticed the damage, only ever go on the screen.
+
+## 7. Offline voice test
+
+Built December 2026: `/voice-test` (tech spec §31). One wet room, 18 steps, no signal needed.
+
+**How it hears:** the phone only listens for answers that fit the question. A small speech model that writes down anything it hears missed most one-word answers. Limiting it to likely answers fixed most of that.
+
+**Measured before trying it on a phone**, with computer-made British voices (not Australian, not real people):
+
+| | Sizes right first time | Sizes wrong | Unrelated chatter taken as an answer |
+|---|---|---|---|
+| Quiet | 86% | 0.8% | 0% |
+| Some noise | 76% | 4.8% | 0.5% |
+| Loud noise | 64% | 8.1% | 0% |
+
+The rest are asked again. Every answer is read back, so a wrong one can be corrected.
+
+**What the owner's iPhone test needs to show**
+1. Does it understand an Australian voice in a real house, quiet and noisy?
+2. Do the camera, microphone and speech run together without stalling?
+3. How much battery does one run use?
+4. Does it feel like a call, or like a form that talks?
+
+**Pass mark (suggested):** 9 in 10 answers right first time in a quiet room, 8 in 10 in a noisy one, and no wrong size kept without the inspector noticing.
+**If it fails:** on accuracy, try a larger speech model or earbuds. On stalling or battery, build a proper phone app, which has better access to the phone's own offline speech.
+
+## 8. Which live AI
+
+Checked 26 December 2026, from search results. The vendors' own pages couldn't be opened from the build session, so confirm prices before signing up.
+
+| | Google Gemini 4 Live | OpenAI GPT-Live-1.2 |
+|---|---|---|
+| Released | 2 December 2026 | 18 December 2026 |
+| Sees live camera video | Yes | Yes |
+| Rough price | About US$0.025 a minute at list rates; long calls may cost more | US$0.07 a minute with video |
+| 45-minute inspection | From about US$1.15 | About US$3.15, plus any tools it uses |
+| Strength | Price; quicker to reply in one comparison of a Google live model | Higher task accuracy in that comparison; can listen while it talks |
+| Watch for | Google's documents say calls with video stop after about 2 minutes unless a setting is turned on, and connections drop about every 10 minutes and must be resumed | Very new |
+
+- **Google isn't the only suitable one.** These two are the serious candidates. Others exist, but their suitability wasn't confirmed.
+- **Neither has been tested on an inspection.** Run the same rooms through both, and score missed damage, wrong statements, how well it directs the camera, and recovery from a dropout.
+- **Don't tie the app to either.** The playbook, answers and safety rules stay in the app, so the live AI can be swapped.
+
+## 9. Build phases
+
+Each phase starts only when the one before it has passed.
+
+| Phase | What | Done when |
+|---|---|---|
+| 0 | **Offline voice test** on the owner's iPhone | It passes section 7, or we switch to a phone app |
+| 1 | **Playbook as steps:** owner corrects section 3 and answers section 5; turn it into questions, follow-ups and safety stops | The owner would trust it on a real water job |
+| 2 | **Offline guided inspection** on a real job: every room, saved as you go, photos labelled by step, uploads when there's signal, quiet button | The owner does three water jobs with nothing lost |
+| 3 | **Mud map and scope from the answers:** sizes, doors, notches and wet walls drawn; areas and lengths into the scope; AI check against photos and report | Maps and quantities match the owner's own on those jobs |
+| 4 | **Live AI on the same screens:** trial both models, then switch between live and offline mid-inspection | Dropping out mid-room loses nothing |
+| 5 | **Inexperienced inspectors:** owner reviews every one, then only the flagged ones. Storm playbook: roof water, then wind | Reports need little rework |
+| 6 | **Other builders,** priced per inspection | After IRC runs on it |
+
+**Decide before phase 2:** what recordings are kept and for how long, and how people in the home give permission.

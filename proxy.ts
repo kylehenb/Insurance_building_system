@@ -65,6 +65,8 @@ export async function proxy(request: NextRequest) {
     // The phone app's service worker and manifest: fetched by the browser
     // itself (no redirect allowed); they hold nothing private
     pathname === "/phone-sw.js" ||
+    // The offline voice test's, the same
+    pathname === "/voice-test-sw.js" ||
     pathname === "/phone.webmanifest";
 
   // Redirect unauthenticated users to login

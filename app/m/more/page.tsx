@@ -29,6 +29,7 @@ export default async function MobileMorePage() {
         <Link href="/m/jobs" className="mp-row"><div className="mp-row-main"><div className="mp-row-title">Jobs</div><div className="mp-row-sub">Search, contacts, notes, costs</div></div><span className="mp-chev">›</span></Link>
         <Link href="/m/bills" className="mp-row"><div className="mp-row-main"><div className="mp-row-title">Bills to pay</div><div className="mp-row-sub">Approve trade and supplier invoices</div></div><span className="mp-chev">›</span></Link>
         <Link href="/m/schedule" className="mp-row"><div className="mp-row-main"><div className="mp-row-title">Schedule</div><div className="mp-row-sub">Inspections and trade visits</div></div><span className="mp-chev">›</span></Link>
+        <Link href="/voice-test" className="mp-row"><div className="mp-row-main"><div className="mp-row-title">Offline voice test</div><div className="mp-row-sub">Try a guided inspection with no signal</div></div><span className="mp-chev">›</span></Link>
       </div>
       <div className="mp-section">Full site</div>
       <div className="mp-list">

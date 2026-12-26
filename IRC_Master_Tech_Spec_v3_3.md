@@ -5317,6 +5317,20 @@ Pictures by text (MMS) are noted, not shown; a text's job can't be changed from 
 *Spec version: 3.3 — May 3, 2026*
 *Built for: Windsurf / Cursor AI-assisted development*
 *Owner: Kyle Bindon — Insurance Repair Co, Perth WA*
+## 31. Offline voice test (`app/voice-test`, `lib/guided-voice`)
+
+Built Dec 2026 to find out whether a guided inspection can be spoken with no signal (plan: `docs/guided-inspections-plan.md`). A test, separate from the field app: it touches no job, saves nothing to IRC and makes no AI request, so it has no permission, activity entry or `trackAi`. Signed-in users only; linked from the phone view's More page.
+
+- **Flow** (`app/voice-test/run.ts`): speak a question → listen → read the answer back → 1.7 s to say "no, three point nine" → next. Commands: go back, say that again, skip that, quiet mode. Tapping or typing works throughout; `screenOnly` questions are never spoken. Locking the phone or switching away pauses it. Photos are shown, not kept. Results (what it heard, right first time, a Wrong tick) stay in the phone's `localStorage` and are sent by the person with Share.
+- **Questions** (`questions.ts`): one wet room from the playbook.
+- **Speech recognition** (`recogniser.worker.ts`, a web worker): `audio.ts` (16 kHz, where an answer starts and ends, Silero v5) → `features.ts` (mel bands) → NVIDIA NeMo `stt_en_conformer_ctc_small`, int8, through onnxruntime-web 1.22.0 on one thread → `match.ts`, which scores the sound only against the phrases allowed for that question (`answers.ts`) in every word-piece spelling. `isClear` holds the accept / ask-again cut-offs.
+- **Voice** (`speech.ts`): every line recorded beforehand into `voice.bin` by `scripts/voice-test/make-voice.py`. After changing a question, option label or read-back, run it again (a test fails if a line has no recording).
+- **Offline:** `public/voice-test-sw.js` keeps the page, its scripts and `public/voice-test/v1/` (63 MB) after one download. The page hands the speech files to the worker, because the service worker's scope doesn't cover it. When a file in `v1` changes, use a new folder name (`VOICE_FILES`), as phones keep the old copy.
+- **Licences:** speech model Apache 2.0; Silero VAD and onnxruntime MIT; voice (Piper "cori") made from public domain recordings.
+
+---
+
+*Changes (Dec 2026): Added Section 31 (Offline voice test): `/voice-test`, on-phone speech recognition limited to each question's likely answers.*
 *Changes (Dec 2026): Payment runs by voice (`list_payment_runs`, `get_payment_run`, `create_payment_run`, `update_payment_run`, `send_remittances`) and on the phone (§29). Added §28.10 (auto-approve per trade: `trade_auto_approve`, `bills.auto_approved`, Done for you and undo turning the trade off, `bill_auto_approve`) and §28.11 (supplier and trade statements: `supplier_statements`, read from email or added by hand, compared with the bills, a to-do to chase, `list_statements`).*
 *Changes (Dec 2026): Added §28.9 (payment runs, the NAB ABA file, mark paid and remittances): `payment_runs`, `payment_run_lines`, `payment_settings`, `bills.payment_run_id`; the `bills.pay` and `bills.remittance` permissions; the Payment runs screens.*
 *Changes (Dec 2026): Added Section 30 (Business phone): Twilio texts and calls on the office's mobile number, the Phone tab of the phone view (`/m/phone`) with notifications, Text and Call on a job's contacts, a setup checklist and automatic webhook connection, `phone_lines` and `push_subscriptions`, the `send.texts` and `phone.calls` permissions, and the `send_text`, `list_texts` and `call_phone` voice tools.*
