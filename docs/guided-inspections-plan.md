@@ -280,6 +280,12 @@ Agreed with the owner, December 2026:
 - **Offline is a senior inspector on the phone who can't see the camera.** It asks, listens, reads back and follows up on answers. Anything needing eyes is saved for when there's signal.
 - **Quiet button** at any time. Sensitive questions, such as whether the insured should have noticed the damage, only ever go on the screen.
 
+**Added after the first iPhone run, December 2026**
+- **One link per inspection** opens the same app on that job. The app and voice model stay on the phone between jobs; new versions arrive in the background, never mid-inspection.
+- **Inspector leads (owner's idea).** An experienced inspector talks and shoots at their own pace ("bedroom one, wide", "left wall three point six") or taps a label after the photo. The same checklist fills in behind them. It speaks up when they leave a room with something missing, and again before they leave the house. Safety warnings interrupt straight away.
+- **One checklist, either way.** Speak first and the app stays quiet; stop and it asks the next missing item. Build the checklist for both from the start of phase 2.
+- **Suggested taps:** likely answers come first, never pre-selected. Measurements, moisture readings and cause are never suggested.
+
 ## 7. Offline voice test
 
 Built December 2026: `/voice-test` (tech spec §31). One wet room, 18 steps, no signal needed.
