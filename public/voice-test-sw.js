@@ -23,7 +23,7 @@ async function prepare(files, port) {
   try {
     const cache = await caches.open(name)
     const page = await fetch(PAGE, { cache: 'reload', credentials: 'include' })
-    if (!good(page)) throw new Error('Sign in to IRC first, then try again.')
+    if (!good(page)) throw new Error('The page did not download. Check your signal and try again.')
     const html = await page.clone().text()
     await cache.put(PAGE, page)
     // Kept by path: the address can carry a version after a "?"

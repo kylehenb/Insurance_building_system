@@ -5319,7 +5319,7 @@ Pictures by text (MMS) are noted, not shown; a text's job can't be changed from 
 *Owner: Kyle Bindon — Insurance Repair Co, Perth WA*
 ## 31. Offline voice test (`app/voice-test`, `lib/guided-voice`)
 
-Built Dec 2026 to find out whether a guided inspection can be spoken with no signal (plan: `docs/guided-inspections-plan.md`). A test, separate from the field app: it touches no job, saves nothing to IRC and makes no AI request, so it has no permission, activity entry or `trackAi`. Signed-in users only; linked from the phone view's More page.
+Built Dec 2026 to find out whether a guided inspection can be spoken with no signal (plan: `docs/guided-inspections-plan.md`). A test, separate from the field app: it touches no job, saves nothing to IRC and makes no AI request, so it has no permission, activity entry or `trackAi`. Opens without signing in (`proxy.ts`), as it holds nothing private; linked from the phone view's More page.
 
 - **Flow** (`app/voice-test/run.ts`): speak a question → listen → read the answer back → 1.7 s to say "no, three point nine" → next. Commands: go back, say that again, skip that, quiet mode. Tapping or typing works throughout; `screenOnly` questions are never spoken. Locking the phone or switching away pauses it. Photos are shown, not kept. Results (what it heard, right first time, a Wrong tick) stay in the phone's `localStorage` and are sent by the person with Share.
 - **Questions** (`questions.ts`): one wet room from the playbook.

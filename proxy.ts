@@ -65,7 +65,10 @@ export async function proxy(request: NextRequest) {
     // The phone app's service worker and manifest: fetched by the browser
     // itself (no redirect allowed); they hold nothing private
     pathname === "/phone-sw.js" ||
-    // The offline voice test's, the same
+    // The offline voice test: no jobs, no accounts, nothing sent or saved to
+    // IRC, and it has to open with no signal (tech spec §31)
+    pathname === "/voice-test" ||
+    pathname.startsWith("/voice-test/") ||
     pathname === "/voice-test-sw.js" ||
     pathname === "/phone.webmanifest";
 
