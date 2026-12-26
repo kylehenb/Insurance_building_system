@@ -1,0 +1,254 @@
+# Guided inspections: review of past jobs and first water damage playbook
+
+Status: draft for the owner to correct. Nothing here is built. Written December 2026.
+
+**Goal:** an inexperienced inspector is walked through a whole inspection by a live AI, or by the same app on its own when there's no signal. The report, labelled photos, mud map and scope come out the other end.
+
+**What was read:** IRC jobs only (no Midcity): the dictated notes, causes, scopes and photo labels, plus insurer and broker emails found by keyword. Photos were counted by label and mostly not looked at. Groupings by cause are a reading of each report, so correct any that are wrong. Lines marked **(check)** are drafted from general knowledge or from a single job, not an established IRC habit.
+
+---
+
+## 1. What past jobs show
+
+### Water jobs lodged as Escape of Liquids (25 with full notes)
+
+| What it really was | Jobs | Examples |
+|---|---|---|
+| Burst pipe in a wall, slab or roof space | 8 | IRC1031, 1046, 1056, 1057, 1074, 1076, 1082, 1085 |
+| Failed hose, fitting or appliance in a cabinet | 7 | IRC1013, 1023, 1025, 1062, 1080, 1083, 1087 |
+| Shower or bath leaking over time (waterproofing or seals) | 5 | IRC1058, 1063, 1067, 1071, 1088 |
+| Overflow (tap left on, blocked drain, sewage) | 3 | IRC1050, 1052, 1068 |
+| Really a roof problem (box gutter) | 1 | IRC1035 |
+| Waiting on a plumber | 1 | IRC1075 |
+
+### Jobs lodged as Storm or Rainwater (35 with full notes)
+
+| What it really was | Jobs |
+|---|---|
+| Water in through the roof, gutters, flashings or skylight | 14 |
+| Wind damage to outside items (fences, doors, patios, windows, shutters) | 14 |
+| Not storm: soil pressure, old paint, failed adhesive, or no damage found | 5 |
+| Really a burst pipe (IRC74671) | 1 |
+| Notes match another job, so left out (IRC1001) | 1 |
+
+**Lesson: the claim type on the order can be wrong.** The playbook has to work out the event on site and not trust the label.
+
+### Most common repairs on water jobs (33 with a scope)
+
+| Repair | Jobs |
+|---|---|
+| Paint walls | 25 |
+| Disconnect and reconnect plumbing, power or appliances | 20 |
+| Strip wet wall plaster, dry, re-plaster | 19 |
+| Cabinets or vanity | 17 |
+| Skirtings | 17 |
+| Hard flooring | 12 |
+| Carpet | 11 |
+| Kickboards | 10 |
+| Internal doors | 9 |
+| Furniture moves | 9 |
+
+Kitchen, bathroom or laundry, plus the rooms sharing a wall with them, cover most of the work.
+
+### Photos
+
+| | Water jobs | Storm jobs |
+|---|---|---|
+| Jobs with photos | 32 | 45 |
+| Median photos | 44 | 33 |
+| With a photo labelled as a moisture reading | 25 | 8 |
+| With a mud map or floor plan | 16 | 13 |
+
+Labels undercount: many older photos have none.
+
+### What insurers and brokers came back asking
+Each of these is something to settle before leaving site.
+
+| They asked | Job | Playbook step |
+|---|---|---|
+| How long has it been occurring, and on what evidence? (policy start date matters) | IRC1068, 1084, 1088 | Age-of-damage evidence, every job |
+| Should the insured have noticed? How long did the flaking paint take? | IRC1082 | Awareness question, with a photo of every visible sign |
+| Same event, or separate ones? | IRC1015, 1077 | Ask for the date first noticed, **per room** |
+| Was the crack there before the plumber, or caused by them? | IRC1009 | Close-ups of every plumber's opening and the tiles around it |
+| Cabinets are still wet and aren't in the report or quote | IRC1076 | Check every cabinet base, back and kickboard on the water path |
+| Extra damage to laundry cabinets; where flooring is cut off | IRC1050 | Same check, plus agreed cut-off points with photos |
+| Is the bathroom door swollen? Is the benchtop really unaffected? | IRC1080 | Record "checked, no damage", not only damage |
+| Vinyl can't be matched | IRC1052 | Product, age, spare stock, and where it joins other rooms |
+| Carpet type can't be told from photos | IRC1010, 1074 | Close-up of the pile and backing |
+| Label the photos in the report correctly | IRC1040 | Label at capture, by room and step |
+
+---
+
+## 2. How the playbook is built
+
+A small tree that pulls in reusable blocks. Each job stacks the blocks that apply.
+
+1. **Every job** (the trunk)
+2. **Event:** what let the water in
+3. **Room:** each affected room, and each room sharing a wall, floor or ceiling with it
+4. **Material:** walls, floors, cabinets, ceilings, doors
+5. **Finding:** a specific sign that triggers extra steps
+6. **Finish check:** can't be marked complete until each item is captured, or marked "couldn't" with a reason
+
+Every step holds: what to say, the proof needed (photo, number, choice or voice note), when it applies, and what it unlocks. Live AI and offline mode read the same steps.
+
+**Safety is set by the app, not the AI.** Roof, ladder and roof space steps only appear for people marked as trained. Water near power, a sagging ceiling, suspected asbestos or sewage stops the steps for that area and gives a safe alternative.
+
+---
+
+## 3. Water damage playbook, draft 1
+
+### A. Every job
+1. Safety check and sign.
+2. Permission to record from everyone present.
+3. Front of the property, with the number visible.
+4. Property: storeys, wall type, roof cover, slab or stumps, approximate age, condition.
+5. Person met, and whether they are owner, tenant or other.
+6. Their account in their own words:
+   - what happened, and when it was **first noticed, room by room**
+   - what's been repaired, by whom, and any report or invoice (photograph it)
+   - whether restorers attended, and what they removed or dried
+   - earlier leaks, claims, renovations or repairs in the area
+7. Make safe done? Specialist report obtained?
+
+### B. Find the event
+
+| Question | If yes, go to |
+|---|---|
+| Hose, filter, tap or appliance failed inside a cabinet? | B1 |
+| Plumber found or repaired a burst pipe? | B2 |
+| Damage beside or below a shower or bath, with no burst pipe found? | B3 |
+| Tap left on, blocked drain or sewage? | B4 |
+| Worse when it rains, or damage starts at the ceiling with roof above? | Storm playbook |
+| Can't tell | B5 |
+
+**B1. Hose, fitting or appliance**
+- Photograph the failed part, or its replacement. New parts beside old ones support the account.
+- Follow the water out of the cabinet: base, back, sides, kickboards, floor, next rooms.
+
+**B2. Burst pipe**
+- Photograph every opening the plumber made, wide and close, with a tape. Include surrounding tiles, inside and outside.
+- Ask why it was opened from that side. (IRC1082's report had to cover this.)
+- Is the repair finished, or were pipes rerouted?
+- Separate **water damage** from **damage caused by gaining access**.
+- Hot water pipe or unit in the roof space: check ceilings, then the storey below.
+
+**B3. Shower or bath leaking over time**
+
+The key test, used on IRC1058, 1063 and 1088: readings at the mixer, shower rose, breech and pipe runs, then at floor level and up the wall in steps on the **other side** of the shower wall.
+
+| Pattern | Points to |
+|---|---|
+| Dry at the plumbing, wet low down (to about 600 mm) | Waterproofing or shower enclosure |
+| Wet around the mixer, breech or pipe run | Pipe or fitting |
+| Starts at the bath lip | Bath-to-tile join |
+
+- Photograph grout, silicone, screen seals, floor waste and any gaps.
+- Upstairs bathroom over a damaged ceiling: with permission, run the shower, then the bath, then put water on the floor around penetrations, one at a time, watching below. (How IRC1067 was found.)
+- No leak detection report? Flag that one is needed.
+
+**B4. Overflow or sewage**
+- What blocked, who cleared it, and how far the water went.
+- Height of the shower hob or lip, and floor level against the next room.
+- Swelling from the top down supports an overflow (IRC1050).
+- Sewage: gloves and boots, no kneeling, note everything porous it touched.
+
+**B5. Can't tell**
+- Wide, medium and close photos, readings around the area, and what's behind, above and beside it.
+- Say what was ruled out. "Unsure" is a valid answer.
+
+### C. Each affected room
+1. Name the room and take a wide photo from two opposite corners.
+2. Length, width and ceiling height.
+3. Which doors lead where (for the mud map).
+4. A dry reading on an unaffected wall of the same material. **(check)**
+5. Readings on affected walls: just above the skirting, then upwards until dry. Photograph the meter on the wall.
+6. Record the wet height, length and area.
+7. Run the material blocks that apply.
+8. Check the other side of every wet wall. **Record dry rooms as checked**, with a reading (as on IRC1085).
+
+### D. Materials
+
+| Material | Capture |
+|---|---|
+| **Plastered brick wall** | Blistering, wet height, area. Small and low (about 100 mm) may dry naturally; larger areas are stripped (IRC1080). |
+| **Plasterboard wall** | Softness, mould, bottom edge. Can the cavity be seen? If not, say so. |
+| **Skirting** | Material, profile, height x thickness, length affected, removed by whom. Mould behind it. |
+| **Timber floor, stuck down** | Solid or engineered, board width and thickness, cupping, tenting, drummy when tapped, total connected area. |
+| **Hybrid, vinyl or laminate** | Which one (photo of an edge), lifting, smell, beading, whether water could be underneath. |
+| **Carpet** | Close-up of pile and backing, underlay, joins, area, removed or still down. |
+| **Tiles** | Size, loose or cracked, spare tiles on site. |
+| **Cabinets or vanity** | Every carcass, back, end panel, kickboard, door and drawer: affected or not. Lengths. Benchtop material, and whether it survives removal. |
+| **Ceiling** | Stain, sag, cracks, cornice, insulation, light fittings. Don't stand under a sagging ceiling. |
+| **Internal door** | Size, hollow or solid, swelling at the base, frame corrosion. |
+| **Every material** | Can it be matched? Where would a repair stop? |
+
+### E. Findings that add steps
+
+| If you see | Also do |
+|---|---|
+| Mould | Photo with scale, area, what's behind it |
+| Rusted door frame | Suggests a long-term leak: photograph it, ask when it was noticed |
+| White powder on brick, tile or grout | Suggests repeated damp: photograph, check outside |
+| Old patching or paint over cracks | Suggests earlier damage: ask who did it and when |
+| Musty smell, nothing visible | Readings, beading and skirting edges, inside cabinets |
+| Clean, fresh damage | Record it: supports a recent event |
+| Flooring runs into other rooms | Measure the whole connected area |
+| Appliances, power points or plumbing in the way | List each one to disconnect and reconnect |
+| Heavy or special furniture | Photograph and list |
+
+### F. Before leaving
+The three questions every IRC report answers:
+1. Is it consistent with the claim?
+2. Was it one event, or over time? **How long, and what shows that?**
+3. Would the insured have been aware? What was visible, and since when?
+
+The inspector supplies the evidence. AI suggests an answer. The owner decides.
+
+Then:
+- every room on the water path is marked affected or checked dry
+- every affected item has a photo and a measurement
+- pre-existing and maintenance items are listed separately
+- the mud map has the leak marked
+- anything unclear goes to the owner **while the inspector is still there**
+
+---
+
+## 4. Mud maps
+
+**What IRC does now:** 16 of 32 water jobs have one. Of the five looked at for this review, four came from a room scanning app and one is marked up on the builder's plans. Several mark the leak with a red X and shade the affected area.
+
+**Recommendation: the app draws the map from answers, not from video.** For each room:
+- length and width
+- the door you came in by: which wall, and how far along
+- which room each other door leads to
+- anything not a simple rectangle is split into two
+
+The app places each new room against the one it was entered from. The inspector can drag a room if it's off, then tap to mark the leak and shade the damage.
+
+- **It works offline with no AI,** because it's arithmetic and drawing.
+- **No video needed.** Doorway and corner photos are the backup for checking.
+- **Live AI makes it faster:** it asks for the sizes, hears the answers and fills them in. It shouldn't guess sizes or layout from the picture.
+- **The same sizes feed the scope:** floor, wall and ceiling areas and skirting lengths.
+- **Errors show up.** If rooms overlap or leave a gap, the app asks for one check.
+
+**Where it's weak:** curved or angled walls, large open-plan areas, split levels and small nooks. For those, keep the scanning app or a photo of the house plans, and attach that.
+
+**How to test it:** redraw three past jobs from room sizes and doors, and compare with their scans.
+
+---
+
+## 5. Questions for the owner
+1. What meter reading counts as wet on plastered brick, plasterboard and timber? Notes give results such as "up to 100%" and "14%", but no cut-off.
+2. When do you strip plaster and when do you let it dry: height, area, or both?
+3. When do you replace a whole connected floor, and when only part?
+4. Which steps should an untrained inspector never do?
+5. What makes you ask for leak detection, an electrician or a roof report?
+6. What do you check that isn't written anywhere above?
+
+## 6. Next
+1. Owner corrects section 3 and answers section 5.
+2. Talk aloud on the next few water jobs. Compare what was said with this draft.
+3. Turn the corrected draft into steps the app can read.
+4. Test it live and offline on the same rooms.
+5. Then the storm playbook: roof water first, then wind damage.
