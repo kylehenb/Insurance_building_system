@@ -227,14 +227,38 @@ Then:
 The app places each new room against the one it was entered from. The inspector can drag a room if it's off, then tap to mark the leak and shade the damage.
 
 - **It works offline with no AI,** because it's arithmetic and drawing.
-- **No video needed.** Doorway and corner photos are the backup for checking.
+- **No video needed.** Doorway and corner photos show how the rooms join.
 - **Live AI makes it faster:** it asks for the sizes, hears the answers and fills them in. It shouldn't guess sizes or layout from the picture.
 - **The same sizes feed the scope:** floor, wall and ceiling areas and skirting lengths.
 - **Errors show up.** If rooms overlap or leave a gap, the app asks for one check.
 
 **Where it's weak:** curved or angled walls, large open-plan areas, split levels and small nooks. For those, keep the scanning app or a photo of the house plans, and attach that.
 
-**How to test it:** redraw three past jobs from room sizes and doors, and compare with their scans.
+### Test on five past jobs (December 2026)
+
+Answers were written down before each scan was opened, then compared. Some of these reports had been read earlier in the review, so the photo-only round wasn't fully blind. The photos were taken by an experienced inspector, the photos were chosen by hand, and this wasn't the live AI.
+
+| Job | What was used | Layout | Sizes |
+|---|---|---|---|
+| IRC1031 | Photos, report, scope, site sizes | Right, including the angled shower wall | Within 7% per wall, but the whole map about 1 m too long |
+| IRC1071 | Photos, report, scope | Right; both main shared wet walls found | None recorded, so not tested |
+| IRC1088 | Photos only | Right | Wall lengths out by 10 to 22% |
+| IRC1080 | Photos only | Right | Wall lengths out by 1 to 13% |
+| IRC1074 | Photos, laundry size from notes | Main rooms right; missed a bedroom beside the laundry | Not comparable (open plan) |
+
+**What each source is good for**
+- **Photos:** which rooms join, where doors and windows are. Not sizes.
+- **Site sizes:** scale. Length and width alone don't say which way round a room sits.
+- **Report:** shared walls. "Wet wall adjoining the ensuite" ties two rooms together.
+- **Scope:** checks sizes. IRC1031's skirting length showed which bedroom wall was 3.9 m.
+
+**Wet walls as a clue:** damage on both sides of a wall suggests a shared wall. It isn't proof, because water also travels along floors and down from above. A door, photo or matching wall length has to agree, otherwise the app asks.
+
+**What went wrong:** on IRC1031 the shower pushes about 0.9 m into the theatre, and one length and width per room can't show that. So for any room that isn't a plain rectangle, ask for the length of each wall on the notch.
+
+**So each room needs:** length and width, notch walls if any, a photo from the doorway looking in, a photo from the far corner looking back at the door, and which walls are wet and what's behind them.
+
+**Two stages:** the app draws a rough map on site from sizes and doors, with no signal needed. Once there's signal, AI checks it against the photos, report and scope, and lists anything that disagrees for the inspector to fix, ideally before leaving.
 
 ---
 
@@ -250,5 +274,5 @@ The app places each new room against the one it was entered from. The inspector 
 1. Owner corrects section 3 and answers section 5.
 2. Talk aloud on the next few water jobs. Compare what was said with this draft.
 3. Turn the corrected draft into steps the app can read.
-4. Test it live and offline on the same rooms.
+4. Test it live and offline on the same rooms, mud map included.
 5. Then the storm playbook: roof water first, then wind damage.
