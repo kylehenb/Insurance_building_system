@@ -323,6 +323,18 @@ The rest are asked again. Every answer is read back, so a wrong one can be corre
 
 Measured again with computer-made voices, now including full sentences (quiet, right first time): sizes 63% before, 90% after; other answers 38% before, 80% after; none wrong. Those sentences were used to make the changes, so expect a real run to be lower.
 
+**Second iPhone run (quiet room):** 10 of 11 spoken answers right first time, none kept wrong, 2 tapped, 3 min 57 s. The 0.5 lens worked. This meets the quiet-room pass mark; the noisy run is still to do.
+
+**Speed (owner's concern: many rooms will take too long).** Estimated from the length of the recorded lines, in that run:
+
+| | Seconds | Idea |
+|---|---|---|
+| Asking the questions aloud | About 57 | Full wording in the first room, then short: "Left wall?" |
+| Reading answers back and waiting for a "no" | About 35 | Show the answer large with a soft click; speak it only when unsure. "No, three point nine" still works during the next question |
+| Everything else: walking, measuring, photos, describing | About 145 | Inspector leads; several answers in one sentence; skip what earlier answers rule out |
+
+With less read aloud, a wrong size is easier to miss, so end each room with one screen of its sizes to check. Decide after trying it (owner: a tweak for later).
+
 **Still to improve**
 - **Training on real voices.** The speech model can be trained further on recordings of Australian inspectors giving these answers, and would still run offline. It needs recordings from several people, with their permission. Decide after the second iPhone run.
 - **A natural voice.** The app plays recorded lines, so they can be re-recorded by a person or a better computer voice without changing how it works. Live AI brings its own voice.
