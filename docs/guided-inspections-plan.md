@@ -305,6 +305,24 @@ The rest are asked again. Every answer is read back, so a wrong one can be corre
 **Pass mark (suggested):** 9 in 10 answers right first time in a quiet room, 8 in 10 in a noisy one, and no wrong size kept without the inspector noticing.
 **If it fails:** on accuracy, try a larger speech model or earbuds. On stalling or battery, build a proper phone app, which has better access to the phone's own offline speech.
 
+**First iPhone run (26 December 2026, quiet room, offline):** 6 of 10 spoken answers right first time, 1 corrected, none kept wrong, 0.24 s to understand each. The camera, microphone and speech ran together without stalling. What went wrong, and what changed:
+
+| Owner's result | Change |
+|---|---|
+| Sentences ("it's about three metres", "yes, one wall") were asked again; short answers did better | It now picks the answer out of a sentence |
+| "Metres" was heard as "minutes", "meres" or "mas" | Those count as metres after a number |
+| A pause after "three point" cut the answer off | It waits a second for the rest |
+| Photos at 1.0 zoom don't fit a room; bathrooms and WCs are hopeless | Uses the iPhone's 0.5 lens, with a 1x button; the screen shows the whole photo |
+| The voice is robotic | Later: see below |
+
+Measured again with computer-made voices, now including full sentences (quiet, right first time): sizes 63% before, 90% after; other answers 38% before, 80% after; none wrong. Those sentences were used to make the changes, so expect a real run to be lower.
+
+**Still to improve**
+- **Training on real voices.** The speech model can be trained further on recordings of Australian inspectors giving these answers, and would still run offline. It needs recordings from several people, with their permission. Decide after the second iPhone run.
+- **A natural voice.** The app plays recorded lines, so they can be re-recorded by a person or a better computer voice without changing how it works. Live AI brings its own voice.
+
+**Rule for every photo step from here on:** room photos on the 0.5 lens, 1x for close-ups, nothing cropped on screen.
+
 ## 8. Which live AI
 
 Checked 26 December 2026, from search results. The vendors' own pages couldn't be opened from the build session, so confirm prices before signing up.

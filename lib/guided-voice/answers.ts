@@ -35,6 +35,11 @@ export function sayWhole(n: number): string[] {
   return out
 }
 
+/** How "metres" and "millimetres" come out of the speech model in real voices
+ * (the first iPhone test): after a number, they mean the unit. */
+const METRES_HEARD = ['meters', 'meres', 'minutes', 'mes', 'mas']
+const MM_HEARD = ['mil', 'mill', 'millimeters', 'mill minutes', 'mill meres', 'minute mes']
+
 function metrePhrases(min: number, max: number, precise: boolean): Phrase[] {
   const out: Phrase[] = []
   const add = (say: string, cm: number) => out.push({ say, value: cm / 100 })
@@ -43,7 +48,7 @@ function metrePhrases(min: number, max: number, precise: boolean): Phrase[] {
     const part = cm % 100
     const w = ONES[whole] ?? under100(whole)
     if (!part) {
-      add(`${w} meters`, cm)
+      for (const u of METRES_HEARD) add(`${w} ${u}`, cm)
       if (whole === 1) for (const s of ['a meter', 'one meter']) add(s, cm)
       if (precise) add(w, cm)
       continue
@@ -53,7 +58,7 @@ function metrePhrases(min: number, max: number, precise: boolean): Phrase[] {
     for (const s of starts) {
       const lead = s === 'point' ? 'point' : `${s} point`
       add(`${lead} ${digits}`, cm)
-      add(`${lead} ${digits} meters`, cm)
+      for (const u of METRES_HEARD) add(`${lead} ${digits} ${u}`, cm)
       if (part > 10 && part % 10) add(`${lead} ${under100(part)}`, cm)
     }
     if (whole && part >= 10) {
@@ -77,7 +82,7 @@ function numberPhrases(kind: AnswerKind): Phrase[] {
       for (const s of sayWhole(mm)) {
         if (mm < 1000 && !s.includes('hundred')) continue
         out.push({ say: s, value: mm / 1000 })
-        if (mm % 50 === 0) out.push({ say: `${s} mil`, value: mm / 1000 }, { say: `${s} millimeters`, value: mm / 1000 })
+        if (mm % 50 === 0) out.push(...MM_HEARD.map(u => ({ say: `${s} ${u}`, value: mm / 1000 })))
       }
     }
     return out
@@ -85,12 +90,12 @@ function numberPhrases(kind: AnswerKind): Phrase[] {
   if (kind.type === 'millimetres') {
     const out: Phrase[] = []
     for (let mm = kind.min; mm <= kind.max; mm += mm < 200 ? 1 : 5) {
-      for (const s of sayWhole(mm)) out.push({ say: s, value: mm }, { say: `${s} mil`, value: mm }, { say: `${s} millimeters`, value: mm })
+      for (const s of sayWhole(mm)) out.push({ say: s, value: mm }, ...MM_HEARD.map(u => ({ say: `${s} ${u}`, value: mm })))
       if (mm % 10 === 0 && mm < 1000) out.push({ say: `${under100(mm / 10 < 100 ? mm / 10 : 0)} centimeters`, value: mm })
     }
     if (kind.max >= 300) {
       for (const p of metrePhrases(Math.max(0.3, kind.min / 1000), kind.max / 1000, false)) {
-        if (/meter/.test(p.say)) out.push({ say: p.say, value: Math.round((p.value as number) * 1000) })
+        if (/ meters?\b/.test(p.say)) out.push({ say: p.say, value: Math.round((p.value as number) * 1000) })
       }
     }
     return out

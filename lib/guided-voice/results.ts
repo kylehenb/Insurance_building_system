@@ -16,24 +16,31 @@ export type Result = {
   /** What the phone heard each time, for finding out why it missed. */
   heard: string[]
   ms: number | null
+  /** Tapped: while it was still asking, or how long it had been listening. */
+  tapped?: string
 }
 
-export type Run = { at: string; place: string; seconds: number; results: Result[]; description?: { text: string; seconds: number } }
+export type Run = { at: string; place: string; seconds: number; results: Result[]; description?: { text: string; seconds: number }
+  /** Picture size, and the lens used for the last photo. */
+  camera?: string
+  lens?: string
+}
 
 export const firstTime = (r: Result) => r.how === 'voice' && !r.retries && !r.corrected && !r.wrong
 
-/** Only spoken questions count: photos, the screen-only one and quiet mode don't. */
+/** Spoken questions only: photos, the screen-only one and any tapped without speaking don't count as asked. */
 export function score(run: Run) {
   const spoken = run.results.filter(r => {
     const q = QUESTIONS.find(x => x.id === r.id)
     return q?.step === 'answer' && !q.screenOnly && r.how !== 'skipped' && (r.how === 'voice' || r.heard.length > 0)
   })
+  const tapped = run.results.filter(r => r.how === 'tapped' && QUESTIONS.some(q => q.id === r.id && q.step === 'answer' && !q.screenOnly))
   const times = spoken.flatMap(r => (r.ms === null ? [] : [r.ms]))
   return {
     asked: spoken.length,
     first: spoken.filter(firstTime).length,
     wrong: spoken.filter(r => r.wrong).length,
-    tapped: spoken.filter(r => r.how === 'tapped').length,
+    tapped: tapped.length,
     ms: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null,
   }
 }
@@ -48,11 +55,12 @@ export function valueText(r: Result): string {
 export function report(run: Run, device: string): string {
   const s = score(run)
   const lines = [
-    `Voice test, ${run.place}: ${s.first} of ${s.asked} right first time, ${s.wrong} kept wrong, ${s.tapped} tapped instead`,
+    `Voice test, ${run.place}: ${s.first} of ${s.asked} spoken answers right first time, ${s.wrong} kept wrong, ${s.tapped} answers tapped`,
     `${Math.floor(run.seconds / 60)} min ${run.seconds % 60} s${s.ms === null ? '' : `, ${s.ms} ms to understand each answer`}`,
     device,
     '',
-    ...run.results.map(r => `${r.id}: ${valueText(r)} [${r.how}${r.retries ? `, asked again ${r.retries}x` : ''}${r.corrected ? ', corrected' : ''}${r.wrong ? ', WRONG' : ''}] heard: ${r.heard.join(' / ') || '-'}`),
+    ...(run.camera ? [`camera: ${run.camera}, lens: ${run.lens ?? 'no photo taken'}`] : []),
+    ...run.results.map(r => `${r.id}: ${valueText(r)} [${r.how}${r.tapped ? ` ${r.tapped}` : ''}${r.retries ? `, asked again ${r.retries}x` : ''}${r.corrected ? ', corrected' : ''}${r.wrong ? ', WRONG' : ''}] heard: ${r.heard.join(' / ') || '-'}`),
   ]
   if (run.description) lines.push('', `Description (${run.description.seconds} s), rough: ${run.description.text || '-'}`)
   return lines.join('\n')

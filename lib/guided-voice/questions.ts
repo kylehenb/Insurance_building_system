@@ -43,7 +43,13 @@ export const QUESTIONS: Question[] = [
   { id: 'door-offset', step: 'answer', ask: 'How far is the doorway from the corner on your left?', kind: { type: 'metres', min: 0, max: 8 } },
   { id: 'ceiling', step: 'answer', ask: 'How high is the ceiling?', kind: { type: 'metres', min: 2, max: 5 } },
   { id: 'photo-back', step: 'photo', ask: 'Go to the far corner and point the camera back at the door. Say ready to take the photo.' },
-  { id: 'wet', step: 'answer', ask: 'Is any wall wet or damaged?', kind: { type: 'choice', options: YES_NO } },
+  { id: 'wet', step: 'answer', ask: 'Is any wall wet or damaged?', kind: {
+    type: 'choice',
+    options: [
+      { ...YES_NO[0], say: [...YES_NO[0].say, 'yes one wall', 'one wall', 'yes two walls', 'two walls', 'yes a few walls'] },
+      { ...YES_NO[1], say: [...YES_NO[1].say, 'all dry', "it's all dry", 'no damage'] },
+    ],
+  } },
   {
     id: 'which-wall', step: 'answer', onlyIfWet: true,
     ask: 'Which wall is worst, as you look in from the door? Left, right, far wall or door wall?',

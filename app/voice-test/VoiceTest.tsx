@@ -5,7 +5,7 @@ import { asCommand } from '@/lib/guided-voice/answers'
 import { DOWNLOAD_MB, DOWNLOADS, VOICE_FILES } from '@/lib/guided-voice/protocol'
 import { QUESTIONS } from '@/lib/guided-voice/questions'
 import { firstTime, report, score, valueText, type Run } from '@/lib/guided-voice/results'
-import { loadVoice, startWorker, VoiceRun, type Tap, type View } from './run'
+import { loadVoice, startWorker, VoiceRun, type Tap, type Lens, type View } from './run'
 import './voice-test.css'
 
 type Setup = 'checking' | 'needed' | 'downloading' | 'ready'
@@ -144,6 +144,7 @@ export default function VoiceTest() {
           view={view}
           tap={tap}
           resume={() => { void audio.current?.resume(); void run.current?.start() }}
+          lens={l => void run.current?.useLens(l)}
           stop={() => { run.current?.end(); run.current = null; setView(null) }}
         />
       )}
@@ -180,6 +181,7 @@ export default function VoiceTest() {
               <section>
                 <h2>Things you can say</h2>
                 <ul>
+                  <li>Whole sentences are fine: “it’s about three point six metres”</li>
                   <li>“Three point six” or “three thousand six hundred”</li>
                   <li>“No, three point nine” when it reads back wrong</li>
                   <li>“Say that again”, “go back”, “skip that”, “quiet mode”</li>
@@ -209,7 +211,7 @@ export default function VoiceTest() {
   )
 }
 
-function Ask({ view, tap, resume, stop }: { view: View; tap: (t: Tap) => void; resume: () => void; stop: () => void }) {
+function Ask({ view, tap, lens, resume, stop }: { view: View; tap: (t: Tap) => void; lens: (l: Lens) => void; resume: () => void; stop: () => void }) {
   const [typed, setTyped] = useState('')
   const q = view.question
   const kind = q?.step === 'answer' ? q.kind : null
@@ -241,6 +243,12 @@ function Ask({ view, tap, resume, stop }: { view: View; tap: (t: Tap) => void; r
         <p className={`vt-status vt-${view.phase}`} role="status"><i aria-hidden />{STATUS[view.phase]}{view.note ? `. ${view.note}` : ''}</p>
         {q && <h1>{q.ask}</h1>}
         {view.answer && <p className="vt-answer">{view.answer}</p>}
+        {q?.step === 'photo' && view.lens && (
+          <div className="vt-choices vt-lens" role="group" aria-label="Lens">
+            <button aria-pressed={view.lens === 'wide'} aria-label="Wide, 0.5x" onClick={() => lens('wide')}>0.5x</button>
+            <button aria-pressed={view.lens === 'normal'} aria-label="Normal, 1x" onClick={() => lens('normal')}>1x</button>
+          </div>
+        )}
         {q?.step === 'photo' && <button className="vt-shutter" aria-label="Take the photo" onClick={() => tap({ type: 'take' })} />}
         {kind?.type === 'choice' && (
           <div className="vt-choices">
@@ -290,8 +298,8 @@ function Results({ run, close, change }: { run: Run; close: () => void; change: 
   return (
     <main className="vt-page">
       <button className="vt-link" onClick={close}>Back</button>
-      <h1>{s.first} of {s.asked} right first time</h1>
-      <p>{run.place}. {Math.floor(run.seconds / 60)} min {run.seconds % 60} s{s.ms === null ? '' : `, ${(s.ms / 1000).toFixed(1)} s to understand each answer`}.</p>
+      <h1>{s.first} of {s.asked} spoken answers right first time</h1>
+      <p>{run.place}. {s.tapped > 0 && `${s.tapped} tapped, not counted. `}{Math.floor(run.seconds / 60)} min {run.seconds % 60} s{s.ms === null ? '' : `, ${(s.ms / 1000).toFixed(1)} s to understand each answer`}.</p>
       <p>Check each answer. Tap <b>Wrong</b> on any that isn’t what you said.</p>
       <div className="vt-results">
         {run.results.map(r => {

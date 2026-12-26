@@ -3,7 +3,7 @@
 import { answerPhrases, commandPhrases, correctionPhrases } from '@/lib/guided-voice/answers'
 import { CHUNK, Resampler, Segmenter } from '@/lib/guided-voice/audio'
 import { MEL_BANDS, melFeatures, SAMPLE_RATE } from '@/lib/guided-voice/features'
-import { matchPhrases, WordPieces, type Grammar } from '@/lib/guided-voice/match'
+import { matchPhrases, WordPieces, type Grammar, type Heard } from '@/lib/guided-voice/match'
 import type { FromWorker, ListenFor, SpeechFiles, ToWorker } from '@/lib/guided-voice/protocol'
 import { PHOTO_WORDS, QUESTIONS } from '@/lib/guided-voice/questions'
 
@@ -60,19 +60,28 @@ async function soundScores(audio: Float32Array) {
   return { scores: out.logprobs.data, frames: out.logprobs.dims[1] }
 }
 
+async function recognise(audio: Float32Array, grammar: Grammar): Promise<{ heard: Heard; ms: number }> {
+  const started = performance.now()
+  const { scores, frames } = await soundScores(audio)
+  return { heard: matchPhrases(scores, frames, words, grammar), ms: Math.round(performance.now() - started) }
+}
+
 const NOTHING: Grammar = { arcFrom: new Int32Array(0), arcTo: new Int32Array(0), arcPiece: new Int32Array(0), nodes: 1, ends: [] }
 
 let resampler: Resampler | null = null
 let waiting = new Float32Array(0)
 let state = new Float32Array(2 * 128)
 let context = new Float32Array(64)
-let listening: { id: number; what: ListenFor; grammar: Grammar | null; segments: Segmenter; text: string[]; spoke: boolean; quiet: number; samples: number } | null = null
+let listening: { id: number; what: ListenFor; grammar: Grammar | null; segments: Segmenter; text: string[]; spoke: boolean; quiet: number; samples: number; held: Held | null } | null = null
+/** Half-heard ("three point…"): wait a moment, as the rest may be coming. */
+type Held = { audio: Float32Array; heard: Heard; ms: number; until: number }
+const WAIT_FOR_REST_S = 1
 
 function startListening(id: number, what: ListenFor) {
   waiting = new Float32Array(0)
   state = new Float32Array(2 * 128)
   context = new Float32Array(64)
-  listening = { id, what, grammar: grammarFor(what), segments: new Segmenter(), text: [], spoke: false, quiet: 0, samples: 0 }
+  listening = { id, what, grammar: grammarFor(what), segments: new Segmenter(), text: [], spoke: false, quiet: 0, samples: 0, held: null }
 }
 
 async function voiceIn(chunk: Float32Array): Promise<number> {
@@ -112,15 +121,34 @@ async function takeAudio(samples: Float32Array, rate: number) {
       post({ type: 'speech', id: now.id })
     }
     if (event?.type === 'end') {
-      const started = performance.now()
-      const { scores, frames } = await soundScores(event.audio)
-      const heard = matchPhrases(scores, frames, words, now.grammar ?? NOTHING)
       if (now.what.mode === 'describe') {
+        const { heard } = await recognise(event.audio, NOTHING)
         if (heard.raw) now.text.push(heard.raw)
       } else {
-        listening = null
-        post({ type: 'heard', id: now.id, heard, ms: Math.round(performance.now() - started) })
+        const grammar = now.grammar ?? NOTHING
+        const before = now.held
+        let audio = event.audio
+        if (before) {
+          audio = new Float32Array(before.audio.length + event.audio.length)
+          audio.set(before.audio)
+          audio.set(event.audio, before.audio.length)
+        }
+        let { heard, ms } = await recognise(audio, grammar)
+        // The first part may have been said to someone else
+        if (before && heard.result !== 'clear') {
+          const alone = await recognise(event.audio, grammar)
+          ms += alone.ms
+          if (alone.heard.result === 'clear') heard = alone.heard
+        }
+        if (heard.result !== 'clear' && !before) now.held = { audio, heard, ms, until: now.samples + WAIT_FOR_REST_S * SAMPLE_RATE }
+        else {
+          listening = null
+          post({ type: 'heard', id: now.id, heard, ms })
+        }
       }
+    } else if (now.held && now.samples > now.held.until && !now.segments.active) {
+      listening = null
+      post({ type: 'heard', id: now.id, heard: now.held.heard, ms: now.held.ms })
     }
     const seconds = now.samples / SAMPLE_RATE
     if (now.what.mode === 'describe' && ((now.spoke && now.quiet > DESCRIBE_QUIET_S) || seconds > DESCRIBE_MAX_S)) {
@@ -137,9 +165,8 @@ async function finish() {
   if (now?.what.mode !== 'describe') return
   const rest = now.segments.flush()
   if (rest) {
-    const { scores, frames } = await soundScores(rest)
-    const { raw } = matchPhrases(scores, frames, words, NOTHING)
-    if (raw) now.text.push(raw)
+    const { heard } = await recognise(rest, NOTHING)
+    if (heard.raw) now.text.push(heard.raw)
   }
   post({ type: 'described', id: now.id, text: now.text.join('. '), seconds: Math.round(now.samples / SAMPLE_RATE) })
 }

@@ -24,6 +24,7 @@ export type Heard = {
   /** What the model wrote with no limits, for checking misses. */
   raw: string
   fit: number
+  overall: number
   gap: number
 }
 
@@ -79,12 +80,29 @@ export class WordPieces {
   }
 }
 
+const NUMBER_WORDS = /^(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|half|points?)$/
+
+/** Numbers heard but left out of the answer: "three point" is not 3. */
+export function missedNumbers(raw: string, say: string): boolean {
+  const left = say.split(' ')
+  return raw.split(' ').some(w => {
+    if (!NUMBER_WORDS.test(w)) return false
+    const at = left.indexOf(w)
+    if (at >= 0) left.splice(at, 1)
+    return at < 0
+  })
+}
+
 const EXTRA_WORDS_COST = 5
 const EXTRA_FRAME_COST = 0.25
 /** Take the answer when it fits well, or fits roughly and nothing else is close.
+ * With other words around it ("it's about three metres"), the answer itself has
+ * to be plainer, or chatter gets taken for an answer. fit: the answer alone;
+ * overall: with everything else said counted against it.
  * Set by measuring synthetic voices, noise and unrelated chatter (Dec 2026). */
-export function isClear(fit: number, gap: number): boolean {
-  return (fit > -1.6 && gap > 0.7) || (fit > -3.5 && gap > 3)
+export function isClear(fit: number, overall: number, gap: number): boolean {
+  if ((overall > -1.6 && gap > 0.7) || (overall > -3.5 && gap > 3)) return true
+  return (fit > -0.9 && gap > 0.9) || (fit > -2 && gap > 9)
 }
 
 export function matchPhrases(logprobs: Float32Array, frames: number, wp: WordPieces, grammar: Grammar): Heard {
@@ -123,57 +141,77 @@ export function matchPhrases(logprobs: Float32Array, frames: number, wp: WordPie
     noise = Math.max(noise, quiet - EXTRA_WORDS_COST) + best[t] - EXTRA_FRAME_COST
     after[t] = Math.max(quiet, noise)
   }
-  const total = best.reduce((a, b) => a + b, 0)
 
   const { arcFrom, arcTo, arcPiece, nodes, ends } = grammar
   const arcs = arcFrom.length
   const said = new Float64Array(arcs).fill(-Infinity) // still saying this piece
   let node = new Float64Array(nodes).fill(-Infinity) // just finished a piece here…
   let nodePiece = new Int32Array(nodes).fill(-1) // …this one
+  // The frame each path's answer began, to judge the answer apart from the words before it
+  const saidFrom = new Int32Array(arcs)
+  let nodeFrom = new Int32Array(nodes)
+  let nextFrom = new Int32Array(nodes)
+  const pauseFrom = new Int32Array(nodes)
   const pause = new Float64Array(nodes).fill(-Infinity) // silence since then
   let nextNode = new Float64Array(nodes)
   let nextPiece = new Int32Array(nodes)
   const scores = new Float64Array(ends.length).fill(-Infinity)
+  const fits = new Float64Array(ends.length).fill(-Infinity)
+  const upTo = new Float64Array(frames + 1)
+  for (let t = 0; t < frames; t++) upTo[t + 1] = upTo[t] + best[t]
   for (let t = 0; t < frames; t++) {
     const row = t * V
     pause[0] = before[t]
+    pauseFrom[0] = t
     nextNode.fill(-Infinity)
     nextPiece.fill(-1)
     for (let a = 0; a < arcs; a++) {
       const f = arcFrom[a]
       const p = arcPiece[a]
       let s = said[a]
-      if (pause[f] > s) s = pause[f]
+      if (pause[f] > s) { s = pause[f]; saidFrom[a] = pauseFrom[f] }
       // The same piece twice needs a silence between, or it's one long piece
-      if (node[f] > s && nodePiece[f] !== p) s = node[f]
+      if (node[f] > s && nodePiece[f] !== p) { s = node[f]; saidFrom[a] = nodeFrom[f] }
       if (s === -Infinity) continue
       s += logprobs[row + p]
       said[a] = s
       const n = arcTo[a]
-      if (s > nextNode[n]) { nextNode[n] = s; nextPiece[n] = p }
+      if (s > nextNode[n]) { nextNode[n] = s; nextPiece[n] = p; nextFrom[n] = saidFrom[a] }
     }
     const b = logprobs[row + blank]
-    for (let n = 1; n < nodes; n++) pause[n] = Math.max(pause[n], node[n]) + b
+    for (let n = 1; n < nodes; n++) {
+      if (node[n] > pause[n]) { pause[n] = node[n]; pauseFrom[n] = nodeFrom[n] }
+      pause[n] += b
+    }
     ;[node, nextNode] = [nextNode, node]
     ;[nodePiece, nextPiece] = [nextPiece, nodePiece]
+    ;[nodeFrom, nextFrom] = [nextFrom, nodeFrom]
     for (let e = 0; e < ends.length; e++) {
-      const s = node[ends[e].node] + after[t + 1]
-      if (s > scores[e]) scores[e] = s
+      const n = ends[e].node
+      const s = node[n] + after[t + 1]
+      if (s <= scores[e]) continue
+      scores[e] = s
+      const from = nodeFrom[n]
+      fits[e] = (node[n] - before[from] - (upTo[t + 1] - upTo[from])) / (ends[e].words + 1)
     }
   }
-  const byValue = new Map<AnswerValue, { score: number; say: string; words: number }>()
+  const byValue = new Map<AnswerValue, { score: number; say: string; fit: number; words: number }>()
   ends.forEach((e, i) => {
     const known = byValue.get(e.value)
-    if (!known || scores[i] > known.score) byValue.set(e.value, { score: scores[i], say: e.say, words: e.words })
+    if (!known || scores[i] > known.score) byValue.set(e.value, { score: scores[i], say: e.say, fit: fits[i], words: e.words })
   })
 
   const ranked = [...byValue.entries()].sort((a, b) => b[1].score - a[1].score)
-  const none: Heard = { result: 'unclear', value: null, say: null, alternative: null, raw, fit: -Infinity, gap: 0 }
+  const none: Heard = { result: 'unclear', value: null, say: null, alternative: null, raw, fit: -Infinity, overall: -Infinity, gap: 0 }
   if (!ranked.length || !spoken) return none
   const [value, top] = ranked[0]
-  const second = ranked[1]
-  const fit = (top.score - total) / (top.words + 1)
+  // Part of the same number is no rival: "point five" inside "three point five"
+  const inside = (say: string) => typeof value === 'number' && ` ${top.say} `.includes(` ${say} `)
+  const second = ranked.slice(1).find(([, r]) => !inside(r.say))
+  const fit = top.fit
+  const overall = (top.score - upTo[frames]) / (top.words + 1)
   const lead = second ? top.score - second[1].score : Infinity
-  const result = isClear(fit, lead) ? 'clear' : fit > -3.5 ? 'unsure' : 'unclear'
-  return { result, value, say: top.say, alternative: second?.[0] ?? null, raw, fit, gap: lead }
+  const partial = typeof value === 'number' && missedNumbers(raw, top.say)
+  const result = isClear(fit, overall, lead) && !partial ? 'clear' : fit > -3.5 ? 'unsure' : 'unclear'
+  return { result, value, say: top.say, alternative: second?.[0] ?? null, raw, fit, overall, gap: lead }
 }

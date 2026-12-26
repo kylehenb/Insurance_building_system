@@ -59,6 +59,11 @@ export class Segmenter {
 
   constructor(private pauseMs = 700, private maxMs = 12000) {}
 
+  /** Someone is talking now. */
+  get active() {
+    return this.speaking
+  }
+
   push(chunk: Float32Array, voice: number): SegmentEvent | null {
     if (!this.speaking) {
       this.lead.push(chunk)

@@ -8,6 +8,10 @@ import type { Result, Run } from '@/lib/guided-voice/results'
 import { LINES, readBack } from '@/lib/guided-voice/speech'
 
 export type Phase = 'starting' | 'speaking' | 'listening' | 'hearing' | 'tap' | 'paused' | 'finished'
+export type Lens = 'wide' | 'normal'
+/** 4:3 like the phone's own photos: 16:9 cuts the top and bottom off a room. */
+const PICTURE = { width: { ideal: 1920 }, height: { ideal: 1440 } }
+
 export type View = {
   phase: Phase
   question: Question | null
@@ -18,6 +22,8 @@ export type View = {
   note: string | null
   quiet: boolean
   photo: string | null
+  /** Which lens, or null when the phone gives no choice. */
+  lens: Lens | null
   problem: string | null
 }
 
@@ -29,7 +35,7 @@ const CORRECT_WITHIN_MS = 1700
 class Stopped extends Error {}
 
 export class VoiceRun {
-  view: View = { phase: 'starting', question: null, step: 0, steps: questionsFor({}).length, answer: null, note: null, quiet: false, photo: null, problem: null }
+  view: View = { phase: 'starting', question: null, step: 0, steps: questionsFor({}).length, answer: null, note: null, quiet: false, photo: null, lens: null, problem: null }
   stream: MediaStream | null = null
   video: HTMLVideoElement | null = null
   readonly run: Run
@@ -46,7 +52,10 @@ export class VoiceRun {
   private generation = 0
   private spentMs = 0
   private startedAt = 0
+  private listenFrom: number | null = null
   private mic: AudioWorkletNode | null = null
+  private picture: MediaStream | null = null
+  private lenses: { wide?: string; normal?: string; zoom?: boolean } = {}
 
   constructor(
     private worker: Worker,
@@ -117,6 +126,7 @@ export class VoiceRun {
   /** Speaks, unless quiet. A tap cuts it short. The microphone is off meanwhile. */
   private async say(generation: number, lines: string[]) {
     this.stopListening()
+    this.listenFrom = null
     if (generation !== this.generation) throw new Stopped()
     if (this.view.quiet || this.events.some(e => e.from === 'tap')) return
     this.show({ phase: 'speaking' })
@@ -153,6 +163,7 @@ export class VoiceRun {
     this.active = listenFor.mode
     this.toWorker({ type: 'listen', id: this.listenId, listenFor })
     this.listening = true
+    this.listenFrom = performance.now()
     this.show({ phase: 'listening' })
   }
 
@@ -167,7 +178,7 @@ export class VoiceRun {
     const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
     if (session) session.type = 'play-and-record'
     const sound = { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-    const picture = { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }
+    const picture = { facingMode: 'environment', ...PICTURE }
     let problem: string | null = null
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: sound, video: picture })
@@ -189,16 +200,67 @@ export class VoiceRun {
       this.audio.createMediaStreamSource(this.stream).connect(this.mic)
     }
     this.show({ problem, quiet: this.mic ? this.view.quiet : true })
-    if (this.video) {
-      this.video.srcObject = this.stream
-      await this.video.play().catch(() => {})
+    const track = this.stream?.getVideoTracks()[0]
+    if (!track) return
+    this.picture = new MediaStream([track])
+    await this.showPicture()
+    await this.findLenses(track)
+    // Rooms need the 0.5x lens: at 1x a bathroom doesn't fit in the photo
+    if (this.lenses.wide || this.lenses.zoom) await this.useLens('wide')
+  }
+
+  /** iPhone lists each lens by name, once the camera is allowed. Others may offer zoom below 1. */
+  private async findLenses(track: MediaStreamTrack) {
+    const cameras = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === 'videoinput')
+    const wide = cameras.find(d => /ultra.?wide/i.test(d.label) && !/front/i.test(d.label))
+    const normal = cameras.find(d => /^back camera$/i.test(d.label)) ?? cameras.find(d => /back/i.test(d.label) && !/ultra|tele|dual|triple/i.test(d.label))
+    const zoom = (track.getCapabilities?.() as { zoom?: { min: number } } | undefined)?.zoom
+    this.lenses = wide && normal ? { wide: wide.deviceId, normal: normal.deviceId } : { zoom: !!zoom && zoom.min < 1 }
+  }
+
+  async useLens(lens: Lens) {
+    const now = this.picture?.getVideoTracks()[0]
+    if (!now) return
+    try {
+      if (this.lenses.zoom) {
+        const { min } = (now.getCapabilities() as { zoom: { min: number } }).zoom
+        await now.applyConstraints({ advanced: [{ zoom: lens === 'wide' ? min : 1 } as MediaTrackConstraintSet] })
+      } else {
+        const id = this.lenses[lens]
+        if (!id) return
+        // One lens at a time on iPhone. The microphone carries on in its own stream.
+        now.stop()
+        const next = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: id }, ...PICTURE } })
+        if (!this.stream) return next.getTracks().forEach(t => t.stop())
+        this.picture = next
+        await this.showPicture()
+      }
+      this.show({ lens })
+    } catch {
+      this.lenses = {}
+      this.show({ lens: null, note: 'This phone wouldn’t change lens' })
+      if (now.readyState === 'live') return
+      const back = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', ...PICTURE } }).catch(() => null)
+      if (!this.stream) return back?.getTracks().forEach(t => t.stop())
+      this.picture = back
+      await this.showPicture()
     }
+  }
+
+  private async showPicture() {
+    if (!this.video) return
+    this.video.srcObject = this.picture
+    await this.video.play().catch(() => {})
+    const { width, height } = this.picture?.getVideoTracks()[0]?.getSettings() ?? {}
+    if (width && height) this.run.camera = `${width} x ${height}`
   }
 
   private closeCamera() {
     this.stream?.getTracks().forEach(t => t.stop())
+    this.picture?.getTracks().forEach(t => t.stop())
     this.mic?.disconnect()
     this.stream = null
+    this.picture = null
     this.mic = null
   }
 
@@ -258,6 +320,7 @@ export class VoiceRun {
     let retries = 0
     let corrected = false
     let ms: number | null = null
+    let tapped: string | undefined
     let ask = q.screenOnly ? [LINES.onScreen] : [q.ask]
     for (;;) {
       await this.say(generation, ask)
@@ -275,6 +338,7 @@ export class VoiceRun {
         if (t.type !== 'value') continue
         value = t.value
         how = 'tapped'
+        tapped = this.view.quiet ? 'in quiet mode' : this.listenFrom === null ? 'while it was asking' : `after ${((performance.now() - this.listenFrom) / 1000).toFixed(1)} s of listening`
       } else if (e.from === 'voice') {
         const h = e.heard
         heard.push(h.raw || '(nothing)')
@@ -309,7 +373,7 @@ export class VoiceRun {
       }
       if (how === 'skipped') { this.show({ answer: null }); ask = [LINES.whatIsIt]; continue }
       this.answers[q.id] = value
-      this.keep(q, { value, how, retries, corrected, heard, ms })
+      this.keep(q, { value, how, retries, corrected, heard, ms, ...(tapped && how === 'tapped' && !q.screenOnly ? { tapped } : {}) })
       if (how === 'tapped' || q.screenOnly) await this.next(generation, 350)
       return 'next'
     }
@@ -375,6 +439,7 @@ export class VoiceRun {
     canvas.width = v.videoWidth
     canvas.height = v.videoHeight
     canvas.getContext('2d')?.drawImage(v, 0, 0)
+    this.run.lens = this.view.lens ?? 'no choice'
     this.show({ photo: canvas.toDataURL('image/jpeg', 0.8) })
   }
 

@@ -3,7 +3,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { answerPhrases, commandPhrases, correctionPhrases, sayWhole, showAnswer, type AnswerKind } from '../answers'
 import { CHUNK, Resampler, Segmenter } from '../audio'
-import { matchPhrases, WordPieces } from '../match'
+import { matchPhrases, missedNumbers, WordPieces } from '../match'
 import { DOWNLOADS, VOICE_FILES } from '../protocol'
 import { PHOTO_WORDS, QUESTIONS, questionsFor } from '../questions'
 import { report, score, type Run } from '../results'
@@ -68,6 +68,13 @@ describe('matching', () => {
   })
   it('takes the answer from the words around it', () => {
     expect(hear(['▁it', "'", 's', '▁three', '▁po', 'in', 't', '▁six'], answerPhrases(METRES)).value).toBe(3.6)
+  })
+  it('takes a full sentence, with the unit misheard (first iPhone test)', () => {
+    expect(hear(['▁it', "'", 's', '▁about', '▁three', '▁po', 'in', 't', '▁five', '▁me', 're', 's'], answerPhrases(METRES))).toMatchObject({ result: 'clear', value: 3.5 })
+  })
+  it('does not take "three point" as three', () => {
+    expect(hear(['▁three', '▁po', 'in', 't'], answerPhrases(METRES)).result).not.toBe('clear')
+    expect(missedNumbers('about four hundred meres', 'four hundred meters')).toBe(false)
   })
   it('hears a correction', () => {
     expect(hear(['▁no', '▁three', '▁po', 'in', 't', '▁nine'], correctionPhrases(METRES))).toMatchObject({ result: 'clear', value: 3.9 })
@@ -138,6 +145,6 @@ describe('the test itself', () => {
       ],
     }
     expect(score(run)).toMatchObject({ asked: 3, first: 1, wrong: 1 })
-    expect(report(run, 'iPhone')).toContain('1 of 3 right first time')
+    expect(report(run, 'iPhone')).toContain('1 of 3 spoken answers right first time')
   })
 })
