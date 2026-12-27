@@ -26,6 +26,8 @@ export type Question = {
   id: string
   /** Spoken aloud, and shown. */
   ask: string
+  /** A few words, for fast mode. */
+  short?: string
   /** A shorter second try. */
   again?: string
   onlyIfWet?: boolean
@@ -36,14 +38,14 @@ export type Question = {
 )
 
 export const QUESTIONS: Question[] = [
-  { id: 'room', step: 'answer', ask: 'Which room are you in?', kind: { type: 'choice', options: ROOMS } },
-  { id: 'photo-door', step: 'photo', ask: 'Stand in the doorway and point the camera at the far corner. Say ready to take the photo.' },
-  { id: 'length', step: 'answer', ask: 'Measure the wall on your left, corner to corner. How long is it?', again: 'How long is the wall on your left?', kind: { type: 'metres', min: 0.5, max: 12 } },
-  { id: 'width', step: 'answer', ask: 'Now the wall straight ahead. How long is it?', kind: { type: 'metres', min: 0.5, max: 12 } },
-  { id: 'door-offset', step: 'answer', ask: 'How far is the doorway from the corner on your left?', kind: { type: 'metres', min: 0, max: 8 } },
-  { id: 'ceiling', step: 'answer', ask: 'How high is the ceiling?', kind: { type: 'metres', min: 2, max: 5 } },
-  { id: 'photo-back', step: 'photo', ask: 'Go to the far corner and point the camera back at the door. Say ready to take the photo.' },
-  { id: 'wet', step: 'answer', ask: 'Is any wall wet or damaged?', kind: {
+  { id: 'room', step: 'answer', short: 'Which room?', ask: 'Which room are you in?', kind: { type: 'choice', options: ROOMS } },
+  { id: 'photo-door', step: 'photo', short: 'Photo from the doorway.', ask: 'Stand in the doorway and point the camera at the far corner. Say ready to take the photo.' },
+  { id: 'length', step: 'answer', short: 'Left wall?', ask: 'Measure the wall on your left, corner to corner. How long is it?', again: 'How long is the wall on your left?', kind: { type: 'metres', min: 0.5, max: 12 } },
+  { id: 'width', step: 'answer', short: 'Wall ahead?', ask: 'Now the wall straight ahead. How long is it?', kind: { type: 'metres', min: 0.5, max: 12 } },
+  { id: 'door-offset', step: 'answer', short: 'Corner to doorway?', ask: 'How far is the doorway from the corner on your left?', kind: { type: 'metres', min: 0, max: 8 } },
+  { id: 'ceiling', step: 'answer', short: 'Ceiling height?', ask: 'How high is the ceiling?', kind: { type: 'metres', min: 2, max: 5 } },
+  { id: 'photo-back', step: 'photo', short: 'Photo back at the door.', ask: 'Go to the far corner and point the camera back at the door. Say ready to take the photo.' },
+  { id: 'wet', step: 'answer', short: 'Any wet walls?', ask: 'Is any wall wet or damaged?', kind: {
     type: 'choice',
     options: [
       { ...YES_NO[0], say: [...YES_NO[0].say, 'yes one wall', 'one wall', 'yes two walls', 'two walls', 'yes a few walls'] },
@@ -51,7 +53,7 @@ export const QUESTIONS: Question[] = [
     ],
   } },
   {
-    id: 'which-wall', step: 'answer', onlyIfWet: true,
+    id: 'which-wall', step: 'answer', short: 'Which wall is worst?', onlyIfWet: true,
     ask: 'Which wall is worst, as you look in from the door? Left, right, far wall or door wall?',
     again: 'Left, right, far wall or door wall?',
     kind: {
@@ -65,11 +67,11 @@ export const QUESTIONS: Question[] = [
     },
   },
   {
-    id: 'other-side', step: 'answer', onlyIfWet: true, ask: 'What is on the other side of that wall?',
+    id: 'other-side', step: 'answer', short: "What's behind it?", onlyIfWet: true, ask: 'What is on the other side of that wall?',
     kind: { type: 'choice', options: [...ROOMS, { value: 'outside', label: 'Outside', say: ['outside', "it's outside"] }, NOT_SURE] },
   },
   {
-    id: 'wall-type', step: 'answer', onlyIfWet: true, ask: 'What is the wall? Plasterboard, plastered brick or tiles?',
+    id: 'wall-type', step: 'answer', short: 'Wall material?', onlyIfWet: true, ask: 'What is the wall? Plasterboard, plastered brick or tiles?',
     kind: {
       type: 'choice',
       options: [
@@ -80,12 +82,12 @@ export const QUESTIONS: Question[] = [
       ],
     },
   },
-  { id: 'wet-height', step: 'answer', onlyIfWet: true, ask: 'How high up the wall does the damage go, in millimetres?', kind: { type: 'millimetres', min: 10, max: 3000 } },
-  { id: 'wet-length', step: 'answer', onlyIfWet: true, ask: 'How long is the damaged part, in metres?', kind: { type: 'metres', min: 0.1, max: 12 } },
-  { id: 'meter', step: 'answer', onlyIfWet: true, ask: 'What does the moisture meter read, as a percentage?', kind: { type: 'percent' } },
-  { id: 'photo-damage', step: 'photo', onlyIfWet: true, ask: 'Move in close, with your tape against the damage. Say ready to take the photo.' },
+  { id: 'wet-height', step: 'answer', short: 'Damage height?', onlyIfWet: true, ask: 'How high up the wall does the damage go, in millimetres?', kind: { type: 'millimetres', min: 10, max: 3000 } },
+  { id: 'wet-length', step: 'answer', short: 'Damage length?', onlyIfWet: true, ask: 'How long is the damaged part, in metres?', kind: { type: 'metres', min: 0.1, max: 12 } },
+  { id: 'meter', step: 'answer', short: 'Meter reading?', onlyIfWet: true, ask: 'What does the moisture meter read, as a percentage?', kind: { type: 'percent' } },
+  { id: 'photo-damage', step: 'photo', short: 'Close photo, with your tape.', onlyIfWet: true, ask: 'Move in close, with your tape against the damage. Say ready to take the photo.' },
   {
-    id: 'skirting', step: 'answer', ask: 'What is the skirting? Timber, MDF, tile or none?',
+    id: 'skirting', step: 'answer', short: 'Skirting?', ask: 'What is the skirting? Timber, MDF, tile or none?',
     kind: {
       type: 'choice',
       options: [
@@ -101,7 +103,7 @@ export const QUESTIONS: Question[] = [
     id: 'aware', step: 'answer', screenOnly: true, ask: 'Would the owner have been able to see this damage before now?',
     kind: { type: 'choice', options: [...YES_NO, NOT_SURE] },
   },
-  { id: 'describe', step: 'describe', ask: 'Last one. In your own words, tell me what you can see and what you think happened. Say nothing for a few seconds when you have finished.' },
+  { id: 'describe', step: 'describe', short: 'Tell me what happened.', ask: 'Last one. In your own words, tell me what you can see and what you think happened. Say nothing for a few seconds when you have finished.' },
 ]
 
 /** The questions left to ask, given the answers so far. */

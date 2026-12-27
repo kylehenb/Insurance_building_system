@@ -1,9 +1,9 @@
 import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { answerPhrases, commandPhrases, correctionPhrases, sayWhole, showAnswer, type AnswerKind } from '../answers'
+import { answerPhrases, asFix, commandPhrases, earlierPhrases, correctionPhrases, sayWhole, showAnswer, type AnswerKind } from '../answers'
 import { CHUNK, Resampler, Segmenter } from '../audio'
-import { matchPhrases, missedNumbers, WordPieces } from '../match'
+import { isSure, matchPhrases, missedNumbers, WordPieces } from '../match'
 import { DOWNLOADS, VOICE_FILES } from '../protocol'
 import { PHOTO_WORDS, QUESTIONS, questionsFor } from '../questions'
 import { report, score, type Run } from '../results'
@@ -86,6 +86,21 @@ describe('matching', () => {
     const silence = new Float32Array(20 * V).fill(-12)
     for (let t = 0; t < 20; t++) silence[t * V + wp.blank] = -0.01
     expect(matchPhrases(silence, 20, wp, wp.grammar(answerPhrases(METRES))).result).toBe('unclear')
+  })
+  it('puts the last answer right during the next question (fast mode)', () => {
+    const both = [...answerPhrases(METRES), ...earlierPhrases(METRES)]
+    expect(asFix(METRES, hear(['▁no', '▁three', '▁po', 'in', 't', '▁nine'], both).value!)).toEqual({ value: 3.9 })
+    expect(hear(['▁three', '▁po', 'in', 't', '▁nine'], both).value).toBe(3.9)
+    expect(asFix(METRES, 'fix:')).toEqual({ value: null })
+    expect(asFix(METRES, 3.9)).toBeNull()
+  })
+  it('always reads back what is easily confused, like fifteen and fifty', () => {
+    const h = { result: 'clear', value: 1, alternative: null, raw: '', fit: 0, overall: 0, gap: 9 } as const
+    expect(isSure({ ...h, say: 'three point six' })).toBe(true)
+    expect(isSure({ ...h, say: 'ninety three' })).toBe(true)
+    expect(isSure({ ...h, say: 'three hundred and fifteen mil' })).toBe(false)
+    expect(isSure({ ...h, say: 'fifty' })).toBe(false)
+    expect(isSure({ ...h, say: 'three point six', gap: 3 })).toBe(false)
   })
   it('can spell every phrase', () => {
     for (const q of QUESTIONS) if (q.step === 'answer') expect(wp.grammar(answerPhrases(q.kind)).arcFrom.length).toBeGreaterThan(0)

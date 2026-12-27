@@ -16,11 +16,18 @@ export type Result = {
   /** What the phone heard each time, for finding out why it missed. */
   heard: string[]
   ms: number | null
+  caught?: CaughtAt
+  /** Fast mode: heard clearly enough to move on without reading it back. */
+  sure?: boolean
   /** Tapped: while it was still asking, or how long it had been listening. */
   tapped?: string
 }
 
-export type Run = { at: string; place: string; seconds: number; results: Result[]; description?: { text: string; seconds: number }
+export type Pace = 'fast' | 'full'
+/** Where a wrong answer was noticed. */
+export type CaughtAt = 'read-back' | 'next question' | 'end check'
+
+export type Run = { at: string; place: string; pace?: Pace; seconds: number; results: Result[]; description?: { text: string; seconds: number }
   /** Picture size, and the lens used for the last photo. */
   camera?: string
   lens?: string
@@ -55,12 +62,12 @@ export function valueText(r: Result): string {
 export function report(run: Run, device: string): string {
   const s = score(run)
   const lines = [
-    `Voice test, ${run.place}: ${s.first} of ${s.asked} spoken answers right first time, ${s.wrong} kept wrong, ${s.tapped} answers tapped`,
+    `Voice test, ${run.place}, ${run.pace ?? 'full'}: ${s.first} of ${s.asked} spoken answers right first time, ${s.wrong} kept wrong, ${s.tapped} answers tapped`,
     `${Math.floor(run.seconds / 60)} min ${run.seconds % 60} s${s.ms === null ? '' : `, ${s.ms} ms to understand each answer`}`,
     device,
     '',
     ...(run.camera ? [`camera: ${run.camera}, lens: ${run.lens ?? 'no photo taken'}`] : []),
-    ...run.results.map(r => `${r.id}: ${valueText(r)} [${r.how}${r.tapped ? ` ${r.tapped}` : ''}${r.retries ? `, asked again ${r.retries}x` : ''}${r.corrected ? ', corrected' : ''}${r.wrong ? ', WRONG' : ''}] heard: ${r.heard.join(' / ') || '-'}`),
+    ...run.results.map(r => `${r.id}: ${valueText(r)} [${r.how}${r.tapped ? ` ${r.tapped}` : ''}${r.retries ? `, asked again ${r.retries}x` : ''}${r.corrected ? `, corrected${r.caught ? ` at ${r.caught}` : ''}` : ''}${r.sure ? ', not read back' : ''}${r.wrong ? ', WRONG' : ''}] heard: ${r.heard.join(' / ') || '-'}`),
   ]
   if (run.description) lines.push('', `Description (${run.description.seconds} s), rough: ${run.description.text || '-'}`)
   return lines.join('\n')

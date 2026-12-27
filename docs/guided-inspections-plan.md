@@ -333,7 +333,9 @@ Measured again with computer-made voices, now including full sentences (quiet, r
 | Reading answers back and waiting for a "no" | About 35 | Show the answer large with a soft click; speak it only when unsure. "No, three point nine" still works during the next question |
 | Everything else: walking, measuring, photos, describing | About 145 | Inspector leads; several answers in one sentence; skip what earlier answers rule out |
 
-With less read aloud, a wrong size is easier to miss, so end each room with one screen of its sizes to check. Decide after trying it (owner: a tweak for later).
+**Fast pace, built December 2026.** Short questions; a sure answer shows on screen with a click and it moves on; an unsure one is read aloud; one check screen at the end. The same scripted run took 1 min 17 s against 2 min 29 s with everything read back, with the same answers kept. On the computer-made voices, about 3 in 4 right answers skipped the read-back and no wrong one did. Not yet tried by the owner.
+
+**Noisy run: later** (owner, 27 December 2026). It only affects how the phone listens, so the build doesn't wait for it. It must pass before anyone relies on voice on a real job; tapping and typing cover it until then.
 
 **Still to improve**
 - **Training on real voices.** The speech model can be trained further on recordings of Australian inspectors giving these answers, and would still run offline. It needs recordings from several people, with their permission. Decide after the second iPhone run.
@@ -360,11 +362,11 @@ Checked 26 December 2026, from search results. The vendors' own pages couldn't b
 
 ## 9. Build phases
 
-Each phase starts only when the one before it has passed.
+Each phase starts only when the one before it has passed, except the noisy voice run, which can follow later.
 
 | Phase | What | Done when |
 |---|---|---|
-| 0 | **Offline voice test** on the owner's iPhone | It passes section 7, or we switch to a phone app |
+| 0 | **Offline voice test** on the owner's iPhone | Quiet room passed; noisy run later, before phase 2 is used on real jobs |
 | 1 | **Playbook as steps:** owner corrects section 3 and answers section 5; turn it into questions, follow-ups and safety stops | The owner would trust it on a real water job |
 | 2 | **Offline guided inspection** on a real job: every room, saved as you go, photos labelled by step, uploads when there's signal, quiet button | The owner does three water jobs with nothing lost |
 | 3 | **Mud map and scope from the answers:** sizes, doors, notches and wet walls drawn; areas and lengths into the scope; AI check against photos and report | Maps and quantities match the owner's own on those jobs |

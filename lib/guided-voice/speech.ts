@@ -1,4 +1,4 @@
-// What the app says. Every line is recorded beforehand (public/voice-test/v1/
+// What the app says. Every line is recorded beforehand (public/voice-test/v2/
 // voice.bin, made by scripts/voice-test/make-voice.py) so it works with no
 // signal; read-backs join two or three recordings.
 import type { AnswerKind, AnswerValue } from './answers'
@@ -15,6 +15,7 @@ export const LINES = {
   finished: 'All done. Thanks. Have a look at the results on the screen.',
   onScreen: 'The next question is on your screen.',
   noted: 'Saved.',
+  check: 'Check your answers on the screen.',
 }
 
 const whole = (n: number) => sayWhole(n)[0]
@@ -55,6 +56,7 @@ export function allLines(): string[] {
   for (const q of QUESTIONS) {
     lines.add(q.ask)
     if (q.again) lines.add(q.again)
+    if (q.short) lines.add(q.short)
     if (q.step !== 'answer') continue
     const k = q.kind
     if (k.type === 'choice') for (const o of k.options) readBack(k, o.value).forEach(l => lines.add(l))

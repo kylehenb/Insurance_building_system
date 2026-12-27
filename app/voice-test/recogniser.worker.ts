@@ -1,6 +1,6 @@
 // The phone's own speech recognition, off the main thread so the camera stays
 // smooth. Nothing leaves the phone.
-import { answerPhrases, commandPhrases, correctionPhrases } from '@/lib/guided-voice/answers'
+import { answerPhrases, commandPhrases, correctionPhrases, earlierPhrases, type Phrase } from '@/lib/guided-voice/answers'
 import { CHUNK, Resampler, Segmenter } from '@/lib/guided-voice/audio'
 import { MEL_BANDS, melFeatures, SAMPLE_RATE } from '@/lib/guided-voice/features'
 import { matchPhrases, WordPieces, type Grammar, type Heard } from '@/lib/guided-voice/match'
@@ -38,17 +38,25 @@ async function load(files: SpeechFiles) {
 
 function grammarFor(what: ListenFor): Grammar | null {
   if (what.mode === 'describe') return null
-  const key = what.mode === 'photo' ? 'photo' : `${what.mode}:${what.question}`
+  const key = `${what.mode}:${what.mode === 'photo' ? '' : what.question}:${what.earlier ?? ''}`
   let g = grammars.get(key)
   if (g) return g
-  if (what.mode === 'photo') g = words.grammar([...PHOTO_WORDS, ...commandPhrases()])
+  const last = QUESTIONS.find(x => x.id === what.earlier)
+  const fixes = last?.step === 'answer' ? earlierPhrases(last.kind) : []
+  if (what.mode === 'photo') g = words.grammar([...PHOTO_WORDS, ...commandPhrases(), ...fixes])
   else {
     const q = QUESTIONS.find(x => x.id === what.question)
     if (q?.step !== 'answer') return null
-    g = words.grammar(what.mode === 'correction' ? correctionPhrases(q.kind) : [...answerPhrases(q.kind), ...commandPhrases()])
+    g = words.grammar(what.mode === 'correction' ? correctionPhrases(q.kind) : withFixes([...answerPhrases(q.kind), ...commandPhrases()], fixes))
   }
   grammars.set(key, g)
   return g
+}
+
+/** "No damage" can answer this question: then it isn't about the last one. */
+function withFixes(phrases: Phrase[], fixes: Phrase[]): Phrase[] {
+  const taken = new Set(phrases.map(p => p.say))
+  return [...phrases, ...fixes.filter(p => !taken.has(p.say))]
 }
 
 async function soundScores(audio: Float32Array) {

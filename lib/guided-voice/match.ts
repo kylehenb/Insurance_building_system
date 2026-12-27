@@ -105,6 +105,15 @@ export function isClear(fit: number, overall: number, gap: number): boolean {
   return (fit > -0.9 && gap > 0.9) || (fit > -2 && gap > 9)
 }
 
+/** Sure enough to move on without reading it back (fast mode). Measured on 749
+ * accepted answers, some with noise: lets about 4 in 5 right ones through, and
+ * the only wrong one was "fifteen" for "fifty", so those are always read back. */
+export function isSure(h: Heard): boolean {
+  if (h.result !== 'clear' || h.fit <= -1 || h.gap <= 5) return false
+  const lastNumber = h.say?.split(' ').filter(w => NUMBER_WORDS.test(w)).pop()
+  return !lastNumber || !/(teen|ty)$/.test(lastNumber)
+}
+
 export function matchPhrases(logprobs: Float32Array, frames: number, wp: WordPieces, grammar: Grammar): Heard {
   const V = wp.pieces.length
   const blank = wp.blank

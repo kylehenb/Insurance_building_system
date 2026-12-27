@@ -2,11 +2,12 @@
 import type { Heard } from './match'
 
 /** Files the test needs on the phone. Change the folder when any of them change. */
-export const VOICE_FILES = '/voice-test/v1/'
+export const VOICE_FILES = '/voice-test/v2/'
 export const DOWNLOADS = ['mic.js', 'speech-model.onnx', 'speech-start.onnx', 'word-pieces.txt', 'voice.bin', 'voice.json', 'ort.wasm.min.mjs', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']
 export const DOWNLOAD_MB = 63
 
-export type ListenFor = { mode: 'answer' | 'correction'; question: string } | { mode: 'photo' } | { mode: 'describe' }
+/** earlier: the question just answered, which can still be put right. */
+export type ListenFor = { mode: 'answer' | 'correction'; question: string; earlier?: string } | { mode: 'photo'; earlier?: string } | { mode: 'describe' }
 
 /** The speech files, handed over by the page: the offline store only answers
  * the page, not a worker whose script sits outside /voice-test. */

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { asCommand } from '@/lib/guided-voice/answers'
 import { DOWNLOAD_MB, DOWNLOADS, VOICE_FILES } from '@/lib/guided-voice/protocol'
 import { QUESTIONS } from '@/lib/guided-voice/questions'
-import { firstTime, report, score, valueText, type Run } from '@/lib/guided-voice/results'
+import { firstTime, report, score, valueText, type Pace, type Run } from '@/lib/guided-voice/results'
 import { loadVoice, startWorker, VoiceRun, type Tap, type Lens, type View } from './run'
 import './voice-test.css'
 
@@ -17,7 +17,7 @@ function savedRuns(): Run[] {
 }
 
 const STATUS: Record<View['phase'], string> = {
-  starting: 'Starting', speaking: 'Asking', listening: 'Listening', hearing: 'Hearing you', tap: 'Tap or type your answer', paused: 'Paused', finished: 'Finished',
+  starting: 'Starting', speaking: 'Asking', listening: 'Listening', hearing: 'Hearing you', tap: 'Tap or type your answer', check: 'Check your answers', paused: 'Paused', finished: 'Finished',
 }
 
 export default function VoiceTest() {
@@ -25,6 +25,7 @@ export default function VoiceTest() {
   const [progress, setProgress] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
   const [place, setPlace] = useState(PLACES[0])
+  const [pace, setPace] = useState<Pace>('fast')
   const [view, setView] = useState<View | null>(null)
   const [starting, setStarting] = useState(false)
   const [runs, setRuns] = useState<Run[]>([])
@@ -115,7 +116,7 @@ export default function VoiceTest() {
       const resumed = audio.current.resume()
       worker.current ??= startWorker()
       const [w, voice] = await Promise.all([worker.current, loadVoice(), audio.current.audioWorklet.addModule(`${VOICE_FILES}mic.js`), resumed])
-      const r = new VoiceRun(w, audio.current, voice, place, setView, done => {
+      const r = new VoiceRun(w, audio.current, voice, place, pace, setView, done => {
         keepRuns([done, ...savedRuns()])
         setOpen(0)
         setView(null)
@@ -131,7 +132,7 @@ export default function VoiceTest() {
     } finally {
       setStarting(false)
     }
-  }, [place, keepRuns])
+  }, [place, pace, keepRuns])
 
   const tap = (t: Tap) => run.current?.tap(t)
 
@@ -142,6 +143,7 @@ export default function VoiceTest() {
         <Ask
           key={`${view.question?.id}`}
           view={view}
+          short={pace === 'fast'}
           tap={tap}
           resume={() => { void audio.current?.resume(); void run.current?.start() }}
           lens={l => void run.current?.useLens(l)}
@@ -175,6 +177,16 @@ export default function VoiceTest() {
                 </div>
               </section>
               <section>
+                <h2>How fast?</h2>
+                <div className="vt-choices">
+                  <button aria-pressed={pace === 'fast'} onClick={() => setPace('fast')}>Fast</button>
+                  <button aria-pressed={pace === 'full'} onClick={() => setPace('full')}>Read everything back</button>
+                </div>
+                <p>{pace === 'fast'
+                  ? 'Short questions. Answers show on the screen with a click, and it only reads one aloud when it isn’t sure. You check them all at the end.'
+                  : 'Full questions, and every answer read aloud.'}</p>
+              </section>
+              <section>
                 <button className="vt-main" onClick={start} disabled={starting}>{starting ? 'Getting ready' : 'Start'}</button>
                 <p>Turn on flight mode first, and note your battery level. Use a real wet room or pretend. It takes about 5 minutes.</p>
               </section>
@@ -183,7 +195,7 @@ export default function VoiceTest() {
                 <ul>
                   <li>Whole sentences are fine: “it’s about three point six metres”</li>
                   <li>“Three point six” or “three thousand six hundred”</li>
-                  <li>“No, three point nine” when it reads back wrong</li>
+                  <li>“No, three point nine” when the last answer is wrong</li>
                   <li>“Say that again”, “go back”, “skip that”, “quiet mode”</li>
                 </ul>
               </section>
@@ -197,7 +209,7 @@ export default function VoiceTest() {
                 const s = score(r)
                 return (
                   <button key={r.at} className="vt-row" onClick={() => setOpen(i)}>
-                    <span>{r.place}<small>{new Date(r.at).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</small></span>
+                    <span>{r.place}, {r.pace === 'fast' ? 'fast' : 'read back'}<small>{new Date(r.at).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</small></span>
                     <b>{s.first} of {s.asked}</b>
                   </button>
                 )
@@ -211,7 +223,7 @@ export default function VoiceTest() {
   )
 }
 
-function Ask({ view, tap, lens, resume, stop }: { view: View; tap: (t: Tap) => void; lens: (l: Lens) => void; resume: () => void; stop: () => void }) {
+function Ask({ view, short, tap, lens, resume, stop }: { view: View; short: boolean; tap: (t: Tap) => void; lens: (l: Lens) => void; resume: () => void; stop: () => void }) {
   const [typed, setTyped] = useState('')
   const q = view.question
   const kind = q?.step === 'answer' ? q.kind : null
@@ -229,6 +241,20 @@ function Ask({ view, tap, lens, resume, stop }: { view: View; tap: (t: Tap) => v
       </div>
     )
   }
+  if (view.check) {
+    return (
+      <div className="vt-over vt-check">
+        <h1>Check your answers</h1>
+        <p>Tap any that are wrong to answer again.</p>
+        <div>
+          {view.check.map(c => (
+            <button key={c.id} className="vt-row" onClick={() => tap({ type: 'fix', id: c.id })}><span>{c.label}</span><b>{c.text}</b></button>
+          ))}
+        </div>
+        <button className="vt-main" onClick={() => tap({ type: 'done' })}>All correct</button>
+      </div>
+    )
+  }
   return (
     <div className="vt-over">
       <header>
@@ -241,7 +267,8 @@ function Ask({ view, tap, lens, resume, stop }: { view: View; tap: (t: Tap) => v
       <div className="vt-panel">
         {view.problem && <p className="vt-problem" role="alert">{view.problem}</p>}
         <p className={`vt-status vt-${view.phase}`} role="status"><i aria-hidden />{STATUS[view.phase]}{view.note ? `. ${view.note}` : ''}</p>
-        {q && <h1>{q.ask}</h1>}
+        {view.last && !view.answer && <p className="vt-last"><span>{view.last.label}</span><b>{view.last.text}</b></p>}
+        {q && <h1>{short ? q.short ?? q.ask : q.ask}</h1>}
         {view.answer && <p className="vt-answer">{view.answer}</p>}
         {q?.step === 'photo' && view.lens && (
           <div className="vt-choices vt-lens" role="group" aria-label="Lens">
@@ -299,7 +326,7 @@ function Results({ run, close, change }: { run: Run; close: () => void; change: 
     <main className="vt-page">
       <button className="vt-link" onClick={close}>Back</button>
       <h1>{s.first} of {s.asked} spoken answers right first time</h1>
-      <p>{run.place}. {s.tapped > 0 && `${s.tapped} tapped, not counted. `}{Math.floor(run.seconds / 60)} min {run.seconds % 60} s{s.ms === null ? '' : `, ${(s.ms / 1000).toFixed(1)} s to understand each answer`}.</p>
+      <p>{run.place}, {run.pace === 'fast' ? 'fast' : 'everything read back'}. {s.tapped > 0 && `${s.tapped} tapped, not counted. `}{Math.floor(run.seconds / 60)} min {run.seconds % 60} s{s.ms === null ? '' : `, ${(s.ms / 1000).toFixed(1)} s to understand each answer`}.</p>
       <p>Check each answer. Tap <b>Wrong</b> on any that isn’t what you said.</p>
       <div className="vt-results">
         {run.results.map(r => {
@@ -311,7 +338,7 @@ function Results({ run, close, change }: { run: Run; close: () => void; change: 
               <div>
                 <small>{q?.ask}</small>
                 <b>{valueText(r)}</b>
-                <small>{firstTime(r) ? 'Right first time' : [r.how === 'tapped' && 'Tapped', r.retries > 0 && `Asked again ${r.retries}x`, r.corrected && 'Corrected'].filter(Boolean).join(', ')}{said.length ? ` · sounded like “${said.join('”, “')}”` : ''}</small>
+                <small>{firstTime(r) ? 'Right first time' : [r.how === 'tapped' && 'Tapped', r.retries > 0 && `Asked again ${r.retries}x`, r.corrected && 'Corrected', r.caught && `Noticed at the ${r.caught}`].filter(Boolean).join(', ')}{said.length ? ` · sounded like “${said.join('”, “')}”` : ''}</small>
               </div>
               {spoken && <button aria-pressed={!!r.wrong} onClick={() => change({ ...run, results: run.results.map(x => (x.id === r.id ? { ...x, wrong: !x.wrong } : x)) })}>Wrong</button>}
             </div>

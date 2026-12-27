@@ -1,8 +1,8 @@
 """Records the voice test's spoken lines.
 
 lines.json comes from allLines() in lib/guided-voice/speech.ts:
-  npx tsx -e "import {allLines} from './lib/guided-voice/speech'; console.log(JSON.stringify(allLines()))" > lines.json
-  python make-voice.py lines.json <folder of vits-piper-en_GB-cori-medium> public/voice-test/v1
+  a two-line script printing JSON.stringify(allLines()), bundled with npx esbuild --bundle --platform=node, > lines.json
+  python make-voice.py lines.json <folder of vits-piper-en_GB-cori-medium> public/voice-test/v2
 
 Needs: pip install "sherpa-onnx<2" soundfile numpy, and ffmpeg.
 Voice: Piper "cori" (British, trained on public domain LibriVox recordings).

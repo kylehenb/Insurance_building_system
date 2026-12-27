@@ -38,6 +38,8 @@ export function sayWhole(n: number): string[] {
 /** How "metres" and "millimetres" come out of the speech model in real voices
  * (the first iPhone test): after a number, they mean the unit. */
 const METRES_HEARD = ['meters', 'meres', 'minutes', 'mes', 'mas']
+/** "Two metres" run together (the second iPhone test). */
+const WHOLE_HEARD: Record<number, string[]> = { 2: ['tomatoes', 'to meters', 'to meres'], 4: ['for meters', 'for meres'] }
 const MM_HEARD = ['mil', 'mill', 'millimeters', 'mill minutes', 'mill meres', 'minute mes']
 
 function metrePhrases(min: number, max: number, precise: boolean): Phrase[] {
@@ -49,6 +51,7 @@ function metrePhrases(min: number, max: number, precise: boolean): Phrase[] {
     const w = ONES[whole] ?? under100(whole)
     if (!part) {
       for (const u of METRES_HEARD) add(`${w} ${u}`, cm)
+      for (const s of WHOLE_HEARD[whole] ?? []) add(s, cm)
       if (whole === 1) for (const s of ['a meter', 'one meter']) add(s, cm)
       if (precise) add(w, cm)
       continue
@@ -131,6 +134,23 @@ export function correctionPhrases(kind: AnswerKind): Phrase[] {
     ...['yes', 'yeah', 'yep', 'correct', "that's right"].map(say => ({ say, value: 'keep' })),
   ]
   return [...bare, ...answerPhrases(kind).map(p => ({ say: `no ${p.say}`, value: p.value }))]
+}
+
+const FIX = 'fix:'
+/** Fast mode: the last answer can still be put right during the next question.
+ * A bare "no" may be the answer to that question, so it takes "that's wrong". */
+export function earlierPhrases(kind: AnswerKind): Phrase[] {
+  return [
+    ...['wrong', "that's wrong", 'no wrong', "no that's wrong", "that's not right"].map(say => ({ say, value: FIX })),
+    ...answerPhrases(kind).map(p => ({ say: `no ${p.say}`, value: `${FIX}${p.value}` })),
+  ]
+}
+
+/** What the last answer should have been, null when it was only called wrong. */
+export function asFix(kind: AnswerKind, v: AnswerValue): { value: AnswerValue | null } | null {
+  if (typeof v !== 'string' || !v.startsWith(FIX)) return null
+  const rest = v.slice(FIX.length)
+  return { value: !rest ? null : kind.type === 'choice' ? rest : Number(rest) }
 }
 
 /** On screen, and on the results page. */

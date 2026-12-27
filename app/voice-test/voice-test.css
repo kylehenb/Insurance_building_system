@@ -43,3 +43,8 @@ html, body { background: #1a1a1a; overscroll-behavior: none; }
 .vt-results > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid #3a3631; }
 .vt-results b { display: block; font-size: 18px; margin: 2px 0; }
 .vt-results .bad b { text-decoration: line-through; }
+.vt .vt-last { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 12px; padding: 0 0 10px; border-bottom: 1px solid #5a544c; }
+.vt-last b { font-size: 28px; line-height: 1.1; font-weight: 600; color: #f2c14e; font-variant-numeric: tabular-nums; }
+.vt-check { background: #1a1a1a; justify-content: flex-start; overflow-y: auto; padding: calc(env(safe-area-inset-top) + 20px) 20px calc(env(safe-area-inset-bottom) + 20px); }
+.vt-check > div { margin: 6px 0 14px; }
+.vt-check b { font-size: 20px; font-variant-numeric: tabular-nums; }
