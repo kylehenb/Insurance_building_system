@@ -262,13 +262,49 @@ Answers were written down before each scan was opened, then compared. Some of th
 
 ---
 
-## 5. Questions for the owner
-1. What meter reading counts as wet on plastered brick, plasterboard and timber? Notes give results such as "up to 100%" and "14%", but no cut-off.
-2. When do you strip plaster and when do you let it dry: height, area, or both?
-3. When do you replace a whole connected floor, and when only part?
-4. Which steps should an untrained inspector never do?
-5. What makes you ask for leak detection, an electrician or a roof report?
-6. What do you check that isn't written anywhere above?
+## 5. The owner's answers
+
+Questions 1 to 3 answered 27 December 2026. They replace anything different in section 3.
+
+**1. Moisture readings** (relative meter)
+
+| Reading | Means |
+|---|---|
+| 100% | Very wet: an active or very recent leak. Expected on most properly wet walls |
+| 70% | Wet, tapering off |
+| 30% | Barely wet, almost dry |
+| 0% | Dry |
+
+**False readings.** One small spot at 100% can be metal or something else behind the wall. It must be a bigger area. New inspectors don't know this, but it can't become a procedure that slows people down. So the app asks one quick question, "Move the meter a hand's width each way. Still high?", and skips it once the wet area has been measured.
+
+**2. Stripping plaster**
+
+*Solid plaster* (white set over cement render on brick, the most common in Perth). Strip when wet and any of these:
+- it's blistering, peeling or stained
+- the wall needs painting. A wet wall can't be painted, and drying takes too long. Taking off a skirting or cornice always means painting that wall
+- the wet area is over 3 m²
+
+Under 3 m² in one place with no damage can normally be left to dry. Strip if the insurer or restorer instructs it. If the restorer has already stripped it, allow only to replaster.
+
+*Plasterboard:* cut out wherever readings are elevated, unless the insurer or restorer says not to.
+
+**3. How far a floor goes: insurers' cut-off points** (most insurers; some differ)
+
+| Floor | Replace | Stops at |
+|---|---|---|
+| Carpet, hybrid, laminate, floating, engineered | The whole open area. Open-plan kitchen, living and dining all count, and a passage open to them | Any doorway or door opening, with or without a door. Stairs |
+| Solid timber | Just the section, if the timber can be matched. Then sand the entire timber area, through doorways | Stairs |
+
+Stairs are done only if they're damaged themselves. At a cut-off the insurer expects a threshold, or the homeowner pays to do the other rooms.
+
+**Rooms are added as you go.** The checklist starts empty. A room can be added at any time, including at the front door when the homeowner remembers something.
+
+**Still to answer**
+- 4. Which steps should an untrained inspector never do?
+- 5. What makes you ask for leak detection, an electrician or a roof report?
+- 6. What do you always check that new people miss?
+- A reading around 30%: dry enough to paint over, or to leave plasterboard in? Until answered, the app asks the owner.
+- Solid timber that can't be matched: what then?
 
 ## 6. How it should feel
 

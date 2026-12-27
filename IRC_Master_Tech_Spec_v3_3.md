@@ -5332,6 +5332,16 @@ Built Dec 2026 to find out whether a guided inspection can be spoken with no sig
 
 ---
 
+## 32. Guided inspections (`lib/guided-inspection`)
+
+Being built (plan and phases: `docs/guided-inspections-plan.md`). Logic only so far: no screen, storage or AI call uses it yet.
+
+- **Checklist** (`checklist.ts`): starts with no rooms; rooms are added at any time. Answers, photos and skips (with a reason) fill it in, in any order. `missing(room)` is what's left; `beforeLeaving` gives the gaps, and asks "anywhere else?" again whenever a room was added since.
+- **Rules** (`rules.ts`): the owner's rules for wet walls (`wallRepair`), how far floors go (`floorExtent`) and false readings (`needsSpreadCheck`). They suggest; `ask` means the owner decides.
+
+---
+
+*Changes (Dec 2026): Added Section 32 (Guided inspections): the room checklist and the owner's repair rules.*
 *Changes (Dec 2026): Added Section 31 (Offline voice test): `/voice-test`, on-phone speech recognition limited to each question's likely answers.*
 *Changes (Dec 2026): Payment runs by voice (`list_payment_runs`, `get_payment_run`, `create_payment_run`, `update_payment_run`, `send_remittances`) and on the phone (§29). Added §28.10 (auto-approve per trade: `trade_auto_approve`, `bills.auto_approved`, Done for you and undo turning the trade off, `bill_auto_approve`) and §28.11 (supplier and trade statements: `supplier_statements`, read from email or added by hand, compared with the bills, a to-do to chase, `list_statements`).*
 *Changes (Dec 2026): Added §28.9 (payment runs, the NAB ABA file, mark paid and remittances): `payment_runs`, `payment_run_lines`, `payment_settings`, `bills.payment_run_id`; the `bills.pay` and `bills.remittance` permissions; the Payment runs screens.*
