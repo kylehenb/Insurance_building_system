@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { addRoom, answer, beforeLeaving, missing, newInspection, nowhereElse, photo, skip } from '../checklist'
-import { floorExtent, needsSpreadCheck, wallRepair, type Link, type Wall } from '../rules'
+import { addRoom, answer, answerJob, beforeLeaving, involve, JOB_ITEMS, missing, newInspection, nowhereElse, photo, skip } from '../checklist'
+import { floorExtent, needsSpreadCheck, reportsNeeded, wallRepair, type Link, type Wall } from '../rules'
 
 const ids = (r: Parameters<typeof missing>[0]) => missing(r).map(i => i.id)
 
@@ -13,6 +13,8 @@ describe('rooms as you go', () => {
     i = photo(i, 'a', 'wide')
     i = answer(i, 'a', 'reading', 0)
     i = nowhereElse(i)
+    expect(beforeLeaving(i)).toMatchObject({ ready: false, gaps: [] })
+    for (const item of JOB_ITEMS) i = answerJob(i, item.id, 'done')
     expect(beforeLeaving(i).ready).toBe(true)
     // "Oh, and the bedroom…"
     i = addRoom(i, 'Bedroom', 'b')
@@ -26,6 +28,14 @@ describe('rooms as you go', () => {
     i = skip(i, 'a', 'wide-back', 'Too small to stand in')
     // Measured already, so no false-reading check
     expect(ids(i.rooms[0])).toEqual(['wide', 'width', 'ceiling', 'doors', 'surface', 'other-side', 'skirting', 'floor', 'close'])
+  })
+  it('adds the checks for what is damaged, and leaves room sizes out for a fence', () => {
+    let i = addRoom(newInspection(), 'Side fence', 'f', 'outside')
+    i = involve(involve(answer(i, 'f', 'condition', 'affected'), 'f', 'fence'), 'f', 'fence')
+    expect(ids(i.rooms[0])).toEqual(['wide', 'close', 'fence-soil', 'fence-corrosion', 'fence-trees', 'fence-cracks', 'fence-size'])
+  })
+  it('never asks for the cause aloud', () => {
+    expect(JOB_ITEMS.find(x => x.id === 'cause')?.onScreenOnly).toBe(true)
   })
   it('asks little of a dry room', () => {
     const i = answer(addRoom(newInspection(), 'Study', 'a'), 'a', 'condition', 'dry')
@@ -52,7 +62,10 @@ describe('walls', () => {
     ['blistering', { ...brick, damaged: true }, 'strip'],
     ['small, but the skirting is coming off so it needs paint', { ...brick, painting: true }, 'strip'],
     ['needs paint but dry', { ...brick, reading: 0, painting: true }, 'leave'],
-    ['needs paint, almost dry', { ...brick, reading: 30, painting: true }, 'ask'],
+    ['needs paint, almost dry', { ...brick, reading: 30, painting: true }, 'leave'],
+    ['damaged but dry', { ...brick, reading: 0, damaged: true }, 'strip'],
+    ['plasterboard that only ever got to 30%', { ...board, reading: 30 }, 'leave'],
+    ['plasterboard at 30% that has read higher', { ...board, reading: 30, wasHigher: true }, 'ask'],
     ['already stripped', { ...brick, alreadyStripped: true, damaged: true }, 'replaster'],
     ['told to strip', { ...brick, instruction: 'strip' }, 'strip'],
     ['not measured', { ...brick, areaM2: null }, 'ask'],
@@ -85,6 +98,30 @@ describe('floors', () => {
     expect(f.sand.sort()).toEqual(['bedroom', 'dining', 'kitchen', 'living', 'passage'])
     expect(f.cutOffs.map(l => l.to)).toEqual(['stairs'])
     expect(f.ask).toBeNull()
-    expect(floorExtent('solid timber', ['kitchen'], links, false).ask).toBe('The timber can’t be matched')
+    const none = floorExtent('solid timber', ['kitchen'], links, false)
+    expect(none.replace).toEqual(none.sand)
+    expect(none.ask).toContain('floorer')
+  })
+})
+
+describe('specialist reports', () => {
+  const needed = (f: Parameters<typeof reportsNeeded>[0]) => reportsNeeded(f).map(r => r.report)
+  it('leak detection for every concealed leak, never for a visible one', () => {
+    expect(needed({ leak: 'concealed' })).toEqual(['leak detection'])
+    expect(needed({ leak: 'visible' })).toEqual([])
+  })
+  it('electrical only when it is not obvious', () => {
+    expect(needed({ electrical: { obvious: false } })).toEqual(['electrical'])
+    expect(needed({ electrical: { obvious: true } })).toEqual([])
+  })
+  it('roof for every two storey, and one storey when it cannot be found or reached', () => {
+    const roof = { storeys: 1, leakFound: true, safeToAccess: true }
+    expect(needed({ roof })).toEqual([])
+    expect(needed({ roof: { ...roof, storeys: 2 } })).toEqual(['roof'])
+    expect(needed({ roof: { ...roof, leakFound: false } })).toEqual(['roof'])
+    expect(needed({ roof: { ...roof, safeToAccess: false } })).toEqual(['roof'])
+  })
+  it('whatever the insurer asked for', () => {
+    expect(reportsNeeded({ leak: 'visible', requested: ['leak detection'] })).toEqual([{ report: 'leak detection', why: 'The insurer asked for it' }])
   })
 })

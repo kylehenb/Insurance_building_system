@@ -264,7 +264,7 @@ Answers were written down before each scan was opened, then compared. Some of th
 
 ## 5. The owner's answers
 
-Questions 1 to 3 answered 27 December 2026. They replace anything different in section 3.
+Answered 27 and 28 December 2026. They replace anything different in section 3.
 
 **1. Moisture readings** (relative meter)
 
@@ -286,7 +286,7 @@ Questions 1 to 3 answered 27 December 2026. They replace anything different in s
 
 Under 3 m² in one place with no damage can normally be left to dry. Strip if the insurer or restorer instructs it. If the restorer has already stripped it, allow only to replaster.
 
-*Plasterboard:* cut out wherever readings are elevated, unless the insurer or restorer says not to.
+*Plasterboard:* cut out wherever readings are elevated (above about 30%), unless the insurer or restorer says not to.
 
 **3. How far a floor goes: insurers' cut-off points** (most insurers; some differ)
 
@@ -299,12 +299,53 @@ Stairs are done only if they're damaged themselves. At a cut-off the insurer exp
 
 **Rooms are added as you go.** The checklist starts empty. A room can be added at any time, including at the front door when the homeowner remembers something.
 
-**Still to answer**
-- 4. Which steps should an untrained inspector never do?
-- 5. What makes you ask for leak detection, an electrician or a roof report?
-- 6. What do you always check that new people miss?
-- A reading around 30%: dry enough to paint over, or to leave plasterboard in? Until answered, the app asks the owner.
-- Solid timber that can't be matched: what then?
+**4. What an untrained inspector must never do** (28 December 2026)
+- **Say whether something is or isn't covered.**
+- **Argue or debate with the insured.** The insurer makes the final decision, so any challenge goes back to them.
+- **Leave without plenty of photos.** A senior assessor can almost always save an inspection from good photos.
+- **State the cause carelessly.** It can hint at cover, and it may change on review. Contradicting a cause the insured believes is confirmed can start an argument. The owner usually does tell people, because it's what they most want to know, but calls it a tough line to balance.
+
+*Proposed way to handle the cause (for the owner to confirm)*
+
+| Who | What |
+|---|---|
+| Inspector, to the insured | What they can see and what happens next. Not a conclusion |
+| Inspector, in the app | Always records their view of the cause and what shows it, **on screen only, never aloud**, while the evidence is in front of them |
+| AI, in the draft report | Writes the evidence as fact. Puts the cause in a box marked "to confirm", with the evidence for and against |
+| Senior reviewer | Confirms or changes the cause. The report can't go out until they have |
+| Senior on site | Free to explain the cause in person, as the owner does now |
+
+Words the app can offer on screen:
+- *"What caused it?"* "I can show you what I'm seeing: it's wet low down on this wall and dry up at the taps. Our senior assessor goes through all of it before we confirm a cause."
+- *"Am I covered?"* "That's the insurer's decision. Our job is to assess what's damaged, how it happened and how to repair it."
+- *"But the plumber said…"* "Thanks, I'll make sure that's in the report. Do you have anything in writing I can photograph?"
+- *They're upset or disagree:* "I understand. The insurer makes that decision, so please raise it with them. I'll record what you've told me."
+
+**5. Specialist reports**
+
+| Report | When | Not needed |
+|---|---|---|
+| Leak detection | Every concealed leak, even if the assessor is confident. About 90% are showers: waterproofing or burst pipe | Visible leaks: a pipe in the roof space, a flexi hose |
+| Electrical | Something isn't working and it isn't obvious that it's from the event: an oven blamed on lightning, a bedroom light after a garage leak | Obvious cause and damage: water through a light fitting, a burnt power point |
+| Roof | Every roof of two storeys or more. One storey if the leak can't be found, or the roof can't be accessed safely | Otherwise at the inspector's discretion |
+
+If the insurer asks for one, arrange it regardless.
+
+**6. What new people miss**
+- **Ceiling collapse (plasterboard):** adhesive and screw pattern, spacing, back blocking, joist spacing, insulation, cornice adhesive on face brick and texture coated walls
+- **Shower and bathroom leaks:** where the high readings are around fittings and probable pipe runs
+- **Fences:** unretained soil, corrosion, tree roots and branches, vertical cracks (soil movement)
+- **Retaining walls:** size, length, type, piers, expansion joints and how they're built
+- **Earlier repairs** in the claimed area: a known, pre-existing or ongoing problem
+- **Sizes and materials** that affect price and help trades: door sizes, skirting and cornice profiles, exact floor type
+- **Cabinets:** carcass, doors, drawers, end panels, benchtop type and damage; which services are inside and what they serve
+- **Furniture:** room to store it on site
+- **Unrelated defects** that affect the repair: peeling paint that would carry through a ceiling, a leaking shower that isn't claimed
+
+**Follow-ups answered**
+- 30% on a relative meter is dry enough to paint over. (30% absolute would not be.)
+- Plasterboard at 30%: the owner would leave it, but it depends whether it was higher and came down, or never got past 30%. The app asks when it was higher.
+- Solid timber that can't be matched: replace the whole area, after checking with the floorer.
 
 ## 6. How it should feel
 

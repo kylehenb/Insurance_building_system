@@ -5337,7 +5337,8 @@ Built Dec 2026 to find out whether a guided inspection can be spoken with no sig
 Being built (plan and phases: `docs/guided-inspections-plan.md`). Logic only so far: no screen, storage or AI call uses it yet.
 
 - **Checklist** (`checklist.ts`): starts with no rooms; rooms are added at any time. Answers, photos and skips (with a reason) fill it in, in any order. `missing(room)` is what's left; `beforeLeaving` gives the gaps, and asks "anywhere else?" again whenever a room was added since.
-- **Rules** (`rules.ts`): the owner's rules for wet walls (`wallRepair`), how far floors go (`floorExtent`) and false readings (`needsSpreadCheck`). They suggest; `ask` means the owner decides.
+- **Extra checks** (`extras.ts`): added to a room or outside place for what's damaged there, such as a ceiling collapse, shower leak, fence or cabinets. `JOB_ITEMS` are asked once per job; `onScreenOnly` ones, such as the cause, are never said aloud.
+- **Rules** (`rules.ts`): the owner's rules for wet walls (`wallRepair`), how far floors go (`floorExtent`) false readings (`needsSpreadCheck`) and specialist reports (`reportsNeeded`). They suggest; `ask` means the owner decides.
 
 ---
 

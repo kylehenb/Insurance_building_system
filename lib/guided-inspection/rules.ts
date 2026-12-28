@@ -1,9 +1,9 @@
-// The owner's repair rules for water damage (27 December 2026), used to
+// The owner's rules for water damage and specialist reports (27 and 28 December 2026), used to
 // suggest a scope. A suggestion only: 'ask' means the rules don't cover it, so
 // it goes to the owner. Wording and reasons: docs/guided-inspections-plan.md §3.
 
-/** Relative meter: 100 very wet, 70 wet but drying, 30 almost dry, 0 dry.
- * Between dry and 30 isn't settled with the owner yet, so it's asked about. */
+/** Relative meter, not absolute: 100 very wet, 70 wet but drying, 30 almost
+ * dry (dry enough to paint over), 0 dry. */
 export const ALMOST_DRY = 30
 export const isWet = (reading: number | null) => reading !== null && reading > ALMOST_DRY
 
@@ -20,6 +20,8 @@ export type Wall = {
   /** brick: white set plaster over render. */
   type: 'brick' | 'plasterboard'
   reading: number | null
+  /** Known to have read higher before, such as in the restorer's report. */
+  wasHigher?: boolean
   /** Wet area in one place. */
   areaM2: number | null
   /** Blistering, peeling or staining. */
@@ -40,16 +42,18 @@ export function wallRepair(w: Wall): WallRepair {
     if (w.instruction === 'strip') return { action: 'cut out', why: 'Instructed to' }
     if (w.reading === null) return { action: 'ask', why: 'No moisture reading' }
     if (isWet(w.reading)) return { action: 'cut out', why: 'Elevated reading in plasterboard' }
-    return w.reading > 0 ? { action: 'ask', why: 'Almost dry' } : { action: 'leave', why: 'Dry' }
+    // Been wet and dried, or never got wet: the owner treats them differently
+    if (w.wasHigher) return { action: 'ask', why: 'Almost dry now, but it has read higher' }
+    return { action: 'leave', why: 'Dry or almost dry' }
   }
   if (w.instruction === 'strip') return { action: 'strip', why: 'Instructed to' }
   if (w.reading === null) return { action: 'ask', why: 'No moisture reading' }
   const strip: string | null = w.damaged ? 'Blistering, peeling or staining'
-    : w.painting && w.reading > 0 ? 'It needs painting, and a wet wall can’t be painted'
+    : w.painting && isWet(w.reading) ? 'It needs painting, and a wet wall can’t be painted'
     : isWet(w.reading) && (w.areaM2 ?? 0) > LARGE_AREA_M2 ? 'Over 3 m², too slow to dry naturally'
     : null
   if (strip && w.instruction === 'leave') return { action: 'ask', why: `Instructed to leave it, but: ${strip.toLowerCase()}` }
-  if (strip) return w.reading > 0 && w.reading <= ALMOST_DRY && !w.damaged ? { action: 'ask', why: 'Almost dry, and it needs painting' } : { action: 'strip', why: strip }
+  if (strip) return { action: 'strip', why: strip }
   if (isWet(w.reading) && w.areaM2 === null) return { action: 'ask', why: 'The wet area hasn’t been measured' }
   return { action: 'leave', why: isWet(w.reading) ? 'Under 3 m² with no damage: dries naturally' : 'Dry or almost dry' }
 }
@@ -90,7 +94,38 @@ export function floorExtent(type: FloorType, damaged: string[], links: Link[], c
   const cutOffs = links.filter(l => area.includes(l.from) !== area.includes(l.to))
   if (!timber) return { replace: area, sand: [], cutOffs, ask: null }
   return {
-    replace: damaged, sand: area, cutOffs,
-    ask: canMatch ? null : canMatch === false ? 'The timber can’t be matched' : 'Can the timber be matched?',
+    // No match means all of it, once the floorer has confirmed that
+    replace: canMatch === false ? area : damaged, sand: area, cutOffs,
+    ask: canMatch ? null : canMatch === false ? 'Check with the floorer that it can’t be matched' : 'Can the timber be matched?',
   }
+}
+
+export type SpecialistReport = 'leak detection' | 'electrical' | 'roof'
+export type ReportFacts = {
+  /** concealed: can't be seen, however sure the inspector is. visible: such as a flexi hose or a pipe in the roof space. */
+  leak?: 'concealed' | 'visible' | null
+  /** An electrical item isn't working. obvious: such as water pouring through the light, or a burnt power point. */
+  electrical?: { obvious: boolean } | null
+  /** Only when the roof is part of the claim. */
+  roof?: { storeys: number; leakFound: boolean; safeToAccess: boolean } | null
+  /** Asked for by the insurer: always arranged. */
+  requested?: SpecialistReport[]
+}
+
+/** The specialist reports a job needs, and why. */
+export function reportsNeeded(f: ReportFacts): { report: SpecialistReport; why: string }[] {
+  const asked = new Set(f.requested ?? [])
+  const why: Record<SpecialistReport, string | null> = {
+    'leak detection': f.leak === 'concealed' ? 'The leak is concealed' : null,
+    electrical: f.electrical && !f.electrical.obvious ? 'Not working, and not obvious that it’s from the event' : null,
+    roof: !f.roof ? null
+      : f.roof.storeys >= 2 ? 'Two storeys or more'
+      : !f.roof.safeToAccess ? 'The roof can’t be accessed safely'
+      : !f.roof.leakFound ? 'The leak couldn’t be found'
+      : null,
+  }
+  return (Object.keys(why) as SpecialistReport[]).flatMap(report => {
+    const reason = asked.has(report) ? 'The insurer asked for it' : why[report]
+    return reason ? [{ report, why: reason }] : []
+  })
 }
