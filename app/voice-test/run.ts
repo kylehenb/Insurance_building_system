@@ -1,5 +1,6 @@
 // Runs the offline voice test: speaks each question, listens, reads the answer
 // back, takes the photos. The screen (VoiceTest.tsx) only draws its state.
+import { Camera, PICTURE, type Lens } from '@/lib/guided-voice/camera'
 import { asCommand, asFix, showAnswer, type AnswerValue } from '@/lib/guided-voice/answers'
 import { isSure, type Heard } from '@/lib/guided-voice/match'
 import { VOICE_FILES, type FromWorker, type ListenFor, type ToWorker } from '@/lib/guided-voice/protocol'
@@ -8,9 +9,7 @@ import type { CaughtAt, Pace, Result, Run } from '@/lib/guided-voice/results'
 import { LINES, readBack } from '@/lib/guided-voice/speech'
 
 export type Phase = 'starting' | 'speaking' | 'listening' | 'hearing' | 'tap' | 'paused' | 'check' | 'finished'
-export type Lens = 'wide' | 'normal'
 /** 4:3 like the phone's own photos: 16:9 cuts the top and bottom off a room. */
-const PICTURE = { width: { ideal: 1920 }, height: { ideal: 1440 } }
 
 export type View = {
   phase: Phase
@@ -43,7 +42,7 @@ class Stopped extends Error {}
 export class VoiceRun {
   view: View = { phase: 'starting', question: null, step: 0, steps: questionsFor({}).length, answer: null, last: null, check: null, note: null, quiet: false, photo: null, lens: null, problem: null }
   stream: MediaStream | null = null
-  video: HTMLVideoElement | null = null
+  readonly camera = new Camera((lens, note) => this.show(note ? { lens, note } : { lens }))
   readonly run: Run
   private results = new Map<string, Result>()
   private answers: Record<string, AnswerValue | undefined> = {}
@@ -66,8 +65,6 @@ export class VoiceRun {
   private startedAt = 0
   private listenFrom: number | null = null
   private mic: AudioWorkletNode | null = null
-  private picture: MediaStream | null = null
-  private lenses: { wide?: string; normal?: string; zoom?: boolean } = {}
 
   constructor(
     private worker: Worker,
@@ -238,65 +235,15 @@ export class VoiceRun {
     this.show({ problem, quiet: this.mic ? this.view.quiet : true })
     const track = this.stream?.getVideoTracks()[0]
     if (!track) return
-    this.picture = new MediaStream([track])
-    await this.showPicture()
-    await this.findLenses(track)
-    // Rooms need the 0.5x lens: at 1x a bathroom doesn't fit in the photo
-    if (this.lenses.wide || this.lenses.zoom) await this.useLens('wide')
-  }
-
-  /** iPhone lists each lens by name, once the camera is allowed. Others may offer zoom below 1. */
-  private async findLenses(track: MediaStreamTrack) {
-    const cameras = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === 'videoinput')
-    const wide = cameras.find(d => /ultra.?wide/i.test(d.label) && !/front/i.test(d.label))
-    const normal = cameras.find(d => /^back camera$/i.test(d.label)) ?? cameras.find(d => /back/i.test(d.label) && !/ultra|tele|dual|triple/i.test(d.label))
-    const zoom = (track.getCapabilities?.() as { zoom?: { min: number } } | undefined)?.zoom
-    this.lenses = wide && normal ? { wide: wide.deviceId, normal: normal.deviceId } : { zoom: !!zoom && zoom.min < 1 }
-  }
-
-  async useLens(lens: Lens) {
-    const now = this.picture?.getVideoTracks()[0]
-    if (!now) return
-    try {
-      if (this.lenses.zoom) {
-        const { min } = (now.getCapabilities() as { zoom: { min: number } }).zoom
-        await now.applyConstraints({ advanced: [{ zoom: lens === 'wide' ? min : 1 } as MediaTrackConstraintSet] })
-      } else {
-        const id = this.lenses[lens]
-        if (!id) return
-        // One lens at a time on iPhone. The microphone carries on in its own stream.
-        now.stop()
-        const next = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: id }, ...PICTURE } })
-        if (!this.stream) return next.getTracks().forEach(t => t.stop())
-        this.picture = next
-        await this.showPicture()
-      }
-      this.show({ lens })
-    } catch {
-      this.lenses = {}
-      this.show({ lens: null, note: 'This phone wouldn’t change lens' })
-      if (now.readyState === 'live') return
-      const back = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', ...PICTURE } }).catch(() => null)
-      if (!this.stream) return back?.getTracks().forEach(t => t.stop())
-      this.picture = back
-      await this.showPicture()
-    }
-  }
-
-  private async showPicture() {
-    if (!this.video) return
-    this.video.srcObject = this.picture
-    await this.video.play().catch(() => {})
-    const { width, height } = this.picture?.getVideoTracks()[0]?.getSettings() ?? {}
-    if (width && height) this.run.camera = `${width} x ${height}`
+    await this.camera.use(track)
+    this.run.camera = this.camera.size() ?? this.run.camera
   }
 
   private closeCamera() {
     this.stream?.getTracks().forEach(t => t.stop())
-    this.picture?.getTracks().forEach(t => t.stop())
+    this.camera.close()
     this.mic?.disconnect()
     this.stream = null
-    this.picture = null
     this.mic = null
   }
 
@@ -544,12 +491,9 @@ export class VoiceRun {
 
   /** Shown for a moment to prove it worked. The test doesn't keep photos. */
   private takePhoto() {
-    const v = this.video
-    if (!v?.videoWidth) return
-    const canvas = document.createElement('canvas')
-    canvas.width = v.videoWidth
-    canvas.height = v.videoHeight
-    canvas.getContext('2d')?.drawImage(v, 0, 0)
+    const canvas = this.camera.grab()
+    if (!canvas) return
+    this.run.camera = this.camera.size() ?? this.run.camera
     this.run.lens = this.view.lens ?? 'no choice'
     this.show({ photo: canvas.toDataURL('image/jpeg', 0.8) })
   }

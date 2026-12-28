@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { asCommand } from '@/lib/guided-voice/answers'
+import type { Lens } from '@/lib/guided-voice/camera'
 import { DOWNLOAD_MB, DOWNLOADS, VOICE_FILES } from '@/lib/guided-voice/protocol'
 import { QUESTIONS } from '@/lib/guided-voice/questions'
 import { firstTime, report, score, valueText, type Pace, type Run } from '@/lib/guided-voice/results'
-import { loadVoice, startWorker, VoiceRun, type Tap, type Lens, type View } from './run'
+import { loadVoice, startWorker, VoiceRun, type Tap, type View } from './run'
 import './voice-test.css'
 
 type Setup = 'checking' | 'needed' | 'downloading' | 'ready'
@@ -123,7 +124,7 @@ export default function VoiceTest() {
         run.current = null
       })
       run.current = r
-      r.video = video.current
+      r.camera.video = video.current
       setView(r.view)
       void r.start()
     } catch (err) {
@@ -146,7 +147,7 @@ export default function VoiceTest() {
           short={pace === 'fast'}
           tap={tap}
           resume={() => { void audio.current?.resume(); void run.current?.start() }}
-          lens={l => void run.current?.useLens(l)}
+          lens={l => void run.current?.camera.useLens(l)}
           stop={() => { run.current?.end(); run.current = null; setView(null) }}
         />
       )}

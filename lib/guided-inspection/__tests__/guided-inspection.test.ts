@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { addRoom, answer, answerJob, beforeLeaving, involve, JOB_ITEMS, missing, newInspection, nowhereElse, photo, skip } from '../checklist'
+import { addRoom, answer, beforeLeaving, itemsFor, missing, newInspection, nextRooms, noPhoto, nowhereElse, photo, removeRoom, reportsFor, skip, written, type Inspection } from '../checklist'
+import { EXTRA_ITEMS } from '../extras'
+import { JOB_ITEMS, OUTSIDE_ITEMS, readNumber, ROOM_ITEMS, showValue, warnings, type Input } from '../items'
 import { floorExtent, needsSpreadCheck, reportsNeeded, wallRepair, type Link, type Wall } from '../rules'
 
+const finishJob = (i: Inspection): Inspection => {
+  for (let left = missing(i.job); left.length; left = missing(i.job)) i = left[0].kind === 'photo' ? photo(i, 'job', left[0].id) : answer(i, 'job', left[0].id, 'x')
+  return i
+}
 const ids = (r: Parameters<typeof missing>[0]) => missing(r).map(i => i.id)
 
 describe('rooms as you go', () => {
@@ -14,7 +20,7 @@ describe('rooms as you go', () => {
     i = answer(i, 'a', 'reading', 0)
     i = nowhereElse(i)
     expect(beforeLeaving(i)).toMatchObject({ ready: false, gaps: [] })
-    for (const item of JOB_ITEMS) i = answerJob(i, item.id, 'done')
+    i = finishJob(i)
     expect(beforeLeaving(i).ready).toBe(true)
     // "Oh, and the bedroom…"
     i = addRoom(i, 'Bedroom', 'b')
@@ -27,12 +33,33 @@ describe('rooms as you go', () => {
     for (const [k, v] of [['reading', 100], ['wet-length', 2], ['wet-height', 400], ['wall', 'brick'], ['length', 3], ['condition', 'affected']] as const) i = answer(i, 'a', k, v)
     i = skip(i, 'a', 'wide-back', 'Too small to stand in')
     // Measured already, so no false-reading check
-    expect(ids(i.rooms[0])).toEqual(['wide', 'width', 'ceiling', 'doors', 'surface', 'other-side', 'skirting', 'floor', 'close'])
+    expect(ids(i.rooms[0])).toEqual(['wide', 'width', 'ceiling', 'doors', 'meter', 'surface', 'other-side', 'skirting', 'floor', 'floor-damaged', 'else', 'close'])
   })
   it('adds the checks for what is damaged, and leaves room sizes out for a fence', () => {
-    let i = addRoom(newInspection(), 'Side fence', 'f', 'outside')
-    i = involve(involve(answer(i, 'f', 'condition', 'affected'), 'f', 'fence'), 'f', 'fence')
-    expect(ids(i.rooms[0])).toEqual(['wide', 'close', 'fence-soil', 'fence-corrosion', 'fence-trees', 'fence-cracks', 'fence-size'])
+    const i = addRoom(newInspection(), 'Fence', 'f', 'outside')
+    expect(ids(i.rooms[0])).toEqual(['wide', 'close', 'damage', ...EXTRA_ITEMS.fence.map(x => x.id)])
+    let r = answer(addRoom(newInspection(), 'Kitchen', 'k'), 'k', 'condition', 'affected')
+    r = answer(answer(r, 'k', 'else', ['cabinets', 'the clock']), 'k', 'floor-damaged', 'yes')
+    expect(ids(r.rooms[0])).toEqual(expect.arrayContaining(['cabinet-top', 'floor-links', 'furniture']))
+    // Changing the answer takes them away again
+    r = answer(answer(r, 'k', 'else', []), 'k', 'condition', 'dry')
+    expect(ids(r.rooms[0])).toEqual(['wide', 'reading'])
+  })
+  it('asks for a skipped or deleted thing again only when it should', () => {
+    let i = addRoom(newInspection(), 'Study', 'a')
+    i = skip(i, 'a', 'wide', 'Can’t get to it')
+    expect(ids(i.rooms[0])).not.toContain('wide')
+    i = photo(i, 'a', 'wide')
+    expect(i.rooms[0].skipped).toEqual({})
+    expect(ids(noPhoto(i, 'a', 'wide').rooms[0])).toContain('wide')
+  })
+  it('forgets a room added by mistake without asking "anywhere else?" again', () => {
+    const i = nowhereElse(addRoom(addRoom(newInspection(), 'Study', 'a'), 'Robe', 'b'))
+    expect(beforeLeaving(removeRoom(i, 'b')).askAnywhereElse).toBe(false)
+  })
+  it('suggests the rooms the doorways lead to', () => {
+    const i = answer(addRoom(newInspection(), 'Kitchen', 'a'), 'a', 'doors', [{ to: 'Hallway', by: 'doorway' }, { to: 'Kitchen', by: 'open' }])
+    expect(nextRooms(i)).toEqual(['Hallway'])
   })
   it('never asks for the cause aloud', () => {
     expect(JOB_ITEMS.find(x => x.id === 'cause')?.onScreenOnly).toBe(true)
@@ -40,6 +67,45 @@ describe('rooms as you go', () => {
   it('asks little of a dry room', () => {
     const i = answer(addRoom(newInspection(), 'Study', 'a'), 'a', 'condition', 'dry')
     expect(ids(i.rooms[0])).toEqual(['wide', 'reading'])
+  })
+})
+
+describe('questions and answers', () => {
+  const all = [...ROOM_ITEMS, ...OUTSIDE_ITEMS, ...JOB_ITEMS, ...Object.values(EXTRA_ITEMS).flat()]
+  it('has one id per question in each place', () => {
+    for (const list of [JOB_ITEMS, [...ROOM_ITEMS, ...Object.values(EXTRA_ITEMS).flat()]]) expect(new Set(list.map(x => x.id)).size).toBe(list.length)
+  })
+  it('keeps what the homeowner should not hear on the screen', () => {
+    expect(all.filter(x => x.onScreenOnly).map(x => x.id)).toEqual(['event', 'other-defects', 'cause', 'over-time', 'aware'])
+  })
+  it('reads typed sizes, millimetres too, and refuses nonsense', () => {
+    const m = { type: 'number', unit: 'm', min: 0.4, max: 25 } as Extract<Input, { type: 'number' }>
+    expect(['3.6', '3,6', '3600', '.9', '36', '', 'x', '3.6.1', '-2'].map(t => readNumber(t, m))).toEqual([3.6, 3.6, 3.6, 0.9, null, null, null, null, null])
+  })
+  it('shows answers in words', () => {
+    const by = (id: string) => all.find(x => x.id === id)!
+    expect(showValue(by('length'), 3.6)).toBe('3.6 m')
+    expect(showValue(by('reading'), 70)).toBe('70%')
+    expect(showValue(by('wall'), 'brick')).toBe('Plastered brick')
+    expect(showValue(by('surface'), [])).toBe('None')
+    expect(showValue(by('else'), ['cabinets', 'the clock'])).toBe('Cabinets, the clock')
+    expect(showValue(by('doors'), [{ to: 'Hallway', by: 'doorway' }])).toBe('Hallway (doorway)')
+    expect(warnings(by('safety'), ['ceiling', 'dog'])).toHaveLength(2)
+  })
+  it('asks only about the event that happened', () => {
+    const i = answer(newInspection(), 'job', 'event', 'pipe')
+    const now = itemsFor(i.job).map(x => x.id)
+    expect(now).toContain('pipe-openings')
+    expect(now).not.toContain('hose-part')
+  })
+  it('turns the answers into the reports to arrange, and into writing', () => {
+    let i = newInspection()
+    for (const [k, v] of [['leak', 'concealed'], ['storeys', '2'], ['roof-check', 'found'], ['electrical', 'none']] as const) i = answer(i, 'job', k, v)
+    expect(reportsFor(i).map(r => r.report)).toEqual(['leak detection', 'roof'])
+    i = skip(answer(addRoom(i, 'Study', 'a'), 'a', 'reading', 0), 'a', 'wide', 'Not safe')
+    const text = written(i, 'Practice', () => 2)
+    expect(text).toContain('STUDY\nWide photo: skipped (Not safe)\nMeter reading: 0%\nPhotos: 2\nNot done: Anything wet or damaged?')
+    expect(text).toContain('leak detection: The leak is concealed')
   })
 })
 

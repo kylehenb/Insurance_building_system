@@ -70,6 +70,12 @@ export async function proxy(request: NextRequest) {
     pathname === "/voice-test" ||
     pathname.startsWith("/voice-test/") ||
     pathname === "/voice-test-sw.js" ||
+    // The guided inspection's page is the same for everyone and holds nothing
+    // private, so the phone can keep a copy. A job's details come from
+    // /api/guided, which needs a sign-in (tech spec §32)
+    pathname === "/guided" ||
+    pathname === "/guided-sw.js" ||
+    pathname === "/guided.webmanifest" ||
     pathname === "/phone.webmanifest";
 
   // Redirect unauthenticated users to login

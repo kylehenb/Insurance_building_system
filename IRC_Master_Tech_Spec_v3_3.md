@@ -5334,14 +5334,20 @@ Built Dec 2026 to find out whether a guided inspection can be spoken with no sig
 
 ## 32. Guided inspections (`lib/guided-inspection`)
 
-Being built (plan and phases: `docs/guided-inspections-plan.md`). Logic only so far: no screen, storage or AI call uses it yet.
+Being built (plan and phases: `docs/guided-inspections-plan.md`). The screens work and save on the phone. Nothing is sent to IRC yet, there's no voice on them, and no button in the app links to them.
 
+- **Screens** (`app/guided`): `/guided?job=<inspection id>`, one question at a time over the live camera (0.5x first, `lib/guided-voice/camera.ts`, shared with the voice test). Any check can be opened from the room's list in any order. `/guided?job=practice` is a made-up job; `/guided` lists what's on the phone.
+- **Sign-in**: the page is public because it's the same for everyone and holds nothing private. The job comes from `GET /api/guided/[inspectionId]`, signed in and by tenant (Midcity's jobs aren't found), and is kept on the phone.
+- **On the phone** (`store.ts`): IndexedDB `irc-guided`. The checklist and a photo are saved together, one change at a time, and nothing is ticked off until it's saved. A failed save is shown and the question stays up. Photos are shrunk like the field app's.
+- **No signal** (`public/guided-sw.js`): the kept copy opens first; a newer one downloads in the background and opens next time.
+- **Questions** (`items.ts`): each check, how it's answered, when it applies, and safety wording. The whole job is a section like a room (`job`), with `at: 'start'` and `at: 'end'`.
 - **Checklist** (`checklist.ts`): starts with no rooms; rooms are added at any time. Answers, photos and skips (with a reason) fill it in, in any order. `missing(room)` is what's left; `beforeLeaving` gives the gaps, and asks "anywhere else?" again whenever a room was added since.
-- **Extra checks** (`extras.ts`): added to a room or outside place for what's damaged there, such as a ceiling collapse, shower leak, fence or cabinets. `JOB_ITEMS` are asked once per job; `onScreenOnly` ones, such as the cause, are never said aloud.
+- **Extra checks** (`extras.ts`): added to a room or outside place for what's damaged there, such as a ceiling collapse, shower leak, fence or cabinets. They come from the room's "Also damaged" and floor answers. `onScreenOnly` questions, such as the cause, are never said aloud.
 - **Rules** (`rules.ts`): the owner's rules for wet walls (`wallRepair`), how far floors go (`floorExtent`) false readings (`needsSpreadCheck`) and specialist reports (`reportsNeeded`). They suggest; `ask` means the owner decides.
 
 ---
 
+*Changes (Dec 2026): Guided inspections (§32): the `/guided` screens, saving on the phone, opening with no signal, `GET /api/guided/[inspectionId]`.*
 *Changes (Dec 2026): Added Section 32 (Guided inspections): the room checklist and the owner's repair rules.*
 *Changes (Dec 2026): Added Section 31 (Offline voice test): `/voice-test`, on-phone speech recognition limited to each question's likely answers.*
 *Changes (Dec 2026): Payment runs by voice (`list_payment_runs`, `get_payment_run`, `create_payment_run`, `update_payment_run`, `send_remittances`) and on the phone (§29). Added §28.10 (auto-approve per trade: `trade_auto_approve`, `bills.auto_approved`, Done for you and undo turning the trade off, `bill_auto_approve`) and §28.11 (supplier and trade statements: `supplier_statements`, read from email or added by hand, compared with the bills, a to-do to chase, `list_statements`).*

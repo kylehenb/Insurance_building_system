@@ -305,7 +305,7 @@ Stairs are done only if they're damaged themselves. At a cut-off the insurer exp
 - **Leave without plenty of photos.** A senior assessor can almost always save an inspection from good photos.
 - **State the cause carelessly.** It can hint at cover, and it may change on review. Contradicting a cause the insured believes is confirmed can start an argument. The owner usually does tell people, because it's what they most want to know, but calls it a tough line to balance.
 
-*Proposed way to handle the cause (for the owner to confirm)*
+*How the cause is handled (agreed 28 December 2026)*
 
 | Who | What |
 |---|---|
@@ -451,4 +451,8 @@ Each phase starts only when the one before it has passed, except the noisy voice
 | 5 | **Inexperienced inspectors:** owner reviews every one, then only the flagged ones. Storm playbook: roof water, then wind | Reports need little rework |
 | 6 | **Other builders,** priced per inspection | After IRC runs on it |
 
-**Decide before phase 2:** what recordings are kept and for how long, and how people in the home give permission.
+**Phase 2 so far (29 December 2026)**
+- Built: the screens (`/guided`), every check answered by tap or typing over the live camera, photos and answers saved on the phone as they happen, opening with no signal, gaps shown on leaving a room and the house. A practice job needs no sign-in, so it can be tried from a preview link.
+- Next: sending to IRC when there's signal, then the voice on these screens. Until sending is built, not for real jobs.
+
+**Decide before phase 2 is used on real jobs:** what recordings are kept and for how long, and how people in the home give permission.
