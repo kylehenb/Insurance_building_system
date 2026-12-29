@@ -13,7 +13,6 @@ export type View = {
   caption: string
   speaking: boolean
   hearing: boolean
-  muted: boolean
   /** Its voice is off: the words still show. */
   silent: boolean
   camera: boolean
@@ -35,7 +34,7 @@ export type Keep = (now: () => { inspection: Inspection; place: Place }, photo?:
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
 
 export abstract class Call {
-  view: View = { phase: 'connecting', caption: '', speaking: false, hearing: false, muted: false, silent: false, camera: false, lens: null, room: null, noted: [], taps: [], taking: false, problem: null, over: false }
+  view: View = { phase: 'connecting', caption: '', speaking: false, hearing: false, silent: false, camera: false, lens: null, room: null, noted: [], taps: [], taking: false, problem: null, over: false }
   readonly camera = new Camera(lens => this.show({ lens }))
   /** The glow follows whoever is talking. */
   level: ((who: 'you' | 'guide', loud: number) => void) | null = null
@@ -106,7 +105,7 @@ export abstract class Call {
   }
 
   protected fromMic(samples: Float32Array) {
-    if (this.busy || this.view.muted || this.view.phase !== 'live' || !this.listening()) return
+    if (this.busy || this.view.phase !== 'live' || !this.listening()) return
     let sum = 0
     for (let i = 0; i < samples.length; i += 4) sum += samples[i] * samples[i]
     const loud = Math.min(1, Math.sqrt((sum * 4) / samples.length) * 9)
@@ -208,7 +207,6 @@ export abstract class Call {
     this.playing = []
   }
 
-  mute(muted: boolean) { this.deaf(); this.show({ muted, hearing: false }) }
   silence(silent: boolean) { if (silent) this.interrupt(); this.show({ silent }) }
 
   protected hangUp() {
@@ -223,7 +221,7 @@ export abstract class Call {
     this.stream = null
     this.mic = null
   }
-  /** The phone locked, a real call came in, or they switched away. */
+  /** Paused, or the phone locked, a real call came in, or they switched away. */
   hold() {
     if (this.view.phase === 'held') return
     this.hangUp()

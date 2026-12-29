@@ -5,8 +5,8 @@ import { scryptSync, timingSafeEqual } from 'crypto'
 const SALT = 'guided-live-trial'
 /** Random, 50 bits, kept by the owner. Only its slow hash is here. */
 const PASSCODE_HASH = '991af1fd8536bc486506bf358a5429fe7d8b65ece6cfeb3e83ec8a4b1568363d'
-/** Calls and reconnections in a day, over everyone: stops a leaked passcode costing much. */
-export const DAILY_LIMIT = 60
+/** Calls, starts after a pause and reconnections in a day, over everyone: stops a leaked passcode costing much. */
+export const DAILY_LIMIT = 200
 
 export const passcodeHash = (code: string) => scryptSync(code.toLowerCase().replace(/[^a-z0-9]/g, ''), SALT, 32).toString('hex')
 export function passcodeOk(code: unknown): boolean {

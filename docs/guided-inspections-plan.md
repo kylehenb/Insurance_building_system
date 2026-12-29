@@ -375,6 +375,8 @@ Agreed with the owner, December 2026:
 | Weak | No video. Short clips of speech go up, and the AI still understands and replies, a few seconds slower |
 | None | It records everything. Rooms are tapped. Reminders come only from what's certain. The AI goes through it when signal returns, before they drive off |
 
+**Pause and start** (owner's idea, 29 December): the camera won't run for the whole visit, so the inspector pauses and starts as they go, and each part adds to the same inspection. It also keeps private talk private and costs nothing while paused.
+
 Recording needs the householder's permission, so the last one waits for a decision on how to ask. A proper iPhone app could one day do more with no signal, using Apple's on-phone AI.
 
 ## 7. Offline voice test

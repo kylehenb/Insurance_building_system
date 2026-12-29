@@ -10,7 +10,8 @@ type Open = { at: 'type' } | { at: 'rooms' } | { at: 'fix'; room: string; item: 
 const Icon = ({ children }: { children: ReactNode }) => (
   <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{children}</svg>
 )
-const MIC = <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" /></>
+const PAUSE = <path d="M8.5 5v14M15.5 5v14" strokeWidth="3" />
+const START = <path d="M8 5l11 7-11 7z" fill="currentColor" />
 const SPEAKER = <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" />
 const OFF = <path d="M4 4l16 16" />
 const KEYS = <><rect x="3" y="6" width="18" height="12" rx="2" /><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8" /></>
@@ -46,14 +47,14 @@ export function CallScreen({ call, view, title, saveProblem, end }: { call: Call
   }, [live])
 
   const show = (o: Open) => { setOpen(o); call.pauseFor(!!o) }
-  const status = view.phase === 'connecting' ? 'Connecting' : view.phase === 'held' ? 'On hold' : view.status ? view.status : view.speaking ? 'Talking' : view.muted ? 'You’re muted' : view.hearing ? 'Hearing you' : 'Listening'
+  const status = view.phase === 'connecting' ? 'Connecting' : view.phase === 'held' ? 'Paused' : view.status ? view.status : view.speaking ? 'Talking' : view.hearing ? 'Hearing you' : 'Listening'
   const problem = saveProblem ?? view.problem
   const fix = open?.at === 'fix' ? call.lookUp(open.room, open.item) : null
   const names = call.rooms().map(r => r.name)
 
   return (
     <div className="gc">
-      <div ref={glow} className="gc-glow" data-on={live && !view.muted} aria-hidden />
+      <div ref={glow} className="gc-glow" data-on={live} aria-hidden />
       <div className="gc-picture">
         <video ref={el => call.attach(el)} playsInline muted autoPlay hidden={!view.camera} />
         <header>
@@ -70,14 +71,14 @@ export function CallScreen({ call, view, title, saveProblem, end }: { call: Call
           </button>
         )}
         {view.phase === 'held' && (
-          <div className="gc-held"><p>The call’s on hold. Everything so far is saved.</p><button className="gi-main" onClick={() => void call.start()}>Carry on</button></div>
+          <div className="gc-held"><p>Paused. It can’t see or hear you. Everything so far is saved.</p><button className="gi-main" onClick={() => void call.start()}>Start again</button></div>
         )}
       </div>
 
       <div className="gc-talk">
         {problem && <p className="gi-problem" role="alert">{problem}</p>}
         <p className="gc-status">{status}</p>
-        <p className="gc-caption" aria-live="polite" onClick={() => call.interrupt()}>{view.caption}</p>
+        <p className="gc-caption" aria-live="polite" onClick={() => call.interrupt()}>{view.phase === 'held' ? '' : view.caption}</p>
         {view.taps.length > 0 && live && !open && (
           <div className="gc-taps">{view.taps.map(t => <button key={t.value} onClick={() => call.tapped(t.value)}>{t.label}</button>)}</div>
         )}
@@ -92,7 +93,7 @@ export function CallScreen({ call, view, title, saveProblem, end }: { call: Call
         )
         : (
           <nav className="gc-controls" aria-label="Call">
-            <button aria-pressed={view.muted} aria-label="Mute me" onClick={() => call.mute(!view.muted)} disabled={!live}><Icon>{MIC}{view.muted && OFF}</Icon></button>
+            <button aria-label={view.phase === 'held' ? 'Start again' : 'Pause'} onClick={() => { if (view.phase === 'held') void call.start(); else call.hold() }}><Icon>{view.phase === 'held' ? START : PAUSE}</Icon></button>
             <button aria-label="Type instead" onClick={() => show({ at: 'type' })} disabled={!live}><Icon>{KEYS}</Icon></button>
             <button className="gc-shutter" aria-label="Take a photo" onClick={() => void call.snap()} disabled={!live || !view.camera || view.taking} />
             <button aria-pressed={view.silent} aria-label="Turn its voice off" onClick={() => call.silence(!view.silent)} disabled={!live}><Icon>{SPEAKER}{view.silent && OFF}</Icon></button>

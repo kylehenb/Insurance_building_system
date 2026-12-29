@@ -15,6 +15,10 @@ const QUIET_AGAIN_MS = 22000
 const MOST_NUDGES = 3
 /** About this much sound means someone's talking. */
 const TALKING = 0.22
+/** Pieces of sound kept while connecting: roughly the last 20 seconds. */
+const MOST_WAITING = 250
+const WIND_DOWN_MS = 4000
+const FORGOTTEN_MS = 50 * 60_000
 const PICTURE_SIDE = 768
 /** With nothing moving, a picture this often is enough. */
 const STILL_MS = 5000
@@ -36,6 +40,9 @@ const pcm = (x: Float32Array) => {
   for (let i = 0; i < x.length; i++) out[i] = Math.max(-1, Math.min(1, x[i])) * 32767
   return base64(new Uint8Array(out.buffer))
 }
+
+/** An ended call writes for a few seconds more. A new one takes over from it at once. */
+let latest: { drop: () => void } | null = null
 
 export class LiveCall extends Call {
   private state: LiveState
@@ -63,9 +70,17 @@ export class LiveCall extends Call {
   private tiny = document.createElement('canvas')
   private lastPicture: { at: number; look: Uint8ClampedArray } | null = null
   private pictures: ReturnType<typeof setInterval> | null = null
+  /** Said before the line was open, such as straight after Start. Sent once it is. */
+  private waiting: string[] = []
+  private waitingWords = false
+  /** Paused, with the line kept a few seconds so the last thing said still gets written down. */
+  private winding: ReturnType<typeof setTimeout> | null = null
+  private pausedAt = 0
 
   constructor(private passcode: string, audio: AudioContext, inspection: Inspection, from: Place | undefined, changed: (v: View) => void, keep: Keep) {
     super(audio, changed, keep)
+    latest?.drop()
+    latest = { drop: () => this.drop() }
     this.state = { inspection, room: from?.room ?? null }
     this.greeted = inspection.rooms.length > 0 || inspection.job.photos.length > 0
   }
@@ -78,14 +93,29 @@ export class LiveCall extends Call {
 
   protected begin(turn: number) {
     this.showRoom()
-    void this.connect(turn)
+    this.nudges = 0
+    this.lastAt = Date.now()
+    // Google forgets a call an hour after it's left. The notes so far are sent instead
+    if (this.pausedAt && Date.now() - this.pausedAt > FORGOTTEN_MS) this.handle = null
+    if (this.winding && this.session) {
+      clearTimeout(this.winding)
+      this.winding = null
+      this.pausedAt = 0
+      this.show({ status: undefined })
+      this.sendWaiting()
+    } else void this.connect(turn)
     this.timer = setInterval(() => this.tick(), 100)
     this.pictures = setInterval(() => this.look(), 1000)
   }
   protected stopped() {
     if (this.pictures) clearInterval(this.pictures)
     this.pictures = null
-    this.drop()
+    if (this.winding) return
+    this.pausedAt = Date.now()
+    if (!this.session) return this.drop()
+    this.quiet()
+    this.session.sendRealtimeInput({ audioStreamEnd: true })
+    this.winding = setTimeout(() => this.drop(), WIND_DOWN_MS)
   }
 
   private async connect(turn: number) {
@@ -94,7 +124,7 @@ export class LiveCall extends Call {
     this.isReady = false
     // Refused twice: the plainer settings, for the rest of the call
     if (this.failures > 1) this.plain = true
-    const gone = () => turn !== this.turn || line !== this.line
+    const gone = () => line !== this.line
     this.show({ status: this.failures || this.greeted ? 'Reconnecting' : 'Connecting' })
     try {
       const [{ GoogleGenAI }, res] = await Promise.all([import('@google/genai'), askLive({ action: 'start', passcode: this.passcode, plain: this.plain, handle: this.handle ?? undefined })])
@@ -115,7 +145,7 @@ export class LiveCall extends Call {
         callbacks: {
           onmessage: m => { if (!gone()) this.fromAi(m) },
           onerror: () => {},
-          onclose: e => { if (!gone()) this.lost(turn, `${e.code} ${e.reason}`.trim()) },
+          onclose: e => { if (!gone()) this.lost(this.turn, `${e.code} ${e.reason}`.trim()) },
         },
       })
       if (gone()) return session.close()
@@ -134,14 +164,21 @@ export class LiveCall extends Call {
     this.failures = 0
     this.lastAt = Date.now()
     this.show({ status: undefined, problem: this.view.problem?.startsWith('The live AI') ? null : this.view.problem })
-    this.tell(this.greeted
-      ? `[App] The call is back after a break. Don't greet them again. Written down so far:\n${catchUp(this.state)}\nCarry on in a few words from what you see.`
-      : '[App] The call has just started. Say hello.')
+    if (!this.greeted && !this.waitingWords) this.tell('[App] The call has just started. Say hello.')
+    else {
+      const back = this.greeted ? `[App] The call is back after a break. Don't greet them again. Written down so far:\n${catchUp(this.state)}` : '[App] The call has just started.'
+      // Back from a pause, or already talking: they lead, and it only needs to know
+      if (this.pausedAt || this.waitingWords) this.session?.sendClientContent({ turns: `${back}\nWait for them to talk.`, turnComplete: false })
+      else this.tell(`${back}\nCarry on in a few words from what you see.`)
+    }
+    this.pausedAt = 0
+    this.sendWaiting()
     this.greeted = true
   }
 
   /** The line dropped, or never opened. Photos and typing still work while it tries again. */
   private lost(turn: number, why: string) {
+    if (this.winding) return this.drop()
     this.drop(why || undefined)
     this.failures++
     // What it was resumed from may be what's wrong
@@ -152,6 +189,8 @@ export class LiveCall extends Call {
 
   private drop(error?: string) {
     this.line++
+    if (this.winding) clearTimeout(this.winding)
+    this.winding = null
     const open = this.session ?? this.opening
     const talked = !!this.session
     this.session = this.opening = null
@@ -168,7 +207,7 @@ export class LiveCall extends Call {
     const c = m.serverContent
     if (c?.interrupted) this.quiet()
     for (const p of c?.modelTurn?.parts ?? []) if (p.inlineData?.data && p.inlineData.mimeType?.startsWith('audio/')) this.play(p.inlineData.data)
-    if (c?.outputTranscription?.text) {
+    if (c?.outputTranscription?.text && !this.winding) {
       this.show({ caption: (this.newWords ? '' : this.view.caption) + c.outputTranscription.text })
       this.newWords = false
     }
@@ -181,7 +220,7 @@ export class LiveCall extends Call {
     }
     if (m.sessionResumptionUpdate?.resumable && m.sessionResumptionUpdate.newHandle) this.handle = m.sessionResumptionUpdate.newHandle
     // About to be cut off: change over once it's finished its sentence
-    if (m.goAway) this.changeOver(this.turn)
+    if (m.goAway && !this.winding) this.changeOver(this.turn)
     if (m.toolCall?.functionCalls?.length) this.useTools(m.toolCall.functionCalls)
   }
 
@@ -217,13 +256,17 @@ export class LiveCall extends Call {
     if (loud > TALKING && !this.view.speaking) { this.lastAt = Date.now(); this.nudges = 0 }
     const hearing = loud > TALKING || (this.view.hearing && Date.now() - this.lastAt < 700)
     if (hearing !== this.view.hearing) this.show({ hearing })
-    if (!this.session) return
     if (this.resampler?.rate !== this.audio.sampleRate) this.resampler = new Resampler(this.audio.sampleRate)
-    this.session.sendRealtimeInput({ audio: { data: pcm(this.resampler.push(samples)), mimeType: 'audio/pcm;rate=16000' } })
+    const data = pcm(this.resampler.push(samples))
+    if (this.session) return this.sendSound(data)
+    this.waiting.push(data)
+    if (this.waiting.length > MOST_WAITING) this.waiting.shift()
+    if (loud > TALKING) this.waitingWords = true
   }
-  mute(muted: boolean) {
-    super.mute(muted)
-    if (muted) this.session?.sendRealtimeInput({ audioStreamEnd: true })
+  private sendSound(data: string) { this.session?.sendRealtimeInput({ audio: { data, mimeType: 'audio/pcm;rate=16000' } }) }
+  private sendWaiting() {
+    this.waiting.splice(0).forEach(data => this.sendSound(data))
+    this.waitingWords = false
   }
 
   /** A picture a second while things move, fewer while they don't. Google hangs up after two minutes of nothing. */
@@ -251,7 +294,7 @@ export class LiveCall extends Call {
   }
 
   private play(data: string) {
-    if (this.view.silent) return
+    if (this.view.silent || this.winding) return
     const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0))
     const x = new Int16Array(bytes.buffer, 0, bytes.length >> 1)
     if (!x.length) return
@@ -285,7 +328,7 @@ export class LiveCall extends Call {
       this.level?.('guide', Math.min(1, Math.max(...wave.map(w => Math.abs(w - 128))) / 70))
       return
     }
-    if (!this.session || this.busy || this.view.muted || this.view.taking || this.view.over || this.nudges >= MOST_NUDGES) return
+    if (!this.session || this.busy || this.view.taking || this.view.over || this.nudges >= MOST_NUDGES) return
     const quiet = Date.now() - this.lastAt
     if (quiet < (this.nudges ? QUIET_AGAIN_MS : QUIET_MS)) return
     this.nudges++
