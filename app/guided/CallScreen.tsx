@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { COMMON_ROOMS, OUTSIDE_PLACES } from '@/lib/guided-inspection/items'
 import { Answer, roomNames } from './Answer'
-import type { Call, View } from './call'
+import type { Call, View } from './core'
 
 type Open = { at: 'type' } | { at: 'rooms' } | { at: 'fix'; room: string; item: string } | null
 
@@ -46,7 +46,7 @@ export function CallScreen({ call, view, title, saveProblem, end }: { call: Call
   }, [live])
 
   const show = (o: Open) => { setOpen(o); call.pauseFor(!!o) }
-  const status = view.phase === 'connecting' ? 'Connecting' : view.phase === 'held' ? 'On hold' : view.speaking ? 'Talking' : view.muted ? 'You’re muted' : view.hearing ? 'Hearing you' : 'Listening'
+  const status = view.phase === 'connecting' ? 'Connecting' : view.phase === 'held' ? 'On hold' : view.status ? view.status : view.speaking ? 'Talking' : view.muted ? 'You’re muted' : view.hearing ? 'Hearing you' : 'Listening'
   const problem = saveProblem ?? view.problem
   const fix = open?.at === 'fix' ? call.lookUp(open.room, open.item) : null
   const names = call.rooms().map(r => r.name)

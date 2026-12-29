@@ -4,7 +4,7 @@
 // so the inspector is told rather than finding out later.
 import type { Inspection } from '@/lib/guided-inspection/checklist'
 import type { GuidedJob } from '@/lib/guided-inspection/job'
-import type { Place } from './call'
+import type { Place } from './core'
 
 export type SavedInspection = { id: string; job: GuidedJob; inspection: Inspection; /** Where the call was up to. */ place?: Place; startedAt: string; savedAt: string }
 export type SavedPhoto = {

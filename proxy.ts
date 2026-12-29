@@ -75,6 +75,8 @@ export async function proxy(request: NextRequest) {
     // /api/guided, which needs a sign-in (tech spec §32)
     pathname === "/guided" ||
     pathname.startsWith("/guided/") ||
+    // The live AI trial, practice job only: checks its own passcode
+    pathname === "/api/guided/live" ||
     pathname === "/guided-sw.js" ||
     pathname === "/guided.webmanifest" ||
     pathname === "/phone.webmanifest";

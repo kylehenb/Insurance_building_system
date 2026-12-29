@@ -46,6 +46,9 @@ html, body { background: #1a1a1a; overscroll-behavior: none; }
 .gj { min-height: 100dvh; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; gap: 32px; }
 .gi .gj-call { min-height: 68px; border-radius: 34px; font-size: 20px; }
 
+.gi .gj-second { width: 100%; margin-bottom: 10px; }
+.gi .gj-or { font-size: 14px; color: #b9b1a5; font-weight: 400; }
+
 /* The call. The whole picture shows, so nothing in the photo is a surprise. */
 .gc { position: fixed; inset: 0; display: flex; flex-direction: column; background: #1a1a1a; overflow: hidden; }
 .gc-picture { position: relative; flex: 0 1 auto; width: 100%; aspect-ratio: 3 / 4; min-height: 0; background: #000; border-radius: 0 0 24px 24px; overflow: hidden; }

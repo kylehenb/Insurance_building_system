@@ -32,6 +32,10 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
   // Google answers requests for 3.5 with 3.6 (Nov 2026). Introductory price per third-party listings,
   // reportedly rising to $1.50 / $7.50 from 1 Jan 2027 — check Google's pricing page then.
   'gemini-3.6-flash': { input: 0.75, output: 3.75, cacheRead: 0.075 },
+  // Live calls (guided inspections). Sound in is $3, pictures $1, so this overstates calls with video.
+  // From third-party listings, Dec 2026: check Google's pricing page.
+  'gemini-4-live': { input: 3, output: 12, cacheRead: 0.3 },
+  'gemini-3.8-live': { input: 3, output: 12, cacheRead: 0.3 },
   // OpenAI (embeddings have no output tokens)
   'text-embedding-3-small': { input: 0.02, output: 0 },
   // Speech to text, US$0.006 a minute of audio: its usage is seconds, counted as input (lib/health/ai-usage.ts)

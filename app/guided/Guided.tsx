@@ -5,7 +5,9 @@ import { processPhoto } from '@/app/field/[inspectionId]/photo-convert'
 import { answer, newInspection, noPhoto } from '@/lib/guided-inspection/checklist'
 import { PRACTICE, type GuidedJob } from '@/lib/guided-inspection/job'
 import { VOICE_FILES } from '@/lib/guided-voice/protocol'
-import { Call, type View } from './call'
+import { OfflineCall } from './call'
+import type { Call, Keep, View } from './core'
+import { LiveCall, PASSCODE } from './live-call'
 import { CallScreen } from './CallScreen'
 import { Notes } from './Notes'
 import { forget, listInspections, listPhotos, loadInspection, save, type SavedInspection, type SavedPhoto } from './store'
@@ -138,19 +140,22 @@ export default function Guided() {
     return <div className="gi"><Front opening={opening} offline={offline} others={others} /></div>
   }
 
-  const start = async () => {
+  const start = async (passcode?: string) => {
     const ready = voice.loaded.current
-    if (!ready) return
+    if (!ready && !passcode) return
     // Inside the tap, or the phone won't let it talk
     audio.current ??= new AudioContext()
     void audio.current.resume()
     await audio.current.audioWorklet.addModule(`${VOICE_FILES}mic.js`)
-    const next = new Call(ready.worker, audio.current, ready.voice, saved.inspection, saved.place, setView, async (latest, taken) => {
+    const keep: Keep = async (latest, taken) => {
       if (!taken) return commit(s => ({ ...s, ...latest() }))
       const { file, thumb } = await processPhoto(taken.file, { thumb: true })
-      const put: SavedPhoto = { id: newId(), inspectionId: saved.id, roomId: taken.room, item: taken.item, note: '', file, thumb, takenAt: Date.now() }
+      const put: SavedPhoto = { id: newId(), inspectionId: saved.id, roomId: taken.room, item: taken.item, note: taken.note ?? '', file, thumb, takenAt: Date.now() }
       return commit(s => ({ ...s, ...latest() }), { put })
-    })
+    }
+    const next = passcode
+      ? new LiveCall(passcode, audio.current, saved.inspection, saved.place, setView, keep)
+      : new OfflineCall(ready!.worker, audio.current, ready!.voice, saved.inspection, saved.place, setView, keep)
     setView(next.view)
     setCall(next)
   }
@@ -182,11 +187,13 @@ export default function Guided() {
 }
 
 function JobPage({ saved, photos, offline, voice, start, notes, restart }: {
-  saved: SavedInspection; photos: number; offline: Offline; voice: ReturnType<typeof useVoice>; start: () => Promise<void>; notes: () => void; restart: (() => void) | null
+  saved: SavedInspection; photos: number; offline: Offline; voice: ReturnType<typeof useVoice>; start: (passcode?: string) => Promise<void>; notes: () => void; restart: (() => void) | null
 }) {
   const { job, inspection: i } = saved
   const [sure, setSure] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  const failed = () => setProblem('The call wouldn’t start. Close this page and open it again.')
+  const live = saved.id === PRACTICE.id
   const begun = i.rooms.length > 0 || photos > 0
   const rooms = i.rooms.map(r => r.name).join(', ')
   return (
@@ -200,21 +207,50 @@ function JobPage({ saved, photos, offline, voice, start, notes, restart }: {
       </div>
       <div>
         {(voice.problem ?? problem) && <p className="gi-problem" role="alert">{voice.problem ?? problem}</p>}
-        {voice.state === 'needed' && <><p>The voice needs to be on this phone first, so the call works with no signal. Do it once, on wifi.</p><button className="gi-main" onClick={voice.get}>Get the voice ({VOICE_MB} MB)</button></>}
+        {live && <LiveStart begun={begun} start={code => void start(code).catch(failed)} />}
+        {live && <h2 className="gj-or">With no signal</h2>}
+        {voice.state === 'needed' && <><p>The voice needs to be on this phone first, so the call works with no signal. Do it once, on wifi.</p><button className={live ? 'gj-second' : 'gi-main'} onClick={voice.get}>Get the voice ({VOICE_MB} MB)</button></>}
         {voice.state === 'getting' && <button className="gi-main" disabled>Getting the voice, {Math.round(voice.progress * 100)}%</button>}
         {(voice.state === 'checking' || voice.state === 'starting') && <button className="gi-main" disabled>Getting ready</button>}
-        {voice.state === 'ready' && <button className="gi-main gj-call" onClick={() => void start().catch(() => setProblem('The call wouldn’t start. Close this page and open it again.'))}>{begun ? 'Carry on the call' : 'Start the call'}</button>}
+        {voice.state === 'ready' && <button className={live ? 'gj-second' : 'gi-main gj-call'} onClick={() => void start().catch(failed)}>{live ? 'Use the offline version' : begun ? 'Carry on the call' : 'Start the call'}</button>}
         <p className="gi-small" role="status">
           {offline === 'getting' && 'Saving the app for use with no signal. '}
           {offline === 'failed' && 'The app isn’t saved for use with no signal yet. Reopen it with signal. '}
           {(offline === 'ready' || offline === 'new') && voice.state === 'ready' && 'Works with no signal. '}
-          Everything stays on this phone for now. Nothing said on the call is recorded as sound.
+          Answers and photos stay on this phone for now.{live ? ' On a live call, Google receives the sound and picture.' : ' No sound is recorded.'}
         </p>
         {restart && begun && (sure
           ? <div className="gi-choices"><button className="gi-danger" onClick={restart}>Delete it and start again</button><button onClick={() => setSure(false)}>Keep it</button></div>
           : <button className="gi-plain" onClick={() => setSure(true)}>Start the practice again</button>)}
       </div>
     </main>
+  )
+}
+
+const savedPasscode = () => { try { return localStorage.getItem(PASSCODE) } catch { return null } }
+
+/** The live AI, while it's a trial: the practice job, with a passcode asked for once. */
+function LiveStart({ begun, start }: { begun: boolean; start: (passcode: string) => void }) {
+  const [asking, setAsking] = useState(false)
+  const [typed, setTyped] = useState('')
+  const go = () => {
+    // The kept one is checked as the call connects
+    const code = savedPasscode()
+    if (code) start(code)
+    else setAsking(true)
+  }
+  if (!asking) return <button className="gi-main gj-call" onClick={go}>{begun ? 'Carry on the live call' : 'Start the live call'}</button>
+  return (
+    <form className="gi-type" onSubmit={e => {
+      e.preventDefault()
+      const code = typed.trim()
+      if (!code) return
+      try { localStorage.setItem(PASSCODE, code) } catch { /* asked for again next time */ }
+      start(code)
+    }}>
+      <input autoFocus aria-label="Passcode" placeholder="Passcode" autoCapitalize="none" autoCorrect="off" autoComplete="off" value={typed} onChange={e => setTyped(e.target.value)} />
+      <button className="gi-enter" disabled={!typed.trim()}>Start</button>
+    </form>
   )
 }
 
