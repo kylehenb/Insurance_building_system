@@ -97,7 +97,7 @@ export class LiveCall extends Call {
     const gone = () => turn !== this.turn || line !== this.line
     this.show({ status: this.failures || this.greeted ? 'Reconnecting' : 'Connecting' })
     try {
-      const [{ GoogleGenAI }, res] = await Promise.all([import('@google/genai'), askLive({ action: 'start', passcode: this.passcode, plain: this.plain })])
+      const [{ GoogleGenAI }, res] = await Promise.all([import('@google/genai'), askLive({ action: 'start', passcode: this.passcode, plain: this.plain, handle: this.handle ?? undefined })])
       const got = (await res.json().catch(() => null)) as { pass?: string; model?: string; error?: string } | null
       if (gone()) return
       if (!res.ok || !got?.pass || !got.model) {
@@ -107,11 +107,11 @@ export class LiveCall extends Call {
         throw new Error(got?.error ?? 'The live AI didn’t answer.')
       }
       this.model = got.model
-      const ai = new GoogleGenAI({ apiKey: got.pass, httpOptions: { apiVersion: 'v1alpha' } })
+      const ai = new GoogleGenAI({ apiKey: got.pass, httpOptions: { apiVersion: 'v1beta' } })
       const session = await ai.live.connect({
         model: got.model,
-        // The rest is fixed by the server, inside the pass
-        config: { sessionResumption: this.handle ? { handle: this.handle } : {} },
+        // Everything is set by the server, inside the pass
+        config: {},
         callbacks: {
           onmessage: m => { if (!gone()) this.fromAi(m) },
           onerror: () => {},
@@ -226,10 +226,10 @@ export class LiveCall extends Call {
     if (muted) this.session?.sendRealtimeInput({ audioStreamEnd: true })
   }
 
-  /** A picture a second while things move, fewer while they don't. */
+  /** A picture a second while things move, fewer while they don't. Google hangs up after two minutes of nothing. */
   private look() {
     const v = this.camera.video
-    if (!this.session || this.busy || !v?.videoWidth || this.view.phase !== 'live') return
+    if (!this.session || !v?.videoWidth || this.view.phase !== 'live') return
     const tiny = this.tiny.getContext('2d', { willReadFrequently: true })
     this.tiny.width = 24
     this.tiny.height = 24

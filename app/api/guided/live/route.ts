@@ -1,4 +1,4 @@
-import { GoogleGenAI, Modality, Behavior, type LiveConnectConfig } from '@google/genai'
+import { GoogleGenAI, Modality, Behavior, type LiveConnectConfig, type ProactivityConfig } from '@google/genai'
 import { NextRequest, NextResponse } from 'next/server'
 import { PRACTICE } from '@/lib/guided-inspection/job'
 import { LIVE_TOOLS, livePrompt } from '@/lib/guided-inspection/live'
@@ -10,17 +10,19 @@ import { healthDb } from '@/lib/health/db'
 export const dynamic = 'force-dynamic'
 
 // Newest first: the first one this key can use is used
-const MODELS = ['gemini-4-live', 'gemini-3.8-live']
+const MODELS = ['gemini-live-1', 'gemini-4-live']
 const FEATURE = 'guided-live'
 
-/** Google's own caps: a call reconnects before this, with a new pass each time. */
-const PASS_MINUTES = 15
+/** Google closes a line after about an hour. The call then reconnects with a new pass. */
+const PASS_MINUTES = 60
 
 /** plain: without the settings Google might refuse, for when the full ones were. */
-const config = (plain: boolean): LiveConnectConfig => ({
+const config = (plain: boolean, handle?: string): LiveConnectConfig => ({
+  sessionResumption: handle ? { handle } : {},
   responseModalities: [Modality.AUDIO],
   systemInstruction: livePrompt(PRACTICE),
-  ...(plain ? {} : { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } }),
+  // proactiveVideo: it speaks up about what it sees, without being asked
+  ...(plain ? {} : { proactivity: { proactiveAudio: true, proactiveVideo: true } as ProactivityConfig, speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } }),
   tools: [{
     functionDeclarations: LIVE_TOOLS.map(t => ({
       name: t.name, description: t.description, ...(plain ? {} : { behavior: Behavior.NON_BLOCKING }),
@@ -40,7 +42,7 @@ const config = (plain: boolean): LiveConnectConfig => ({
  * POST {action:'ended'}: what the call used, for the AI costs.
  */
 export async function POST(req: NextRequest) {
-  const body = (await req.json().catch(() => null)) as { action?: string; passcode?: unknown; model?: unknown; plain?: unknown; usage?: Record<string, unknown>; seconds?: unknown; error?: unknown } | null
+  const body = (await req.json().catch(() => null)) as { action?: string; passcode?: unknown; model?: unknown; plain?: unknown; handle?: unknown; usage?: Record<string, unknown>; seconds?: unknown; error?: unknown } | null
   if (!passcodeOk(body?.passcode)) return NextResponse.json({ error: 'That passcode isn’t right.' }, { status: 401 })
 
   if (body?.action === 'ended') {
@@ -57,7 +59,9 @@ export async function POST(req: NextRequest) {
   const apiKey = process.env.GEMINI_API_KEY
   if (!apiKey) return NextResponse.json({ error: 'The live AI isn’t set up on this copy of the site.' }, { status: 503 })
 
-  const { count, error: countError } = await healthDb()!
+  const db = healthDb()
+  if (!db) return NextResponse.json({ error: 'The live AI isn’t set up on this copy of the site.' }, { status: 503 })
+  const { count, error: countError } = await db
     .from('ai_calls').select('id', { count: 'exact', head: true })
     .eq('feature', `${FEATURE}-pass`).gte('created_at', new Date(Date.now() - 86_400_000).toISOString())
   if (countError) {
@@ -67,7 +71,7 @@ export async function POST(req: NextRequest) {
   if ((count ?? 0) >= DAILY_LIMIT) return NextResponse.json({ error: 'That’s all the live calls for today. It opens again tomorrow.' }, { status: 429 })
 
   try {
-    const ai = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1alpha' } })
+    const ai = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1beta' } })
     let model: string | null = null
     for (const m of MODELS) if (!model && await ai.models.get({ model: m }).then(() => true, () => false)) model = m
     if (!model) throw new Error(`None of ${MODELS.join(', ')} is available to this key`)
@@ -77,8 +81,7 @@ export async function POST(req: NextRequest) {
         uses: 1,
         newSessionExpireTime: new Date(at + 2 * 60_000).toISOString(),
         expireTime: new Date(at + PASS_MINUTES * 60_000).toISOString(),
-        liveConnectConstraints: { model: model!, config: config(body?.plain === true) },
-        lockAdditionalFields: [],
+        liveConnectConstraints: { model: model!, config: config(body?.plain === true, typeof body?.handle === 'string' ? body.handle.slice(0, 10_000) : undefined) },
       },
     }))
     return NextResponse.json({ pass: pass.name, model }, { headers: { 'Cache-Control': 'no-store' } })

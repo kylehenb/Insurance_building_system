@@ -436,7 +436,13 @@ Measured again with computer-made voices, now including full sentences (quiet, r
 
 ## 8. Which live AI
 
-Checked 26 December 2026, from search results. The vendors' own pages couldn't be opened from the build session, so confirm prices before signing up.
+**Google's documents read 29 December 2026.** The trial uses `gemini-live-1`, released this month, which Google recommends over Gemini 4 Live at the same price. If it isn't available, the call uses `gemini-4-live`.
+- It has a setting to watch quietly and speak up when it sees something worth mentioning. It's on for the trial.
+- List price per minute in US dollars: listening 0.005, camera at one picture a second about 0.015, its talking 0.018. That's about $1 to $1.50 for 45 minutes. On top, Google charges again on every turn for what it still remembers, so the first real calls will show the true cost.
+- Connections last about an hour. The app reconnects and carries on.
+- **On Google's free tier, what's sent is used to improve Google's products. On the paid tier it isn't.** Check that IRC's key is on a paid plan before any real home.
+
+The comparison below is from search results on 26 December.
 
 | | Google Gemini 4 Live | OpenAI GPT-Live-1.2 |
 |---|---|---|
@@ -445,7 +451,7 @@ Checked 26 December 2026, from search results. The vendors' own pages couldn't b
 | Rough price | About US$0.025 a minute at list rates; long calls may cost more | US$0.07 a minute with video |
 | 45-minute inspection | From about US$1.15 | About US$3.15, plus any tools it uses |
 | Strength | Price; quicker to reply in one comparison of a Google live model | Higher task accuracy in that comparison; can listen while it talks |
-| Watch for | Google's documents say calls with video stop after about 2 minutes unless a setting is turned on, and connections drop about every 10 minutes and must be resumed | Very new |
+| Watch for | Google's documents say calls with video stop after about 2 minutes unless a setting is turned on, and connections drop and must be resumed | Very new |
 
 - **Google isn't the only suitable one.** These two are the serious candidates. Others exist, but their suitability wasn't confirmed.
 - **Neither has been tested on an inspection.** Run the same rooms through both, and score missed damage, wrong statements, how well it directs the camera, and recovery from a dropout.
