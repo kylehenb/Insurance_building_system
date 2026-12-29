@@ -39,11 +39,14 @@ const pcm = (x: Float32Array) => {
 
 export class LiveCall extends Call {
   private state: LiveState
+  /** Set once it's ready to listen. */
   private session: Session | null = null
+  private opening: Session | null = null
   /** Goes up with each connection: a late message from an old one is ignored. */
   private line = 0
   private handle: string | null = null
   private failures = 0
+  private plain = false
   private greeted: boolean
   private resampler: Resampler | null = null
   /** When the last of its voice finishes, on the audio clock. */
@@ -87,10 +90,14 @@ export class LiveCall extends Call {
 
   private async connect(turn: number) {
     const line = ++this.line
+    this.opening = null
+    this.isReady = false
+    // Refused twice: the plainer settings, for the rest of the call
+    if (this.failures > 1) this.plain = true
     const gone = () => turn !== this.turn || line !== this.line
     this.show({ status: this.failures || this.greeted ? 'Reconnecting' : 'Connecting' })
     try {
-      const [{ GoogleGenAI }, res] = await Promise.all([import('@google/genai'), askLive({ action: 'start', passcode: this.passcode })])
+      const [{ GoogleGenAI }, res] = await Promise.all([import('@google/genai'), askLive({ action: 'start', passcode: this.passcode, plain: this.plain })])
       const got = (await res.json().catch(() => null)) as { pass?: string; model?: string; error?: string } | null
       if (gone()) return
       if (!res.ok || !got?.pass || !got.model) {
@@ -108,22 +115,29 @@ export class LiveCall extends Call {
         callbacks: {
           onmessage: m => { if (!gone()) this.fromAi(m) },
           onerror: () => {},
-          onclose: e => { if (!gone()) this.lost(turn, e.reason) },
+          onclose: e => { if (!gone()) this.lost(turn, `${e.code} ${e.reason}`.trim()) },
         },
       })
       if (gone()) return session.close()
-      this.session = session
-      this.since = Date.now()
-      this.failures = 0
-      this.lastAt = Date.now()
-      this.show({ status: undefined, problem: this.view.problem?.startsWith('The live AI') ? null : this.view.problem })
-      this.tell(this.greeted
-        ? `[App] The call is back after a break. Don't greet them again. Written down so far:\n${catchUp(this.state)}\nCarry on in a few words from what you see.`
-        : '[App] The call has just started. Say hello.')
-      this.greeted = true
+      this.opening = session
+      if (this.isReady) this.ready()
     } catch (err) {
       if (!gone()) this.lost(turn, err instanceof Error ? err.message : '')
     }
+  }
+
+  /** Google has accepted the settings, which can be just before or after the line opens here. */
+  private isReady = false
+  private ready() {
+    this.session = this.opening
+    this.since = Date.now()
+    this.failures = 0
+    this.lastAt = Date.now()
+    this.show({ status: undefined, problem: this.view.problem?.startsWith('The live AI') ? null : this.view.problem })
+    this.tell(this.greeted
+      ? `[App] The call is back after a break. Don't greet them again. Written down so far:\n${catchUp(this.state)}\nCarry on in a few words from what you see.`
+      : '[App] The call has just started. Say hello.')
+    this.greeted = true
   }
 
   /** The line dropped, or never opened. Photos and typing still work while it tries again. */
@@ -132,23 +146,25 @@ export class LiveCall extends Call {
     this.failures++
     // What it was resumed from may be what's wrong
     if (this.failures > 1) this.handle = null
-    this.show({ status: 'Reconnecting', hearing: false, ...(this.failures > 2 ? { problem: 'The live AI can’t be reached. Keep taking photos, they’re still saved. It keeps trying.' } : {}) })
+    this.show({ status: 'Reconnecting', hearing: false, ...(this.failures > 2 ? { problem: 'The live AI can’t be reached. Keep taking photos, they’re still saved. It keeps trying.' + (why ? ` (${why.slice(0, 160)})` : '') } : {}) })
     setTimeout(() => { if (turn === this.turn) void this.connect(turn) }, Math.min(15000, 500 * 2 ** this.failures))
   }
 
   private drop(error?: string) {
     this.line++
-    const open = this.session
-    this.session = null
+    const open = this.session ?? this.opening
+    const talked = !!this.session
+    this.session = this.opening = null
     this.quiet()
-    if (open || error) {
-      void askLive({ action: 'ended', passcode: this.passcode, model: this.model, usage: this.used, seconds: open ? (Date.now() - this.since) / 1000 : 0, error }).catch(() => {})
+    if (talked || error) {
+      void askLive({ action: 'ended', passcode: this.passcode, model: this.model, usage: this.used, seconds: talked ? (Date.now() - this.since) / 1000 : 0, error }).catch(() => {})
       this.used = { input: 0, output: 0, cached: 0 }
     }
     try { open?.close() } catch { /* already closed */ }
   }
 
   private fromAi(m: LiveServerMessage) {
+    if (m.setupComplete) { this.isReady = true; if (this.opening) this.ready() }
     const c = m.serverContent
     if (c?.interrupted) this.quiet()
     for (const p of c?.modelTurn?.parts ?? []) if (p.inlineData?.data && p.inlineData.mimeType?.startsWith('audio/')) this.play(p.inlineData.data)

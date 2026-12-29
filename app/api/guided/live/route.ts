@@ -16,13 +16,14 @@ const FEATURE = 'guided-live'
 /** Google's own caps: a call reconnects before this, with a new pass each time. */
 const PASS_MINUTES = 15
 
-const config = (): LiveConnectConfig => ({
+/** plain: without the settings Google might refuse, for when the full ones were. */
+const config = (plain: boolean): LiveConnectConfig => ({
   responseModalities: [Modality.AUDIO],
   systemInstruction: livePrompt(PRACTICE),
-  speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } },
+  ...(plain ? {} : { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } }),
   tools: [{
     functionDeclarations: LIVE_TOOLS.map(t => ({
-      name: t.name, description: t.description, behavior: Behavior.NON_BLOCKING,
+      name: t.name, description: t.description, ...(plain ? {} : { behavior: Behavior.NON_BLOCKING }),
       parameters: { type: 'OBJECT', properties: t.properties, required: [...t.required] } as never,
     })),
   }],
@@ -39,7 +40,7 @@ const config = (): LiveConnectConfig => ({
  * POST {action:'ended'}: what the call used, for the AI costs.
  */
 export async function POST(req: NextRequest) {
-  const body = (await req.json().catch(() => null)) as { action?: string; passcode?: unknown; model?: unknown; usage?: Record<string, unknown>; seconds?: unknown; error?: unknown } | null
+  const body = (await req.json().catch(() => null)) as { action?: string; passcode?: unknown; model?: unknown; plain?: unknown; usage?: Record<string, unknown>; seconds?: unknown; error?: unknown } | null
   if (!passcodeOk(body?.passcode)) return NextResponse.json({ error: 'That passcode isn’t right.' }, { status: 401 })
 
   if (body?.action === 'ended') {
@@ -76,7 +77,7 @@ export async function POST(req: NextRequest) {
         uses: 1,
         newSessionExpireTime: new Date(at + 2 * 60_000).toISOString(),
         expireTime: new Date(at + PASS_MINUTES * 60_000).toISOString(),
-        liveConnectConstraints: { model: model!, config: config() },
+        liveConnectConstraints: { model: model!, config: config(body?.plain === true) },
         lockAdditionalFields: [],
       },
     }))

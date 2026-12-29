@@ -367,6 +367,16 @@ Agreed with the owner, December 2026:
 - **Two reminders at most** for anything, and one on leaving a room. Then it takes their word.
 - **Private questions wait** until after the call, in the car.
 
+**After trying the offline call, later the same day.** It didn't pick up natural talk, so it got stuck. Tested with 22 sentences said the way people talk (computer-made voices): 1 in 3 facts in quiet, fewer than 1 in 4 with noise, and under half even if every word had been heard perfectly. A speech model ten times bigger got 1 word in 11 wrong instead of 1 in 4, which doesn't fix the understanding. So the offline call no longer tries to be a conversation. Agreed instead, on one screen:
+
+| Signal | What happens |
+|---|---|
+| Good | Live AI sees, hears and talks |
+| Weak | No video. Short clips of speech go up, and the AI still understands and replies, a few seconds slower |
+| None | It records everything. Rooms are tapped. Reminders come only from what's certain. The AI goes through it when signal returns, before they drive off |
+
+Recording needs the householder's permission, so the last one waits for a decision on how to ask. A proper iPhone app could one day do more with no signal, using Apple's on-phone AI.
+
 ## 7. Offline voice test
 
 Built December 2026: `/voice-test` (tech spec §31). One wet room, 18 steps, no signal needed.
@@ -459,6 +469,6 @@ Each phase starts only when the one before it has passed, except the noisy voice
 - Built: the call (`/guided`), working with no signal. It picks rooms, sizes, readings, materials and damage out of ordinary talk, keeps photos and answers on the phone as they happen, and speaks up in pauses. A practice job needs no sign-in, so it can be tried from a preview link.
 - Measured with computer-made voices (35 things an inspector might say, 5 voices): 179 of 240 facts picked up, 15 wrong or extra ones, and nothing taken from 50 clips of ordinary chatter. Not yet tried with a real voice.
 - Limits offline: it knows set phrases, can't see, can't hold a conversation, and can't be talked over.
-- Next: the owner tries it, then live AI on the same screen (phase 4, brought forward, as Gemini Live is the feel they want), and sending to IRC. Until sending is built, not for real jobs.
+- Next: the owner tries it, then the weak and no signal levels (§6), and sending to IRC. The live AI (phase 4) was brought forward and is on trial with the practice job; its first real call hasn't happened yet. Until sending is built, not for real jobs.
 
 **Decide before phase 2 is used on real jobs:** what recordings are kept and for how long, and how people in the home give permission.
