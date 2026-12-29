@@ -32,8 +32,8 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
   // Google answers requests for 3.5 with 3.6 (Nov 2026). Introductory price per third-party listings,
   // reportedly rising to $1.50 / $7.50 from 1 Jan 2027 — check Google's pricing page then.
   'gemini-3.6-flash': { input: 0.75, output: 3.75, cacheRead: 0.075 },
-  // Live calls (guided inspections), Google's prices Dec 2026. Priced as if all sound: pictures are $1
-  // and text $0.75 in, so this overstates a call.
+  // Live calls (guided inspections), Google's prices Dec 2026. These are for sound;
+  // liveCostUsd prices pictures and text, which cost less.
   'gemini-live-1': { input: 3, output: 12, cacheRead: 0.15 },
   'gemini-4-live': { input: 3, output: 12, cacheRead: 3 },
   // OpenAI (embeddings have no output tokens)
@@ -68,6 +68,17 @@ export function priceFor(model: string): ModelPrice | null {
   // Longest known id the served name starts with (e.g. 'gemini-3.5-flash-001')
   const match = Object.keys(table).filter(k => id.startsWith(k)).sort((a, b) => b.length - a.length)[0]
   return match ? table[match] : null
+}
+
+/** Tokens in a live call, by what they are. */
+export type LiveTokens = { sound: number; picture: number; text: number }
+const LIVE = { input: { sound: 3, picture: 1, text: 0.75 }, output: { sound: 12, picture: 12, text: 4.5 } }
+/** A live call's cost, with pictures and text at their own prices. */
+export function liveCostUsd(model: string, t: { input: LiveTokens; cached: LiveTokens; output: LiveTokens }): number {
+  const p = priceFor(model)
+  const cachedShare = p?.cacheRead !== undefined ? p.cacheRead / p.input : 1
+  const at = (n: LiveTokens, price: LiveTokens) => n.sound * price.sound + n.picture * price.picture + n.text * price.text
+  return Math.round(at(t.input, LIVE.input) + at(t.cached, LIVE.input) * cachedShare + at(t.output, LIVE.output)) / 1_000_000
 }
 
 /** Dollar cost of one call, or null when the model has no price. */

@@ -55,41 +55,62 @@ export const many = (none: string, ...labels: string[]): Input => ({ type: 'many
 
 const num = (v: Value | undefined) => (typeof v === 'number' ? v : null)
 const affected = (r: Room) => r.condition === 'affected'
-const wetWall = (r: Room) => affected(r) && r.answers.wall !== 'none' && isWet(num(r.answers.reading))
+/** What's damaged, once it's known (the live AI finds out first). Until then, everything might be. */
+const known = (r: Room) => affected(r) && Array.isArray(r.answers.parts) && r.answers.parts.length > 0
+const hit = (...parts: string[]) => (r: Room) => affected(r) && (!known(r) || (r.answers.parts as string[]).some(p => parts.includes(p)))
+const water = (r: Room) => !known(r) || r.answers.water !== 'no'
+const CEILING = ['ceiling', 'ceiling collapse']
+const wetWall = (r: Room) => hit('walls', 'skirting', 'shower leak')(r) && water(r) && r.answers.wall !== 'none' && isWet(num(r.answers.reading))
+/** Water runs down to these. A crack doesn't. */
+const lowDown = (part: string) => (r: Room) => hit(part)(r) || (water(r) && hit('walls', 'skirting', 'floor', 'shower leak')(r))
+const skirting = lowDown('skirting')
+const floor = lowDown('floor')
 const yes = (id: string) => (r: Room) => r.answers[id] === 'yes'
 
 export const ROOM_ITEMS: Item[] = [
   { id: 'condition', kind: 'answer', ask: 'Is anything wet or damaged in here?', short: 'Anything wet or damaged?', input: { type: 'choice', options: [{ value: 'affected', label: 'Yes' }, { value: 'dry', label: 'No, it’s dry' }] } },
+  { id: 'damage', kind: 'answer', ask: 'What’s the damage?', short: 'Damage', input: text(), when: known },
+  {
+    // The values are the extra checks they bring (extras.ts)
+    id: 'parts', kind: 'answer', ask: 'Which parts are damaged?', short: 'What’s damaged', when: known,
+    input: { type: 'many', none: 'Nothing', other: true, options: [
+      { value: 'walls', label: 'Walls' }, { value: 'ceiling', label: 'Ceiling' }, { value: 'ceiling collapse', label: 'Ceiling, sagging or fallen', warn: 'Don’t stand under it.' },
+      { value: 'skirting', label: 'Skirting' }, { value: 'floor', label: 'Floor' }, { value: 'cabinets', label: 'Cabinets' }, { value: 'door', label: 'Door' }, { value: 'shower leak', label: 'Shower or bath leaking' },
+    ] },
+  },
+  { id: 'water', kind: 'answer', ask: 'Is it water damage?', short: 'Water damage?', input: YES_NO, when: known },
   { id: 'wide', kind: 'photo', ask: 'Photo of the whole room from the doorway.', short: 'Wide photo' },
-  { id: 'wide-back', kind: 'photo', ask: 'Photo of the whole room from the opposite corner.', short: 'Photo back at the door', when: affected },
-  { id: 'length', kind: 'answer', ask: 'How long is the wall on your left?', short: 'Left wall', input: metres(0.4, 25), when: affected },
-  { id: 'width', kind: 'answer', ask: 'How long is the wall ahead?', short: 'Wall ahead', input: metres(0.4, 25), when: affected },
-  { id: 'ceiling', kind: 'answer', ask: 'How high is the ceiling?', short: 'Ceiling height', input: metres(1.8, 8), when: affected },
-  { id: 'doors', kind: 'answer', ask: 'Where do the doorways and openings lead?', short: 'Doorways', help: 'Tap each room it joins, then how it joins.', input: { type: 'ways' }, when: affected },
-  { id: 'wall', kind: 'answer', ask: 'What’s the damaged wall made of?', short: 'Wall material', input: { type: 'choice', options: [{ value: 'brick', label: 'Plastered brick' }, { value: 'plasterboard', label: 'Plasterboard' }, { value: 'tiles', label: 'Tiles' }, { value: 'none', label: 'No wall damage' }] }, when: affected },
-  { id: 'reading', kind: 'answer', ask: 'What does the moisture meter read, just above the skirting?', short: 'Meter reading', help: '100 is very wet, 30 almost dry, 0 dry.', input: { type: 'number', unit: '%', min: 0, max: 100 } },
+  { id: 'wide-back', kind: 'photo', ask: 'Photo of the whole room from the opposite corner.', short: 'Photo back at the door', when: hit('walls', 'floor', ...CEILING) },
+  { id: 'length', kind: 'answer', ask: 'How long is the wall on your left?', short: 'Left wall', input: metres(0.4, 25), when: hit('walls', 'floor', 'skirting', ...CEILING) },
+  { id: 'width', kind: 'answer', ask: 'How long is the wall ahead?', short: 'Wall ahead', input: metres(0.4, 25), when: hit('walls', 'floor', 'skirting', ...CEILING) },
+  { id: 'ceiling', kind: 'answer', ask: 'How high is the ceiling?', short: 'Ceiling height', input: metres(1.8, 8), when: hit('walls', ...CEILING) },
+  { id: 'doors', kind: 'answer', ask: 'Where do the doorways and openings lead?', short: 'Doorways', help: 'Tap each room it joins, then how it joins.', input: { type: 'ways' }, when: floor },
+  { id: 'wall', kind: 'answer', ask: 'What’s the damaged wall made of?', short: 'Wall material', input: { type: 'choice', options: [{ value: 'brick', label: 'Plastered brick' }, { value: 'plasterboard', label: 'Plasterboard' }, { value: 'tiles', label: 'Tiles' }, { value: 'none', label: 'No wall damage' }] }, when: hit('walls', 'shower leak') },
+  { id: 'reading', kind: 'answer', ask: 'What does the moisture meter read, just above the skirting?', short: 'Meter reading', help: '100 is very wet, 30 almost dry, 0 dry.', input: { type: 'number', unit: '%', min: 0, max: 100 }, when: water },
   {
     id: 'spread', kind: 'answer', ask: 'Move the meter a hand’s width each way. Still high?', short: 'Still high either side?', input: YES_NO,
-    when: r => affected(r) && needsSpreadCheck({ reading: num(r.answers.reading), lengthM: num(r.answers['wet-length']), heightMm: num(r.answers['wet-height']) }),
+    when: r => affected(r) && water(r) && needsSpreadCheck({ reading: num(r.answers.reading), lengthM: num(r.answers['wet-length']), heightMm: num(r.answers['wet-height']) }),
   },
   { id: 'meter', kind: 'photo', ask: 'Photo of the meter on the wall, with the number showing.', short: 'Photo of the meter', when: wetWall },
   { id: 'wet-height', kind: 'answer', ask: 'How far up the wall is it wet?', short: 'Wet height', input: { type: 'number', unit: 'mm', min: 10, max: 5000 }, when: wetWall },
   { id: 'wet-length', kind: 'answer', ask: 'How long is the wet part?', short: 'Wet length', input: metres(0.05, 25), when: wetWall },
   { id: 'surface', kind: 'answer', ask: 'Any blistering, peeling or staining on the wall?', short: 'Wall surface', input: many('None', 'Blistering', 'Peeling', 'Staining', 'Mould'), when: wetWall },
   { id: 'other-side', kind: 'answer', ask: 'What’s on the other side of that wall?', short: 'What’s behind it', input: { type: 'rooms', none: 'Outside' }, when: wetWall },
-  { id: 'skirting', kind: 'answer', ask: 'What’s the skirting?', short: 'Skirting', input: { type: 'choice', options: [{ value: 'mdf', label: 'MDF' }, ...options('Timber', 'Tiles'), { value: 'none', label: 'No skirting' }], other: true }, when: affected },
-  { id: 'skirting-damaged', kind: 'answer', ask: 'Is the skirting damaged?', short: 'Skirting damaged?', input: YES_NO, when: r => affected(r) && r.answers.skirting !== undefined && r.answers.skirting !== 'none' },
-  { id: 'skirting-size', kind: 'answer', ask: 'How high is the skirting, and what shape is its top edge?', short: 'Skirting size and shape', input: text(), when: r => affected(r) && yes('skirting-damaged')(r) },
-  { id: 'floor', kind: 'answer', ask: 'What’s the floor?', short: 'Floor', input: choice('Tiles', 'Carpet', 'Laminate', 'Hybrid', 'Vinyl', 'Engineered timber', 'Solid timber', 'Concrete'), when: affected },
-  { id: 'floor-damaged', kind: 'answer', ask: 'Is the floor damaged?', short: 'Floor damaged?', input: YES_NO, when: affected },
+  { id: 'skirting', kind: 'answer', ask: 'What’s the skirting?', short: 'Skirting', input: { type: 'choice', options: [{ value: 'mdf', label: 'MDF' }, ...options('Timber', 'Tiles'), { value: 'none', label: 'No skirting' }], other: true }, when: skirting },
+  { id: 'skirting-damaged', kind: 'answer', ask: 'Is the skirting damaged?', short: 'Skirting damaged?', input: YES_NO, when: r => skirting(r) && r.answers.skirting !== undefined && r.answers.skirting !== 'none' },
+  { id: 'skirting-size', kind: 'answer', ask: 'How high is the skirting, and what shape is its top edge?', short: 'Skirting size and shape', input: text(), when: r => skirting(r) && yes('skirting-damaged')(r) },
+  { id: 'floor', kind: 'answer', ask: 'What’s the floor?', short: 'Floor', input: choice('Tiles', 'Carpet', 'Laminate', 'Hybrid', 'Vinyl', 'Engineered timber', 'Solid timber', 'Concrete'), when: floor },
+  { id: 'floor-damaged', kind: 'answer', ask: 'Is the floor damaged?', short: 'Floor damaged?', input: YES_NO, when: floor },
   {
     // The values are the extra checks they bring (extras.ts)
-    id: 'else', kind: 'answer', ask: 'What else is damaged in here?', short: 'Also damaged', when: affected,
+    id: 'else', kind: 'answer', ask: 'What else is damaged in here?', short: 'Also damaged', when: r => affected(r) && !known(r),
     input: { type: 'many', none: 'Nothing else', other: true, options: [
       { value: 'ceiling collapse', label: 'Ceiling, sagging or fallen', warn: 'Don’t stand under it.' }, { value: 'ceiling stain', label: 'Ceiling, stained' },
       { value: 'shower leak', label: 'Shower or bath leaking' }, { value: 'cabinets', label: 'Cabinets' }, { value: 'door', label: 'Door' },
     ] },
   },
+  { id: 'ceiling-type', kind: 'answer', ask: 'What’s the ceiling made of?', short: 'Ceiling type', input: choice('Plasterboard', 'Lath and plaster', 'Fibre cement'), when: r => known(r) && hit(...CEILING)(r) },
+  { id: 'ceiling-size', kind: 'answer', ask: 'How big is the damaged part of the ceiling?', short: 'Damaged ceiling size', input: text(), when: r => known(r) && hit(...CEILING)(r) },
   { id: 'close', kind: 'photo', ask: 'Close photo of the damage, with your tape in it.', short: 'Close photo', several: true, when: affected },
 ]
 

@@ -22,12 +22,26 @@ const FORGOTTEN_MS = 50 * 60_000
 const PICTURE_SIDE = 768
 /** With nothing moving, a picture this often is enough. */
 const STILL_MS = 5000
+/** While things move. Pictures are most of what a call costs. */
+const MOVING_MS = 2000
 
 export const PASSCODE = 'guided-live-passcode'
+export const VOICE = 'guided-live-voice'
+const chosenVoice = () => { try { return localStorage.getItem(VOICE) ?? undefined } catch { return undefined } }
+type Split = { sound: number; picture: number; text: number }
+type Counted = { modality?: string; tokenCount?: number }[] | undefined
+/** What the tokens were. Any not explained count as sound, the dearest. */
+function split(total = 0, parts: Counted): Split {
+  const of = (...m: string[]) => (parts ?? []).reduce((n, p) => n + (m.includes(p.modality ?? '') ? p.tokenCount ?? 0 : 0), 0)
+  const picture = of('VIDEO', 'IMAGE'), text = of('TEXT')
+  return { sound: Math.max(0, total - picture - text), picture, text }
+}
+const sum = (a: Split, b: Split, times = 1): Split => ({ sound: a.sound + b.sound * times, picture: a.picture + b.picture * times, text: a.text + b.text * times })
+const none = (): Split => ({ sound: 0, picture: 0, text: 0 })
 /** Wrong: ask again next time. */
 const forgetPasscode = () => { try { localStorage.removeItem(PASSCODE) } catch { /* nothing kept */ } }
 
-const askLive = (body: Record<string, unknown>) =>
+export const askLive = (body: Record<string, unknown>) =>
   fetch('/api/guided/live', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true })
 
 const base64 = (bytes: Uint8Array) => {
@@ -63,7 +77,7 @@ export class LiveCall extends Call {
   private nudges = 0
   /** Things the AI should know, sent along with the next reply it gets. */
   private news: string[] = []
-  private used = { input: 0, output: 0, cached: 0 }
+  private used = { input: none(), output: none(), cached: none() }
   private model: string | null = null
   private since = 0
   private frame = document.createElement('canvas')
@@ -127,7 +141,7 @@ export class LiveCall extends Call {
     const gone = () => line !== this.line
     this.show({ status: this.failures || this.greeted ? 'Reconnecting' : 'Connecting' })
     try {
-      const [{ GoogleGenAI }, res] = await Promise.all([import('@google/genai'), askLive({ action: 'start', passcode: this.passcode, plain: this.plain, handle: this.handle ?? undefined })])
+      const [{ GoogleGenAI }, res] = await Promise.all([import('@google/genai'), askLive({ action: 'start', passcode: this.passcode, plain: this.plain, handle: this.handle ?? undefined, voice: chosenVoice() })])
       const got = (await res.json().catch(() => null)) as { pass?: string; model?: string; error?: string } | null
       if (gone()) return
       if (!res.ok || !got?.pass || !got.model) {
@@ -197,7 +211,7 @@ export class LiveCall extends Call {
     this.quiet()
     if (talked || error) {
       void askLive({ action: 'ended', passcode: this.passcode, model: this.model, usage: this.used, seconds: talked ? (Date.now() - this.since) / 1000 : 0, error }).catch(() => {})
-      this.used = { input: 0, output: 0, cached: 0 }
+      this.used = { input: none(), output: none(), cached: none() }
     }
     try { open?.close() } catch { /* already closed */ }
   }
@@ -214,9 +228,12 @@ export class LiveCall extends Call {
     if (c?.turnComplete || c?.interrupted) this.newWords = true
     if (m.usageMetadata) {
       const u = m.usageMetadata
-      this.used.cached += u.cachedContentTokenCount ?? 0
-      this.used.input += (u.promptTokenCount ?? 0) + (u.toolUsePromptTokenCount ?? 0) - (u.cachedContentTokenCount ?? 0)
-      this.used.output += (u.responseTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0)
+      const cached = split(u.cachedContentTokenCount, u.cacheTokensDetails)
+      this.used.cached = sum(this.used.cached, cached)
+      this.used.input = sum(sum(this.used.input, split(u.promptTokenCount, u.promptTokensDetails)), cached, -1)
+      this.used.input.text += u.toolUsePromptTokenCount ?? 0
+      this.used.output = sum(this.used.output, split(u.responseTokenCount, u.responseTokensDetails))
+      this.used.output.text += u.thoughtsTokenCount ?? 0
     }
     if (m.sessionResumptionUpdate?.resumable && m.sessionResumptionUpdate.newHandle) this.handle = m.sessionResumptionUpdate.newHandle
     // About to be cut off: change over once it's finished its sentence
@@ -269,7 +286,7 @@ export class LiveCall extends Call {
     this.waitingWords = false
   }
 
-  /** A picture a second while things move, fewer while they don't. Google hangs up after two minutes of nothing. */
+  /** A picture every two seconds while things move, fewer while they don't. Google hangs up after two minutes of nothing. */
   private look() {
     const v = this.camera.video
     if (!this.session || !v?.videoWidth || this.view.phase !== 'live') return
@@ -280,6 +297,7 @@ export class LiveCall extends Call {
     const look = tiny?.getImageData(0, 0, 24, 24).data
     if (!look) return
     const last = this.lastPicture
+    if (last && Date.now() - last.at < MOVING_MS) return
     if (last && Date.now() - last.at < STILL_MS) {
       let change = 0
       for (let i = 0; i < look.length; i += 4) change += Math.abs(look[i + 1] - last.look[i + 1])

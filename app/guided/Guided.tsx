@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { processPhoto } from '@/app/field/[inspectionId]/photo-convert'
 import { answer, newInspection, noPhoto } from '@/lib/guided-inspection/checklist'
+import type { LiveVoice } from '@/lib/guided-inspection/live-voices'
 import { PRACTICE, type GuidedJob } from '@/lib/guided-inspection/job'
 import { VOICE_FILES } from '@/lib/guided-voice/protocol'
 import { OfflineCall } from './call'
 import type { Call, Keep, View } from './core'
-import { LiveCall, PASSCODE } from './live-call'
+import { askLive, LiveCall, PASSCODE, VOICE } from './live-call'
 import { CallScreen } from './CallScreen'
 import { Notes } from './Notes'
 import { forget, listInspections, listPhotos, loadInspection, save, type SavedInspection, type SavedPhoto } from './store'
@@ -239,7 +240,7 @@ function LiveStart({ begun, start }: { begun: boolean; start: (passcode: string)
     if (code) start(code)
     else setAsking(true)
   }
-  if (!asking) return <button className="gi-main gj-call" onClick={go}>{begun ? 'Carry on the live call' : 'Start the live call'}</button>
+  if (!asking) return <><button className="gi-main gj-call" onClick={go}>{begun ? 'Carry on the live call' : 'Start the live call'}</button><Voices /></>
   return (
     <form className="gi-type" onSubmit={e => {
       e.preventDefault()
@@ -251,6 +252,33 @@ function LiveStart({ begun, start }: { begun: boolean; start: (passcode: string)
       <input autoFocus aria-label="Passcode" placeholder="Passcode" autoCapitalize="none" autoCorrect="off" autoComplete="off" value={typed} onChange={e => setTyped(e.target.value)} />
       <button className="gi-enter" disabled={!typed.trim()}>Start</button>
     </form>
+  )
+}
+
+/** Google's Australian voices, once the passcode is known. The first is used until one is picked. */
+function Voices() {
+  const [list, setList] = useState<LiveVoice[] | null>(null)
+  const [chosen, setChosen] = useState(() => { try { return localStorage.getItem(VOICE) ?? '' } catch { return '' } })
+  const [state, setState] = useState<'closed' | 'getting' | 'failed'>('closed')
+  const passcode = savedPasscode()
+  if (!passcode) return null
+  const get = async () => {
+    setState('getting')
+    const got = await askLive({ action: 'voices', passcode }).then(r => (r.ok ? r.json() : null), () => null) as { voices?: LiveVoice[] } | null
+    if (got?.voices?.length) setList(got.voices)
+    else setState('failed')
+  }
+  if (!list) return <button className="gi-plain" disabled={state === 'getting'} onClick={get}>{state === 'getting' ? 'Getting the voices' : state === 'failed' ? 'The voices didn’t load. Try again' : 'Change its voice'}</button>
+  const group = (male: boolean) => list.filter(v => v.male === male).map(v => <option key={v.id} value={v.id}>{v.name}{v.about ? `: ${v.about}` : ''}</option>)
+  const about = list.find(v => v.id === chosen)?.about
+  return (
+    <label className="gj-voice">Its voice
+      <select value={chosen || list[0].id} onChange={e => { setChosen(e.target.value); try { localStorage.setItem(VOICE, e.target.value) } catch { /* used until the page closes */ } }}>
+        <optgroup label="Men">{group(true)}</optgroup>
+        <optgroup label="Women and others">{group(false)}</optgroup>
+      </select>
+      {about && <small>{about}</small>}
+    </label>
   )
 }
 

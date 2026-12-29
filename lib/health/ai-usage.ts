@@ -77,6 +77,8 @@ export interface AiCallRecord {
   durationMs: number
   ok: boolean
   error?: string | null
+  /** Worked out already, where the tokens in one call have different prices (live calls). */
+  costUsd?: number
 }
 
 export async function recordAiCall(rec: AiCallRecord): Promise<void> {
@@ -93,7 +95,7 @@ export async function recordAiCall(rec: AiCallRecord): Promise<void> {
       output_tokens: rec.tokens.output,
       cache_read_tokens: rec.tokens.cacheRead,
       cache_write_tokens: rec.tokens.cacheWrite,
-      cost_usd: costUsd(rec.model, rec.tokens),
+      cost_usd: rec.costUsd ?? costUsd(rec.model, rec.tokens),
       duration_ms: rec.durationMs,
       ok: rec.ok,
       error: clip(rec.error, 1000),

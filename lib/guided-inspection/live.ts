@@ -1,7 +1,7 @@
 // The live AI on the inspection call (tech spec §32): what it's told, and what
 // it can do. The checklist, the owner's rules and every saved fact stay here,
 // so the AI can be changed without losing any of them.
-import { addNote, addRoom, answer, itemsFor, missing, nowhereElse, photo, roomById, skip, type Inspection, type Item, type Room, type Value } from './checklist'
+import { addNote, addRoom, answer, itemsFor, leaveOut, missing, nowhereElse, photo, REST, roomById, type Inspection, type Item, type Room, type Value } from './checklist'
 import { EXTRA_ITEMS } from './extras'
 import { COMMON_ROOMS, JOB_ITEMS, OUTSIDE_ITEMS, OUTSIDE_PLACES, ROOM_ITEMS, showValue, type Way } from './items'
 import type { GuidedJob } from './job'
@@ -28,6 +28,9 @@ HOW THE CALL FEELS
 - The inspector leads. You follow, watch and listen, like a good colleague on the phone.
 - Keep everything you say to one or two short sentences. Ask one thing at a time. Always English, with a light Australian accent. Metres and millimetres.
 - Never run through a list of questions. If they are talking, working or measuring, let them.
+- Ask for a thing once. If they don't answer it, or move on, let it go.
+- **The inspector's word is final.** If they say something isn't needed, doesn't matter or won't be included, say "no worries", call not_needed, and never raise it again. Don't ask why and don't argue. Danger is the only exception.
+- Nothing on the checklist has to be done. Never hold them in a room, or hold up the finish, because something is missing.
 - Speak up when they pause, when something is about to be missed, when you see something worth pointing out, or when there is danger.
 - They pause and start the call as they go, often between rooms. When it starts again, wait for them, and don't greet them or sum up.
 - Talk that isn't meant for you, such as the homeowner chatting, gets no reply.
@@ -40,12 +43,16 @@ Say hello in a few words and ask if it's safe to go in. Then the front of the ho
 WRITING IT DOWN
 - Call set_room as soon as you know which room they are in, and each time they move.
 - Call record straight away for every fact they say, or that you can plainly see. Do it quietly. Don't announce it or read it back, except to check a number you aren't sure of.
+- When they first describe damage, call damage before anything else. The checklist changes to suit it.
 - Only record what was said or plainly seen. If they correct something, record it again.
-- Each reply from record tells you what that room still needs. Use it to choose your next question, most important first. It isn't a script.
+- Each reply from record tells you what might be worth asking. These are ideas, not requirements. Ask only what a good senior would want to know about this damage.
 - Call take_photo when they ask for a photo, or when the view is steady and shows something that needs one. They can also press the button themselves. Plenty of photos matters more than anything else.
 - Messages starting [App] come from the phone, not the inspector. Never read them out.
 
 WHAT MATTERS
+- Match every question to the damage in front of you, and what it takes to repair it. The job description may be about something else.
+- A crack or a knock isn't water. For a cracked ceiling, ask about the crack: how long and wide, along a join or across the sheet, sagging or loose, the cornice, and what the ceiling is made of. Don't ask about skirting, floors or the moisture meter.
+- The next four are for water damage only.
 - Water travels. In every wet room find how high and how far it goes, what's behind that wall, and which rooms join on.
 - The moisture meter is relative: 100 is very wet, 70 tapering off, 30 almost dry, 0 dry. One small spot at 100 can be metal in the wall, so have them move it a hand's width each way.
 - Get the exact floor and skirting, because they decide what's replaced. Floors usually stop at a doorway, so note open areas.
@@ -65,9 +72,9 @@ NEVER SAY ALOUD, because the homeowner may be listening
 - Nothing that argues with the homeowner. If they disagree, suggest "I'll make sure that's in the report".
 
 FINISHING
-When they say they're done, call whats_missing, mention at most the three gaps that matter most, and ask if the water went anywhere else. If a plumber has been, get a photo of the failed part or the holes they made. Then call finish and say goodbye.
+When they say they're done, they're done. Call whats_missing once. If something there really matters to the repair, offer it in one sentence, such as "want a wide shot of the bathroom before you go?". For water damage, also ask once if it went anywhere else. If a plumber has been, suggest a photo of the failed part or the holes they made. Whatever they answer, call finish and say goodbye.
 
-THE CHECKLIST (use these ids with record and take_photo)
+THE CHECKLIST (ids for record, take_photo and not_needed. Not a list to get through)
 Every room:
 ${list(ROOM_ITEMS)}
 Outside, such as a fence or roof:
@@ -82,18 +89,25 @@ const str = (description: string) => ({ type: 'STRING', description })
 export const LIVE_TOOLS = [
   { name: 'set_room', description: 'The inspector is now in this room, or at this place outside. Adds it the first time.', properties: { name: str(`Such as ${COMMON_ROOMS.slice(0, 6).join(', ')}, Bedroom 2, ${OUTSIDE_PLACES.join(', ')}`) }, required: ['name'] },
   {
+    name: 'damage', description: 'What is damaged in this room and how. Call it as soon as they describe damage, and again if they find more.',
+    properties: { parts: str('Only the parts that are damaged, separated by commas: walls, ceiling, ceiling collapse (sagging or fallen), skirting, floor, cabinets, door, shower leak, or a few words'), water: str('yes if water did it, no for a crack, knock or anything else'), what: str('The damage in a few words, such as "crack in the ceiling along a join"') }, required: ['parts', 'water', 'what'],
+  },
+  {
     name: 'record', description: 'Write down facts about the room they are in, or the whole house. Send everything just learnt together.',
     properties: { facts: { type: 'ARRAY', items: { type: 'OBJECT', properties: { item: str('The checklist id'), value: str('The answer, in the form the checklist gives') }, required: ['item', 'value'] } } }, required: ['facts'],
   },
   { name: 'take_photo', description: 'Take a photo of what the camera shows now.', properties: { item: str('The checklist id it is for, or "extra"'), shows: str('What it shows, in a few words') }, required: ['item', 'shows'] },
   { name: 'add_note', description: 'Note anything useful that has no place on the checklist.', properties: { text: str('One plain sentence') }, required: ['text'] },
-  { name: 'skip', description: 'The inspector says something on the checklist can’t be done.', properties: { item: str('The checklist id'), reason: str('Why') }, required: ['item', 'reason'] },
+  {
+    name: 'not_needed', description: 'The inspector says something isn’t needed, doesn’t matter or can’t be done. It won’t come up again.',
+    properties: { items: str('Checklist ids separated by commas, or "rest" for everything not done yet'), where: str('"room" for this room, "job" if they mean the whole inspection'), reason: str('What they said, in a few words') }, required: ['items', 'where', 'reason'],
+  },
   { name: 'whats_missing', description: 'What is still missing, room by room.', properties: {}, required: [] },
   { name: 'nowhere_else', description: 'The inspector has said the water went nowhere else.', properties: {}, required: [] },
   { name: 'finish', description: 'The inspection is finished and the inspector agrees.', properties: {}, required: [] },
 ] as const
 
-export type LiveState = { inspection: Inspection; room: string | null }
+export type LiveState = { inspection: Inspection; room: string | null; /** Rooms whose gaps have been brought up on leaving. Once is enough. */ mentioned?: string[] }
 export type ToolDid = {
   state: LiveState
   noted: { room: string; item: string }[]
@@ -108,7 +122,10 @@ export type ToolDid = {
 const shorts = (items: Item[]) => items.filter(i => !i.onScreenOnly).map(i => `${i.id} (${i.short})`)
 const needs = (s: LiveState) => {
   const room = s.room ? roomById(s.inspection, s.room) : undefined
-  return room ? { room: room.name, still_needed: shorts(missing(room)).slice(0, 14) } : { room: null }
+  if (!room) return { room: null }
+  // Until the damage is known, most of the list may not apply
+  if (room.place === 'room' && room.condition !== 'dry' && !room.answers.parts) return { room: room.name, worth_asking: shorts(missing(room).filter(i => i.id === 'wide')), hint: 'If something is damaged here, call damage. If not, record condition as dry.' }
+  return { room: room.name, worth_asking: shorts(missing(room)).slice(0, 6) }
 }
 
 /** What was said, as the checklist keeps it. An error goes back to the AI to put right. */
@@ -149,12 +166,15 @@ function find(s: LiveState, id: string): { room: Room; item: Item } | null {
   return house ? { room: s.inspection.job, item: house } : null
 }
 
+const IN_ROOMS = new Set([...ROOM_ITEMS, ...OUTSIDE_ITEMS, ...Object.values(EXTRA_ITEMS).flat()].map(i => i.id))
+const ANY_ID = new Set([...IN_ROOMS, ...JOB_ITEMS.map(i => i.id)])
 const WET = /^(wet-|surface$|else$)/
 const says = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '')
 
 export function runTool(s: LiveState, name: string, args: Record<string, unknown>, newId: () => string): ToolDid {
   let { inspection, room } = s
-  const did = (reply: Record<string, unknown>, more: Partial<ToolDid> = {}): ToolDid => ({ state: { inspection, room }, noted: [], reply, quiet: true, ...more })
+  let mentioned = s.mentioned ?? []
+  const did = (reply: Record<string, unknown>, more: Partial<ToolDid> = {}): ToolDid => ({ state: { inspection, room, mentioned }, noted: [], reply, quiet: true, ...more })
 
   if (name === 'set_room') {
     const wanted = says(args.name).trim().slice(0, 60)
@@ -166,11 +186,33 @@ export function runTool(s: LiveState, name: string, args: Record<string, unknown
       room = newId()
       inspection = addRoom(inspection, wanted[0].toUpperCase() + wanted.slice(1), room, OUTSIDE_PLACES.some(p => p.toLowerCase() === wanted.toLowerCase()) ? 'outside' : 'room')
     }
-    const left = last && last.id !== room ? shorts(missing(last)).slice(0, 6) : []
+    // Only for damage, and only the first time
+    const left = last && last.id !== room && last.condition === 'affected' && !mentioned.includes(last.id) ? shorts(missing(last)).slice(0, 3) : []
+    if (left.length) mentioned = [...mentioned, last!.id]
     return did({
       ok: true, ...needs({ inspection, room }),
-      ...(left.length ? { left_behind: { room: last!.name, missing: left }, hint: `If it matters, mention once, in one sentence, the most important thing missing in ${last!.name}. Then let them go on.` } : {}),
+      ...(left.length ? { left_behind: { room: last!.name, missing: left }, hint: `Only if the repair can’t be priced without it, mention one of these in one short sentence. Otherwise say nothing.` } : {}),
     }, { quiet: !left.length })
+  }
+
+  if (name === 'damage') {
+    const at = room ? roomById(inspection, room) : undefined
+    if (!at) return did({ error: 'Call set_room first.' })
+    const what = says(args.what).trim().slice(0, 300)
+    const noted = [{ room: at.id, item: 'damage' }]
+    const had = says(at.answers.damage)
+    if (what) inspection = answer(inspection, at.id, 'damage', had && had !== what ? `${had}; ${what}` : what)
+    if (at.place === 'outside') return did({ ok: true, ...needs({ inspection, room }) }, { noted })
+    const item = ROOM_ITEMS.find(i => i.id === 'parts')!
+    const parts = readValue(item, says(args.parts).toLowerCase())
+    if (!Array.isArray(parts) || !parts.length) return did({ error: 'Which parts are damaged?' }, { quiet: false })
+    const all = [...new Set([...((at.answers.parts as string[]) ?? []), ...(parts as string[])])]
+    inspection = answer(inspection, at.id, 'condition', 'affected')
+    inspection = answer(inspection, at.id, 'parts', all)
+    // Water in one part and a crack in another: the water checks still apply
+    inspection = answer(inspection, at.id, 'water', at.answers.water === 'yes' || !/^no\b/i.test(says(args.water).trim()) ? 'yes' : 'no')
+    for (const p of ['floor', 'skirting']) if (all.includes(p)) inspection = answer(inspection, at.id, `${p}-damaged`, 'yes')
+    return did({ ok: true, ...needs({ inspection, room }) }, { noted })
   }
 
   if (name === 'record') {
@@ -208,14 +250,22 @@ export function runTool(s: LiveState, name: string, args: Record<string, unknown
     inspection = addNote(inspection, at, text)
     return did({ ok: true }, { noted: [{ room: at, item: 'notes' }] })
   }
-  if (name === 'skip') {
-    const at = find({ inspection, room }, says(args.item))
-    if (!at) return did({ error: 'Not on the checklist' })
-    inspection = skip(inspection, at.room.id, at.item.id, says(args.reason).slice(0, 200) || 'Couldn’t be done')
+  if (name === 'not_needed') {
+    const asked = says(args.items).split(',').map(x => x.trim()).filter(Boolean)
+    const rest = asked.some(x => /^(rest|all|everything)$/i.test(x))
+    const known = asked.filter(x => ANY_ID.has(x))
+    if (!rest && !known.length) return did({ error: 'Use ids from the checklist, or "rest".' })
+    const reason = says(args.reason).trim().slice(0, 200) || 'Inspector said it’s not needed'
+    const items = [...known, ...(rest ? [REST] : [])]
+    const whole = /^job$/i.test(says(args.where).trim())
+    const at = room ?? inspection.job.id
+    if (whole) inspection = leaveOut(inspection, null, items, reason)
+    // The house's own questions aren't in any room
+    else for (const id of items) inspection = leaveOut(inspection, id !== REST && !IN_ROOMS.has(id) ? inspection.job.id : at, [id], reason)
     return did({ ok: true, ...needs({ inspection, room }) })
   }
   if (name === 'whats_missing') {
-    return did({ rooms: inspection.rooms.map(r => ({ room: r.name, missing: shorts(missing(r)).slice(0, 8) })).filter(r => r.missing.length), house: shorts(missing(inspection.job)), asked_if_water_went_elsewhere: inspection.nowhereElseAt === inspection.rooms.length }, { quiet: false })
+    return did({ rooms: inspection.rooms.map(r => ({ room: r.name, missing: r.condition === 'dry' ? [] : shorts(missing(r)).slice(0, 3) })).filter(r => r.missing.length), house: shorts(missing(inspection.job)).slice(0, 4), hint: 'Offer at most one or two, once. Then finish.', asked_if_water_went_elsewhere: inspection.nowhereElseAt === inspection.rooms.length }, { quiet: false })
   }
   if (name === 'nowhere_else') { inspection = nowhereElse(inspection); return did({ ok: true }, { quiet: false }) }
   if (name === 'finish') return did({ ok: true }, { finished: true, quiet: false })
@@ -232,6 +282,8 @@ export function placePhoto(s: LiveState, closeUp: boolean): { room: string; item
 }
 export const ticked = (i: Inspection, at: { room: string; item: string }) => (at.item === 'extra' ? i : photo(i, at.room, at.item))
 
+const leftOut = (i: Inspection) => [i.job, ...i.rooms].flatMap(r => Object.keys(r.skipped).map(id => `${id === REST ? 'anything more' : id} (${r.name})`))
+
 /** Everything so far in a few lines, for when the line dropped and a new AI picks up the call. */
 export function catchUp(s: LiveState): string {
   const fact = (r: Room) => [
@@ -240,11 +292,11 @@ export function catchUp(s: LiveState): string {
     `photos of: ${r.photos.join(', ') || 'nothing yet'}`,
   ].join('; ')
   const now = needs(s)
-  return [`House: ${fact(s.inspection.job)}`, ...s.inspection.rooms.map(r => `${r.name}: ${fact(r)}`), now.room ? `They are in: ${now.room}. Still needed there: ${(now.still_needed ?? []).join(', ') || 'nothing'}` : 'Not in a room yet.'].join('\n')
+  return [`House: ${fact(s.inspection.job)}`, ...s.inspection.rooms.map(r => `${r.name}: ${fact(r)}`), now.room ? `They are in: ${now.room}. Might be worth asking there: ${(now.worth_asking ?? []).join(', ') || 'nothing'}` : 'Not in a room yet.', ...(leftOut(s.inspection).length ? [`They said these aren't needed, so don't raise them: ${leftOut(s.inspection).join(', ')}`] : [])].join('\n')
 }
 
 /** Said to the AI after a quiet spell, so it helps without being asked. */
 export const nudge = (s: LiveState, seconds: number): string => {
   const now = needs(s)
-  return `[App] Quiet for ${seconds} seconds. ${now.room ? `In ${now.room}, still needed: ${(now.still_needed ?? []).slice(0, 6).join(', ') || 'nothing, so ask where to next'}.` : 'No room yet.'} If they look busy measuring or walking, say nothing. Otherwise prompt one thing, in one short sentence, from what you can see and what's needed.`
+  return `[App] Quiet for ${seconds} seconds. ${now.room ? `In ${now.room}. Might be worth asking, if not asked already: ${(now.worth_asking ?? []).slice(0, 4).join(', ') || 'nothing, so ask where to next'}.` : 'No room yet.'} If they look busy measuring or walking, or you've already asked, say nothing. Otherwise one short sentence, about the damage they've shown you.`
 }

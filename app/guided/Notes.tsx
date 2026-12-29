@@ -106,7 +106,7 @@ function Fact({ room, item, rooms, put, startOpen = false }: { room: Room; item:
       </div>
     )
   }
-  return <button className="gi-row" onClick={() => setOpen(true)}><span>{item.short}</span><b data-done={value !== undefined}>{value === undefined ? 'Not recorded' : showValue(item, value)}</b></button>
+  return <button className="gi-row" onClick={() => setOpen(true)}><span>{item.short}</span><b data-done={value !== undefined}>{value === undefined ? (item.id in room.skipped ? 'Left out' : 'Not recorded') : showValue(item, value)}</b></button>
 }
 
 function PhotoView({ photo, title, back, note, remove }: { photo: SavedPhoto; title: string; back: () => void; note: (n: string) => void; remove: () => void }) {

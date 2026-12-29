@@ -440,7 +440,9 @@ Measured again with computer-made voices, now including full sentences (quiet, r
 
 **Google's documents read 29 December 2026.** The trial uses `gemini-live-1`, released this month, which Google recommends over Gemini 4 Live at the same price. If it isn't available, the call uses `gemini-4-live`.
 - It has a setting to watch quietly and speak up when it sees something worth mentioning. It's on for the trial.
-- List price per minute in US dollars: listening 0.005, camera at one picture a second about 0.015, its talking 0.018. That's about $1 to $1.50 for 45 minutes. On top, Google charges again on every turn for what it still remembers, so the first real calls will show the true cost.
+- List price per minute in US dollars: listening 0.005, camera at one picture a second about 0.015, its talking 0.018. That's about $1 to $1.50 for 45 minutes, before what Google charges again on every turn for what it still remembers.
+- **First real call, 29 December:** 4 min 48 s, no dropouts, up to US$0.84. That would be up to about US$8 for 45 minutes of talking. It was priced as if everything were sound, so the true figure is lower. Since then the call sends half as many pictures and remembers less, and each part is priced properly.
+- **After that call the owner said:** the voice should be an Australian man, and it was too strict and asked the wrong things (skirting and floor for a cracked ceiling). Always asking is right for a junior. When the inspector says something isn't needed, listen to them. So questions now follow the damage, and the inspector's word is final.
 - Connections last about an hour. The app reconnects and carries on.
 - **On Google's free tier, what's sent is used to improve Google's products. On the paid tier it isn't.** Check that IRC's key is on a paid plan before any real home.
 

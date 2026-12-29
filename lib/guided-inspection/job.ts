@@ -14,5 +14,5 @@ export type GuidedJob = {
 /** Made up, for trying the app with no job and no sign-in. */
 export const PRACTICE: GuidedJob = {
   id: 'practice', number: 'Practice', address: '1 Practice Street', insured: null, insurer: null,
-  lossType: 'Water damage', claimNumber: null, description: 'A made-up job for trying the app. Use any room at home.', date: null,
+  lossType: null, claimNumber: null, description: 'A made-up job for trying the app. Use any room at home, with any kind of damage.', date: null,
 }

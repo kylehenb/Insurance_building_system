@@ -15,7 +15,12 @@ export type Inspection = {
   rooms: Room[]
   /** Asked "anywhere else?" and told no, with this many rooms. */
   nowhereElseAt: number | null
+  /** Item id to why the inspector doesn't want it in any room. REST: nothing more at all. */
+  notNeeded?: Record<string, string>
 }
+
+/** Everything not yet answered, in a skipped list. */
+export const REST = '*'
 
 const blank = (id: string, name: string, place: Room['place']): Room => ({ id, name, place, condition: null, answers: {}, photos: [], skipped: {} })
 
@@ -27,7 +32,7 @@ export function addRoom(i: Inspection, name: string, id: string, place: 'room' |
   const taken = new Set(i.rooms.map(r => r.name.toLowerCase()))
   let unique = base
   for (let n = 2; taken.has(unique.toLowerCase()); n++) unique = `${base} ${n}`
-  const room = blank(id, unique, place)
+  const room = { ...blank(id, unique, place), skipped: { ...i.notNeeded } }
   // Which checks a fence or retaining wall brings, whatever it's renamed to
   if (place === 'outside') room.answers.is = base.toLowerCase()
   return { ...i, rooms: [...i.rooms, room] }
@@ -62,10 +67,18 @@ export const addNote = (i: Inspection, roomId: string, text: string) => change(i
 /** Its last photo was deleted, so it's needed again. */
 export const noPhoto = (i: Inspection, roomId: string, item: string) => change(i, roomId, r => ({ photos: r.photos.filter(p => p !== item) }))
 export const skip = (i: Inspection, roomId: string, item: string, reason: string) => change(i, roomId, r => ({ skipped: { ...r.skipped, [item]: reason } }))
+/** The inspector says it's not needed, in one room or on the whole job. Their word is final, and the notes say so. */
+export function leaveOut(i: Inspection, roomId: string | null, items: string[], reason: string): Inspection {
+  const why = Object.fromEntries(items.map(id => [id, reason]))
+  if (roomId) return items.reduce((all, id) => skip(all, roomId, id, reason), i)
+  const all = (r: Room): Room => ({ ...r, skipped: { ...r.skipped, ...why } })
+  return { ...i, job: all(i.job), rooms: i.rooms.map(all), notNeeded: { ...i.notNeeded, ...why } }
+}
 export const nowhereElse = (i: Inspection): Inspection => ({ ...i, nowhereElseAt: i.rooms.length })
 
 function extras(room: Room): Extra[] {
-  const chosen = [room.answers.is, ...(Array.isArray(room.answers.else) ? room.answers.else : [])]
+  const asList = (v: Value | undefined) => (Array.isArray(v) ? v : [])
+  const chosen = [room.answers.is, ...asList(room.answers.else), ...asList(room.answers.parts)]
   const list = (Object.keys(EXTRA_ITEMS) as Extra[]).filter(e => chosen.includes(e))
   return room.condition === 'affected' && room.answers['floor-damaged'] === 'yes' ? [...list, 'floor replacement'] : list
 }
@@ -82,7 +95,7 @@ export const valueOf = (room: Room, item: Item): Value | undefined => (item.id =
 export const isDone = (room: Room, item: Item) => (item.kind === 'photo' ? room.photos.includes(item.id) : valueOf(room, item) !== undefined)
 
 /** What a room still needs, in the order to ask it. */
-export const missing = (room: Room): Item[] => itemsFor(room).filter(item => !(item.id in room.skipped) && !isDone(room, item))
+export const missing = (room: Room): Item[] => (REST in room.skipped ? [] : itemsFor(room)).filter(item => !(item.id in room.skipped) && !isDone(room, item))
 
 /** Before leaving the house: rooms with gaps, and whether "anywhere else?" still needs asking. */
 export function beforeLeaving(i: Inspection): { gaps: { room: Room; items: Item[] }[]; job: Item[]; askAnywhereElse: boolean; ready: boolean } {
@@ -115,13 +128,13 @@ export function reportsFor(i: Inspection) {
 export function written(i: Inspection, title: string, photoCount: (roomId: string) => number): string {
   const section = (r: Room) => {
     const lines = itemsFor(r).flatMap(item => {
-      if (item.id in r.skipped) return [`${item.short}: skipped (${r.skipped[item.id]})`]
+      if (item.id in r.skipped) return [`${item.short}: left out (${r.skipped[item.id]})`]
       const v = valueOf(r, item)
       return item.kind === 'answer' && v !== undefined ? [`${item.short.replace(/\?$/, '')}: ${showValue(item, v)}`] : []
     })
     const left = missing(r)
     const n = photoCount(r.id)
-    return [r.name.toUpperCase(), ...lines, ...(r.answers.notes ? [`Notes: ${r.answers.notes}`] : []), `Photos: ${n}`, ...(left.length ? [`Not done: ${left.map(x => x.short).join(', ')}`] : [])].join('\n')
+    return [r.name.toUpperCase(), ...lines, ...(r.answers.notes ? [`Notes: ${r.answers.notes}`] : []), `Photos: ${n}`, ...(REST in r.skipped ? [`Inspector left out the rest: ${r.skipped[REST]}`] : []), ...(left.length ? [`Not done: ${left.map(x => x.short).join(', ')}`] : [])].join('\n')
   }
   const reports = reportsFor(i)
   return [title, section(i.job), ...i.rooms.map(section), ...(reports.length ? [`REPORTS TO ARRANGE\n${reports.map(r => `${r.report}: ${r.why}`).join('\n')}`] : [])].join('\n\n')

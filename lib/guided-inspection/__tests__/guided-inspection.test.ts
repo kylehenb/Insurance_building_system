@@ -104,7 +104,7 @@ describe('questions and answers', () => {
     expect(reportsFor(i).map(r => r.report)).toEqual(['leak detection', 'roof'])
     i = skip(answer(addRoom(i, 'Study', 'a'), 'a', 'reading', 0), 'a', 'wide', 'Not safe')
     const text = written(i, 'Practice', () => 2)
-    expect(text).toContain('STUDY\nWide photo: skipped (Not safe)\nMeter reading: 0%\nPhotos: 2\nNot done: Anything wet or damaged?')
+    expect(text).toContain('STUDY\nWide photo: left out (Not safe)\nMeter reading: 0%\nPhotos: 2\nNot done: Anything wet or damaged?')
     expect(text).toContain('leak detection: The leak is concealed')
   })
 })
