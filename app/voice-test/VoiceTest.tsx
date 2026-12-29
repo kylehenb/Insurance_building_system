@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { asCommand } from '@/lib/guided-voice/answers'
 import type { Lens } from '@/lib/guided-voice/camera'
+import { loadVoice } from '@/lib/guided-voice/files'
 import { DOWNLOAD_MB, DOWNLOADS, VOICE_FILES } from '@/lib/guided-voice/protocol'
 import { QUESTIONS } from '@/lib/guided-voice/questions'
 import { firstTime, report, score, valueText, type Pace, type Run } from '@/lib/guided-voice/results'
-import { loadVoice, startWorker, VoiceRun, type Tap, type View } from './run'
+import { startWorker, VoiceRun, type Tap, type View } from './run'
 import './voice-test.css'
 
 type Setup = 'checking' | 'needed' | 'downloading' | 'ready'
@@ -116,7 +117,7 @@ export default function VoiceTest() {
       audio.current ??= new AudioContext()
       const resumed = audio.current.resume()
       worker.current ??= startWorker()
-      const [w, voice] = await Promise.all([worker.current, loadVoice(), audio.current.audioWorklet.addModule(`${VOICE_FILES}mic.js`), resumed])
+      const [w, voice] = await Promise.all([worker.current, loadVoice(VOICE_FILES), audio.current.audioWorklet.addModule(`${VOICE_FILES}mic.js`), resumed])
       const r = new VoiceRun(w, audio.current, voice, place, pace, setView, done => {
         keepRuns([done, ...savedRuns()])
         setOpen(0)

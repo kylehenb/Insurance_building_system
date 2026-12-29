@@ -359,9 +359,13 @@ Agreed with the owner, December 2026:
 
 **Added after the first iPhone run, December 2026**
 - **One link per inspection** opens the same app on that job. The app and voice model stay on the phone between jobs; new versions arrive in the background, never mid-inspection.
-- **Inspector leads (owner's idea).** An experienced inspector talks and shoots at their own pace ("bedroom one, wide", "left wall three point six") or taps a label after the photo. The same checklist fills in behind them. It speaks up when they leave a room with something missing, and again before they leave the house. Safety warnings interrupt straight away.
-- **One checklist, either way.** Speak first and the app stays quiet; stop and it asks the next missing item. Build the checklist for both from the start of phase 2.
-- **Suggested taps:** likely answers come first, never pre-selected. Measurements, moisture readings and cause are never suggested.
+
+**After trying the first screens, 29 December 2026.** The owner called them the wrong direction: a million questions, and slow. This replaces anything above that disagrees.
+- **A video call, like Gemini Live, in IRC's colours.** Camera and audio first. Typing and taps are small backups.
+- **The inspector leads.** It may open with a few questions, then follows. It reminds them when something's missed or they pause, and asks when it lacks something it needs.
+- **One mode and one method.** No fast mode, no list of questions.
+- **Two reminders at most** for anything, and one on leaving a room. Then it takes their word.
+- **Private questions wait** until after the call, in the car.
 
 ## 7. Offline voice test
 
@@ -452,7 +456,9 @@ Each phase starts only when the one before it has passed, except the noisy voice
 | 6 | **Other builders,** priced per inspection | After IRC runs on it |
 
 **Phase 2 so far (29 December 2026)**
-- Built: the screens (`/guided`), every check answered by tap or typing over the live camera, photos and answers saved on the phone as they happen, opening with no signal, gaps shown on leaving a room and the house. A practice job needs no sign-in, so it can be tried from a preview link.
-- Next: sending to IRC when there's signal, then the voice on these screens. Until sending is built, not for real jobs.
+- Built: the call (`/guided`), working with no signal. It picks rooms, sizes, readings, materials and damage out of ordinary talk, keeps photos and answers on the phone as they happen, and speaks up in pauses. A practice job needs no sign-in, so it can be tried from a preview link.
+- Measured with computer-made voices (35 things an inspector might say, 5 voices): 179 of 240 facts picked up, 15 wrong or extra ones, and nothing taken from 50 clips of ordinary chatter. Not yet tried with a real voice.
+- Limits offline: it knows set phrases, can't see, can't hold a conversation, and can't be talked over.
+- Next: the owner tries it, then live AI on the same screen (phase 4, brought forward, as Gemini Live is the feel they want), and sending to IRC. Until sending is built, not for real jobs.
 
 **Decide before phase 2 is used on real jobs:** what recordings are kept and for how long, and how people in the home give permission.

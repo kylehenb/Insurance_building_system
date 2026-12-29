@@ -2,39 +2,16 @@
 // smooth. Nothing leaves the phone.
 import { answerPhrases, commandPhrases, correctionPhrases, earlierPhrases, type Phrase } from '@/lib/guided-voice/answers'
 import { CHUNK, Resampler, Segmenter } from '@/lib/guided-voice/audio'
-import { MEL_BANDS, melFeatures, SAMPLE_RATE } from '@/lib/guided-voice/features'
-import { matchPhrases, WordPieces, type Grammar, type Heard } from '@/lib/guided-voice/match'
-import type { FromWorker, ListenFor, SpeechFiles, ToWorker } from '@/lib/guided-voice/protocol'
+import { SAMPLE_RATE } from '@/lib/guided-voice/features'
+import { matchPhrases, type Grammar, type Heard } from '@/lib/guided-voice/match'
+import type { FromWorker, ListenFor, ToWorker } from '@/lib/guided-voice/protocol'
 import { PHOTO_WORDS, QUESTIONS } from '@/lib/guided-voice/questions'
-
-type Tensor = { data: Float32Array; dims: number[] }
-type Session = { run(feeds: Record<string, unknown>): Promise<Record<string, Tensor>> }
-type Ort = {
-  env: { wasm: { numThreads: number; wasmPaths: { mjs: string }; wasmBinary: ArrayBuffer } }
-  Tensor: new (type: string, data: unknown, dims: number[]) => Tensor
-  InferenceSession: { create(file: Uint8Array): Promise<Session> }
-}
+import { Recogniser } from '@/lib/guided-voice/recogniser'
 
 const post = (m: FromWorker) => self.postMessage(m)
 
-let ort: Ort
-let model: Session
-let detector: Session
-let words: WordPieces
+let speech: Recogniser
 const grammars = new Map<string, Grammar>()
-
-async function load(files: SpeechFiles) {
-  const runtime = URL.createObjectURL(files.runtime)
-  ort = (await import(/* turbopackIgnore: true */ /* webpackIgnore: true */ runtime)) as Ort
-  ort.env.wasm.numThreads = 1
-  ort.env.wasm.wasmPaths = { mjs: URL.createObjectURL(files.runtimeWasm) }
-  ort.env.wasm.wasmBinary = files.wasm
-  words = new WordPieces(files.pieces)
-  detector = await ort.InferenceSession.create(new Uint8Array(files.detector))
-  model = await ort.InferenceSession.create(new Uint8Array(files.model))
-  // The first run is slow: get it over with
-  await soundScores(new Float32Array(SAMPLE_RATE))
-}
 
 function grammarFor(what: ListenFor): Grammar | null {
   if (what.mode === 'describe') return null
@@ -43,11 +20,11 @@ function grammarFor(what: ListenFor): Grammar | null {
   if (g) return g
   const last = QUESTIONS.find(x => x.id === what.earlier)
   const fixes = last?.step === 'answer' ? earlierPhrases(last.kind) : []
-  if (what.mode === 'photo') g = words.grammar([...PHOTO_WORDS, ...commandPhrases(), ...fixes])
+  if (what.mode === 'photo') g = speech.words.grammar([...PHOTO_WORDS, ...commandPhrases(), ...fixes])
   else {
     const q = QUESTIONS.find(x => x.id === what.question)
     if (q?.step !== 'answer') return null
-    g = words.grammar(what.mode === 'correction' ? correctionPhrases(q.kind) : withFixes([...answerPhrases(q.kind), ...commandPhrases()], fixes))
+    g = speech.words.grammar(what.mode === 'correction' ? correctionPhrases(q.kind) : withFixes([...answerPhrases(q.kind), ...commandPhrases()], fixes))
   }
   grammars.set(key, g)
   return g
@@ -59,27 +36,16 @@ function withFixes(phrases: Phrase[], fixes: Phrase[]): Phrase[] {
   return [...phrases, ...fixes.filter(p => !taken.has(p.say))]
 }
 
-async function soundScores(audio: Float32Array) {
-  const { data, frames } = melFeatures(audio)
-  const out = await model.run({
-    audio_signal: new ort.Tensor('float32', data, [1, MEL_BANDS, frames]),
-    length: new ort.Tensor('int64', BigInt64Array.from([BigInt(frames)]), [1]),
-  })
-  return { scores: out.logprobs.data, frames: out.logprobs.dims[1] }
-}
-
 async function recognise(audio: Float32Array, grammar: Grammar): Promise<{ heard: Heard; ms: number }> {
   const started = performance.now()
-  const { scores, frames } = await soundScores(audio)
-  return { heard: matchPhrases(scores, frames, words, grammar), ms: Math.round(performance.now() - started) }
+  const { scores, frames } = await speech.scores(audio)
+  return { heard: matchPhrases(scores, frames, speech.words, grammar), ms: Math.round(performance.now() - started) }
 }
 
 const NOTHING: Grammar = { arcFrom: new Int32Array(0), arcTo: new Int32Array(0), arcPiece: new Int32Array(0), nodes: 1, ends: [] }
 
 let resampler: Resampler | null = null
 let waiting = new Float32Array(0)
-let state = new Float32Array(2 * 128)
-let context = new Float32Array(64)
 let listening: { id: number; what: ListenFor; grammar: Grammar | null; segments: Segmenter; text: string[]; spoke: boolean; quiet: number; samples: number; held: Held | null } | null = null
 /** Half-heard ("three point…"): wait a moment, as the rest may be coming. */
 type Held = { audio: Float32Array; heard: Heard; ms: number; until: number }
@@ -87,23 +53,8 @@ const WAIT_FOR_REST_S = 1
 
 function startListening(id: number, what: ListenFor) {
   waiting = new Float32Array(0)
-  state = new Float32Array(2 * 128)
-  context = new Float32Array(64)
+  speech.reset()
   listening = { id, what, grammar: grammarFor(what), segments: new Segmenter(), text: [], spoke: false, quiet: 0, samples: 0, held: null }
-}
-
-async function voiceIn(chunk: Float32Array): Promise<number> {
-  const input = new Float32Array(64 + CHUNK)
-  input.set(context)
-  input.set(chunk, 64)
-  context = chunk.slice(-64)
-  const out = await detector.run({
-    input: new ort.Tensor('float32', input, [1, input.length]),
-    state: new ort.Tensor('float32', state, [2, 1, 128]),
-    sr: new ort.Tensor('int64', BigInt64Array.from([BigInt(SAMPLE_RATE)]), []),
-  })
-  state = Float32Array.from(out.stateN.data)
-  return out.output.data[0]
 }
 
 const DESCRIBE_QUIET_S = 4
@@ -121,7 +72,7 @@ async function takeAudio(samples: Float32Array, rate: number) {
     const chunk = joined.slice(at, at + CHUNK)
     const now = listening
     now.samples += CHUNK
-    const voice = await voiceIn(chunk)
+    const voice = await speech.voiceIn(chunk)
     now.quiet = voice > 0.35 ? 0 : now.quiet + CHUNK / SAMPLE_RATE
     const event = now.segments.push(chunk, voice)
     if (event?.type === 'start') {
@@ -186,7 +137,7 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
   queue = queue
     .then(async () => {
       if (m.type === 'load') {
-        await load(m.files)
+        speech = await Recogniser.load(m.files)
         post({ type: 'ready' })
       } else if (m.type === 'listen') startListening(m.id, m.listenFor)
       else if (m.type === 'stop') listening = null

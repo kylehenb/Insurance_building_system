@@ -5334,19 +5334,23 @@ Built Dec 2026 to find out whether a guided inspection can be spoken with no sig
 
 ## 32. Guided inspections (`lib/guided-inspection`)
 
-Being built (plan and phases: `docs/guided-inspections-plan.md`). The screens work and save on the phone. Nothing is sent to IRC yet, there's no voice on them, and no button in the app links to them.
+Being built (plan and phases: `docs/guided-inspections-plan.md`). It feels like a video call: the inspector leads, and the guide listens, fills in the checklist and speaks when they pause, miss something or are at risk. The offline guide works; live AI doesn't exist yet. Nothing is sent to IRC, and no button in the app links to it.
 
-- **Screens** (`app/guided`): `/guided?job=<inspection id>`, one question at a time over the live camera (0.5x first, `lib/guided-voice/camera.ts`, shared with the voice test). Any check can be opened from the room's list in any order. `/guided?job=practice` is a made-up job; `/guided` lists what's on the phone.
+- **Screens** (`app/guided`): `/guided?job=<inspection id>` is the job, with one button to start or carry on the call. `CallScreen.tsx` is the call: the camera (0.5x first, `lib/guided-voice/camera.ts`), what's being said, chips for what was just noted (tap to change), and mute, type, photo, voice off and end. One mode, no list of questions. `Notes.tsx` is for afterwards, away from the insured: the private questions, and everything taken down. `/guided?job=practice` is a made-up job; `/guided` lists what's on the phone.
+- **The guide** (`guide.ts`): `happened(guide, event)` takes what was heard, a photo or time passing, and returns the new state and what to say. Pure, so a live AI can take its place on the same screen. It asks one thing after about 7 seconds of quiet, 16 if it has just asked, and never the same thing more than twice. Leaving a room, it says once what's missing, then takes their word. Only checks in its `ASK` table are ever asked aloud; `onScreenOnly` ones never are.
+- **Listening** (`listener.worker.ts`, `talk.ts`, `lib/guided-voice/spot.ts`): the phone's own speech model picks known phrases and measurements out of free talk. Typing goes through the same reading (`readTyped`). It understands set things inspectors say, not conversation. A room change needs a better match than anything else. It doesn't listen while it's talking. No sound is kept; what the insured says happened, and anything after "make a note", is kept as rough text.
+- **Its voice**: recorded lines in `public/guided/v1`, from `allLines()` by `scripts/guided/make-voice.py`. A line changed in `guide.ts` or `extras.ts` needs recording again, in a new folder once phones have the old one (`GUIDED_FILES`).
 - **Sign-in**: the page is public because it's the same for everyone and holds nothing private. The job comes from `GET /api/guided/[inspectionId]`, signed in and by tenant (Midcity's jobs aren't found), and is kept on the phone.
 - **On the phone** (`store.ts`): IndexedDB `irc-guided`. The checklist and a photo are saved together, one change at a time, and nothing is ticked off until it's saved. A failed save is shown and the question stays up. Photos are shrunk like the field app's.
-- **No signal** (`public/guided-sw.js`): the kept copy opens first; a newer one downloads in the background and opens next time.
+- **No signal** (`public/guided-sw.js`): the kept copy of the app opens first; a newer one downloads in the background and opens next time. The voice and speech files (63 MB, shared with the voice test's folder) are fetched once, when asked.
 - **Questions** (`items.ts`): each check, how it's answered, when it applies, and safety wording. The whole job is a section like a room (`job`), with `at: 'start'` and `at: 'end'`.
 - **Checklist** (`checklist.ts`): starts with no rooms; rooms are added at any time. Answers, photos and skips (with a reason) fill it in, in any order. `missing(room)` is what's left; `beforeLeaving` gives the gaps, and asks "anywhere else?" again whenever a room was added since.
-- **Extra checks** (`extras.ts`): added to a room or outside place for what's damaged there, such as a ceiling collapse, shower leak, fence or cabinets. They come from the room's "Also damaged" and floor answers. `onScreenOnly` questions, such as the cause, are never said aloud.
+- **Extra checks** (`extras.ts`): added to a room or outside place for what's damaged there, such as a ceiling collapse, shower leak, fence or cabinets. They come from the room's "Also damaged" and floor answers.
 - **Rules** (`rules.ts`): the owner's rules for wet walls (`wallRepair`), how far floors go (`floorExtent`) false readings (`needsSpreadCheck`) and specialist reports (`reportsNeeded`). They suggest; `ask` means the owner decides.
 
 ---
 
+*Changes (Dec 2026): Guided inspections (§32) rebuilt as a call the inspector leads: `guide.ts`, free-talk listening, recorded voice, `CallScreen`; the question-by-question screens removed.*
 *Changes (Dec 2026): Guided inspections (§32): the `/guided` screens, saving on the phone, opening with no signal, `GET /api/guided/[inspectionId]`.*
 *Changes (Dec 2026): Added Section 32 (Guided inspections): the room checklist and the owner's repair rules.*
 *Changes (Dec 2026): Added Section 31 (Offline voice test): `/voice-test`, on-phone speech recognition limited to each question's likely answers.*

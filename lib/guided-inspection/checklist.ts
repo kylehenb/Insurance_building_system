@@ -55,6 +55,10 @@ export function answer(i: Inspection, roomId: string, item: string, value: Value
   }))
 }
 export const photo = (i: Inspection, roomId: string, item: string) => change(i, roomId, r => ({ photos: r.photos.includes(item) ? r.photos : [...r.photos, item], skipped: without(r.skipped, item) }))
+/** A wrong answer, taken back: it's needed again. */
+export const unanswer = (i: Inspection, roomId: string, item: string) => change(i, roomId, r => (item === 'condition' ? { condition: null } : { answers: without(r.answers, item) }))
+/** Something said to be noted down, in the room it was said in. */
+export const addNote = (i: Inspection, roomId: string, text: string) => change(i, roomId, r => ({ answers: { ...r.answers, notes: [r.answers.notes, text].filter(Boolean).join('\n') } }))
 /** Its last photo was deleted, so it's needed again. */
 export const noPhoto = (i: Inspection, roomId: string, item: string) => change(i, roomId, r => ({ photos: r.photos.filter(p => p !== item) }))
 export const skip = (i: Inspection, roomId: string, item: string, reason: string) => change(i, roomId, r => ({ skipped: { ...r.skipped, [item]: reason } }))
@@ -117,7 +121,7 @@ export function written(i: Inspection, title: string, photoCount: (roomId: strin
     })
     const left = missing(r)
     const n = photoCount(r.id)
-    return [r.name.toUpperCase(), ...lines, `Photos: ${n}`, ...(left.length ? [`Not done: ${left.map(x => x.short).join(', ')}`] : [])].join('\n')
+    return [r.name.toUpperCase(), ...lines, ...(r.answers.notes ? [`Notes: ${r.answers.notes}`] : []), `Photos: ${n}`, ...(left.length ? [`Not done: ${left.map(x => x.short).join(', ')}`] : [])].join('\n')
   }
   const reports = reportsFor(i)
   return [title, section(i.job), ...i.rooms.map(section), ...(reports.length ? [`REPORTS TO ARRANGE\n${reports.map(r => `${r.report}: ${r.why}`).join('\n')}`] : [])].join('\n\n')

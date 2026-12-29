@@ -2,17 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { processPhoto } from '@/app/field/[inspectionId]/photo-convert'
-import { addRoom, answer, missing, newInspection, nextRooms, noPhoto, nowhereElse, photo, removeRoom, roomById, skip, type Inspection } from '@/lib/guided-inspection/checklist'
+import { answer, newInspection, noPhoto } from '@/lib/guided-inspection/checklist'
 import { PRACTICE, type GuidedJob } from '@/lib/guided-inspection/job'
-import { Ask } from './Ask'
-import { AddRoom, Home, Leaving, RoomDone, RoomGaps, RoomList } from './Lists'
+import { VOICE_FILES } from '@/lib/guided-voice/protocol'
+import { Call, type View } from './call'
+import { CallScreen } from './CallScreen'
+import { Notes } from './Notes'
 import { forget, listInspections, listPhotos, loadInspection, save, type SavedInspection, type SavedPhoto } from './store'
-
-export type Screen =
-  | { at: 'home' } | { at: 'add' } | { at: 'leaving' }
-  | { at: 'ask'; room: string; item: string | null; part?: 'start' | 'end' }
-  | { at: 'list'; room: string; part?: 'start' | 'end' }
-  | { at: 'gaps'; room: string }
+import { useVoice, VOICE_MB } from './useVoice'
 
 type Opening = 'opening' | 'choose' | 'open' | 'sign-in' | 'missing' | 'no-signal' | 'no-storage'
 type Offline = 'getting' | 'ready' | 'new' | 'failed'
@@ -58,7 +55,11 @@ export default function Guided() {
   const [saved, setSaved] = useState<SavedInspection | null>(null)
   const [others, setOthers] = useState<SavedInspection[]>([])
   const [photos, setPhotos] = useState<SavedPhoto[]>([])
-  const [screen, setScreen] = useState<Screen>({ at: 'home' })
+  const [notes, setNotes] = useState(false)
+  const [call, setCall] = useState<Call | null>(null)
+  const [view, setView] = useState<View | null>(null)
+  const voice = useVoice()
+  const audio = useRef<AudioContext | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const now = useRef<SavedInspection | null>(null)
   const queue = useRef<Promise<unknown>>(Promise.resolve())
@@ -90,7 +91,6 @@ export default function Guided() {
     queue.current = job
     return job
   }, [show])
-  const change = useCallback((f: (i: Inspection) => Inspection) => commit(s => ({ ...s, inspection: f(s.inspection) })), [commit])
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('job')
@@ -138,72 +138,83 @@ export default function Guided() {
     return <div className="gi"><Front opening={opening} offline={offline} others={others} /></div>
   }
 
-  const i = saved.inspection
-  const room = 'room' in screen ? roomById(i, screen.room) : undefined
-  const roomPhotos = room ? photos.filter(p => p.roomId === room.id) : []
-  const home = () => setScreen({ at: 'home' })
-  const add = async (name: string, place: 'room' | 'outside' = 'room') => {
-    const id = newId()
-    if (await change(x => addRoom(x, name, id, place))) setScreen({ at: 'ask', room: id, item: null })
+  const start = async () => {
+    const ready = voice.loaded.current
+    if (!ready) return
+    // Inside the tap, or the phone won't let it talk
+    audio.current ??= new AudioContext()
+    void audio.current.resume()
+    await audio.current.audioWorklet.addModule(`${VOICE_FILES}mic.js`)
+    const next = new Call(ready.worker, audio.current, ready.voice, saved.inspection, saved.place, setView, async (latest, taken) => {
+      if (!taken) return commit(s => ({ ...s, ...latest() }))
+      const { file, thumb } = await processPhoto(taken.file, { thumb: true })
+      const put: SavedPhoto = { id: newId(), inspectionId: saved.id, roomId: taken.room, item: taken.item, note: '', file, thumb, takenAt: Date.now() }
+      return commit(s => ({ ...s, ...latest() }), { put })
+    })
+    setView(next.view)
+    setCall(next)
   }
 
-  const body = () => {
-    if (screen.at === 'add') return <AddRoom suggested={nextRooms(i)} add={add} back={home} />
-    if (screen.at === 'leaving') {
-      return <Leaving inspection={i} job={saved.job} photos={photos} go={setScreen} nowhereElse={() => change(nowhereElse)} back={home} />
-    }
-    if (room && screen.at === 'gaps') {
-      return <RoomGaps room={room} photos={roomPhotos.length} carryOn={() => setScreen({ at: 'ask', room: room.id, item: null })} leave={home} />
-    }
-    if (room && screen.at === 'list') {
-      const back = () => setScreen(screen.part === 'end' ? { at: 'leaving' } : { at: 'home' })
-      return (
-        <RoomList
-          room={room} part={screen.part} photos={roomPhotos} back={back}
-          open={item => setScreen({ at: 'ask', room: room.id, item, part: screen.part })}
-          remove={async () => { if (await commit(s => ({ ...s, inspection: removeRoom(s.inspection, room.id) }), { remove: roomPhotos.map(p => p.id) })) home() }}
-          note={(p, note) => commit(s => s, { put: { ...p, note } })}
-          deletePhoto={p => commit(s => ({ ...s, inspection: roomPhotos.some(x => x.item === p.item && x.id !== p.id) ? s.inspection : noPhoto(s.inspection, room.id, p.item) }), { remove: [p.id] })}
-        />
-      )
-    }
-    if (room && screen.at === 'ask') {
-      const part = screen.part
-      const leave = () => {
-        if (part) setScreen(part === 'end' ? { at: 'leaving' } : { at: 'home' })
-        else if (missing(room).length) setScreen({ at: 'gaps', room: room.id })
-        else home()
-      }
-      return (
-        <Ask
-          key={`${room.id} ${part}`}
-          room={room} at={part} start={screen.item} photos={roomPhotos} rooms={i.rooms.filter(r => r.place === 'room').map(r => r.name)}
-          answer={(item, value) => change(x => answer(x, room.id, item, value))}
-          skip={(item, reason) => change(x => skip(x, room.id, item, reason))}
-          take={async (item, file) => {
-            const { file: small, thumb } = await processPhoto(file, { thumb: true })
-            const put: SavedPhoto = { id: newId(), inspectionId: saved.id, roomId: room.id, item, note: '', file: small, thumb, takenAt: Date.now() }
-            return commit(s => ({ ...s, inspection: item === 'extra' ? s.inspection : photo(s.inspection, room.id, item) }), { put })
-          }}
-          list={() => setScreen({ at: 'list', room: room.id, part })}
-          leave={leave}
-          finished={<RoomDone room={room} part={part} photos={roomPhotos.length} next={part ? [] : nextRooms(i)} add={add} go={setScreen} />}
-        />
-      )
-    }
-    return (
-      <Home
-        saved={saved} photos={photos} offline={offline} go={setScreen}
-        restart={saved.id === PRACTICE.id ? async () => { await forget(saved.id); window.location.reload() } : null}
-      />
-    )
+  if (call && view) {
+    const end = () => { call.end(); setCall(null); setView(null); if (view.over) setNotes(true) }
+    return <div className="gi"><CallScreen call={call} view={view} title={saved.job.address ?? saved.job.number ?? 'Inspection'} saveProblem={problem} end={end} /></div>
   }
-
   return (
     <div className="gi">
       {problem && <p className="gi-problem gi-top" role="alert">{problem}</p>}
-      {body()}
+      {notes
+        ? (
+          <Notes
+            inspection={saved.inspection} job={saved.job} photos={photos} back={() => setNotes(false)}
+            put={(room, item, value) => void commit(s => ({ ...s, inspection: answer(s.inspection, room, item, value) }))}
+            note={(p, note) => void commit(s => s, { put: { ...p, note } })}
+            deletePhoto={p => commit(s => ({ ...s, inspection: photos.some(x => x.roomId === p.roomId && x.item === p.item && x.id !== p.id) ? s.inspection : noPhoto(s.inspection, p.roomId, p.item) }), { remove: [p.id] })}
+          />
+        )
+        : (
+          <JobPage
+            saved={saved} photos={photos.length} offline={offline} voice={voice} start={start} notes={() => setNotes(true)}
+            restart={saved.id === PRACTICE.id ? async () => { await forget(saved.id); window.location.reload() } : null}
+          />
+        )}
     </div>
+  )
+}
+
+function JobPage({ saved, photos, offline, voice, start, notes, restart }: {
+  saved: SavedInspection; photos: number; offline: Offline; voice: ReturnType<typeof useVoice>; start: () => Promise<void>; notes: () => void; restart: (() => void) | null
+}) {
+  const { job, inspection: i } = saved
+  const [sure, setSure] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const begun = i.rooms.length > 0 || photos > 0
+  const rooms = i.rooms.map(r => r.name).join(', ')
+  return (
+    <main className="gi-page gj">
+      <div>
+        <h1>{job.address ?? job.number}</h1>
+        <p>{[job.number, job.insured, job.insurer, job.lossType].filter(Boolean).join(' · ')}</p>
+        {job.description && <details className="gi-claim"><summary>What was claimed</summary><p>{job.description}</p></details>}
+        {begun && <p>So far: {[rooms, `${photos} photo${photos === 1 ? '' : 's'}`].filter(Boolean).join(', ')}.</p>}
+        {begun && <button onClick={notes}>Finish the notes</button>}
+      </div>
+      <div>
+        {(voice.problem ?? problem) && <p className="gi-problem" role="alert">{voice.problem ?? problem}</p>}
+        {voice.state === 'needed' && <><p>The voice needs to be on this phone first, so the call works with no signal. Do it once, on wifi.</p><button className="gi-main" onClick={voice.get}>Get the voice ({VOICE_MB} MB)</button></>}
+        {voice.state === 'getting' && <button className="gi-main" disabled>Getting the voice, {Math.round(voice.progress * 100)}%</button>}
+        {(voice.state === 'checking' || voice.state === 'starting') && <button className="gi-main" disabled>Getting ready</button>}
+        {voice.state === 'ready' && <button className="gi-main gj-call" onClick={() => void start().catch(() => setProblem('The call wouldn’t start. Close this page and open it again.'))}>{begun ? 'Carry on the call' : 'Start the call'}</button>}
+        <p className="gi-small" role="status">
+          {offline === 'getting' && 'Saving the app for use with no signal. '}
+          {offline === 'failed' && 'The app isn’t saved for use with no signal yet. Reopen it with signal. '}
+          {(offline === 'ready' || offline === 'new') && voice.state === 'ready' && 'Works with no signal. '}
+          Everything stays on this phone for now. Nothing said on the call is recorded as sound.
+        </p>
+        {restart && begun && (sure
+          ? <div className="gi-choices"><button className="gi-danger" onClick={restart}>Delete it and start again</button><button onClick={() => setSure(false)}>Keep it</button></div>
+          : <button className="gi-plain" onClick={() => setSure(true)}>Start the practice again</button>)}
+      </div>
+    </main>
   )
 }
 

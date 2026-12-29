@@ -74,6 +74,7 @@ export async function proxy(request: NextRequest) {
     // private, so the phone can keep a copy. A job's details come from
     // /api/guided, which needs a sign-in (tech spec §32)
     pathname === "/guided" ||
+    pathname.startsWith("/guided/") ||
     pathname === "/guided-sw.js" ||
     pathname === "/guided.webmanifest" ||
     pathname === "/phone.webmanifest";

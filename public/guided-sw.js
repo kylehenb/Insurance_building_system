@@ -6,6 +6,8 @@
 
 const PREFIX = 'guided-'
 const PAGE = '/guided'
+// The voice and speech files: big, and only change with their folder's name
+const VOICE = 'inspection-voice'
 
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()))
@@ -42,6 +44,8 @@ async function prepare() {
           if (at.origin === self.location.origin && at.pathname.startsWith('/_next/')) files.add(at.pathname)
         }
       }
+      // Parts loaded later, such as the one that listens, are named inside others
+      if (/\.js(\?|$)/.test(url)) for (const m of (await res.clone().text()).matchAll(/static\/(?:chunks|media)\/[\w.~-]+\.(?:js|css)/g)) files.add(`/_next/${m[0]}`)
       await cache.put(pathOf(url), res)
     }
     // Last, so a half-finished copy is never opened
@@ -55,8 +59,29 @@ async function prepare() {
   return old ? 'new' : 'first'
 }
 
+async function voice(files, port) {
+  try {
+    const cache = await caches.open(VOICE)
+    let done = 0
+    for (const path of files) {
+      if (!(await cache.match(path))) {
+        // The voice test may have it already
+        const res = (await caches.match(path)) || (await fetch(path))
+        if (!good(res)) throw new Error('A file did not download')
+        await cache.put(path, res)
+      }
+      port.postMessage({ type: 'progress', done: ++done, total: files.length })
+    }
+    for (const kept of await cache.keys()) if (!files.includes(pathOf(kept.url))) await cache.delete(kept)
+    port.postMessage({ type: 'done' })
+  } catch {
+    port.postMessage({ type: 'failed' })
+  }
+}
+
 let preparing = null
 self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'voice') return event.waitUntil(voice(event.data.files, event.ports[0]))
   if (!event.data || event.data.type !== 'prepare') return
   preparing ??= prepare().finally(() => { preparing = null })
   event.waitUntil(preparing.then(result => event.ports[0].postMessage({ result }), () => event.ports[0].postMessage({ result: 'failed' })))
@@ -67,7 +92,7 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return
   if (event.request.mode === 'navigate' && url.pathname === PAGE) {
     event.respondWith(keptPage().then(kept => kept || fetch(event.request)))
-  } else if (url.pathname.startsWith('/_next/static/')) {
+  } else if (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/voice-test/') || url.pathname.startsWith('/guided/')) {
     event.respondWith(caches.match(url.pathname).then(kept => kept || fetch(event.request)))
   }
 })

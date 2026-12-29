@@ -1,9 +1,10 @@
 // Runs the offline voice test: speaks each question, listens, reads the answer
 // back, takes the photos. The screen (VoiceTest.tsx) only draws its state.
 import { Camera, PICTURE, type Lens } from '@/lib/guided-voice/camera'
+import { loadWorker, speechFiles } from '@/lib/guided-voice/files'
 import { asCommand, asFix, showAnswer, type AnswerValue } from '@/lib/guided-voice/answers'
 import { isSure, type Heard } from '@/lib/guided-voice/match'
-import { VOICE_FILES, type FromWorker, type ListenFor, type ToWorker } from '@/lib/guided-voice/protocol'
+import type { FromWorker, ListenFor, ToWorker } from '@/lib/guided-voice/protocol'
 import { questionsFor, type Question } from '@/lib/guided-voice/questions'
 import type { CaughtAt, Pace, Result, Run } from '@/lib/guided-voice/results'
 import { LINES, readBack } from '@/lib/guided-voice/speech'
@@ -524,40 +525,7 @@ export class VoiceRun {
   }
 }
 
-export async function loadVoice() {
-  const [index, data] = await Promise.all([
-    fetch(`${VOICE_FILES}voice.json`).then(r => r.json() as Promise<Record<string, [number, number]>>),
-    fetch(`${VOICE_FILES}voice.bin`).then(r => r.arrayBuffer()),
-  ])
-  return { index, data }
-}
-
 /** Starts the phone's speech recognition. Resolves once it can listen. */
 export async function startWorker(): Promise<Worker> {
-  const get = async (f: string) => {
-    const r = await fetch(VOICE_FILES + f)
-    if (!r.ok) throw new Error('Part of the download is missing. Download it again.')
-    return r
-  }
-  // Run from memory, a script has no address of its own: give it the real one
-  const script = async (f: string) => {
-    const text = await (await get(f)).text()
-    return new Blob([text.replaceAll('import.meta.url', JSON.stringify(new URL(VOICE_FILES + f, location.origin).href))], { type: 'text/javascript' })
-  }
-  const bytes = async (f: string) => (await get(f)).arrayBuffer()
-  const [runtime, runtimeWasm, wasm, model, detector, pieces] = await Promise.all([
-    script('ort.wasm.min.mjs'), script('ort-wasm-simd-threaded.mjs'), bytes('ort-wasm-simd-threaded.wasm'),
-    bytes('speech-model.onnx'), bytes('speech-start.onnx'), get('word-pieces.txt').then(r => r.text()),
-  ])
-  const worker = new Worker(new URL('./recogniser.worker.ts', import.meta.url), { type: 'module' })
-  return new Promise((resolve, reject) => {
-    const fail = (why: string) => { worker.terminate(); reject(new Error(why)) }
-    worker.onmessage = (e: MessageEvent<FromWorker>) => {
-      if (e.data.type === 'ready') resolve(worker)
-      else if (e.data.type === 'error') fail(e.data.message)
-    }
-    worker.onerror = () => fail('The speech part would not start on this phone.')
-    const load: ToWorker = { type: 'load', files: { runtime, runtimeWasm, wasm, model, detector, pieces } }
-    worker.postMessage(load, [wasm, model, detector])
-  })
+  return loadWorker(new Worker(new URL('./recogniser.worker.ts', import.meta.url), { type: 'module' }), await speechFiles())
 }
