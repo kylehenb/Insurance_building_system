@@ -104,6 +104,14 @@ describe('add_business', () => {
 })
 
 describe('update_business', () => {
+  it('sets and clears a trade\'s accounts email, which a client has not got', async () => {
+    await updateBusinessTool.run({ name: 'True Fix Plumbing', accounts_email: 'Accounts@TrueFix.com.au' }, ctx())
+    expect(trade(TRUEFIX)).toMatchObject({ accounts_email: 'accounts@truefix.com.au', contact_email: 'dan@truefix.com.au' })
+    await updateBusinessTool.run({ name: 'True Fix Plumbing', clear: ['accounts_email'] }, ctx())
+    expect(trade(TRUEFIX).accounts_email).toBeNull()
+    expect((await updateBusinessTool.run({ name: 'Castle', accounts_email: 'a@b.com' }, ctx())).isError).toBe(true)
+  })
+
   it('changes only what is given and says from and to', async () => {
     const res = await updateBusinessTool.run({ name: 'True Fix Plumbing', mobile: '0499 000 111', address: '2 New St', clear: ['contact_person'] }, ctx())
     expect(res.text).toContain('mobile from 0412 345 678 to 0499 000 111')

@@ -3949,6 +3949,7 @@ export type Database = {
         Row: {
           abn: string | null
           accounting_contact_id: string | null
+          accounts_email: string | null
           address: string | null
           availability: string | null
           business_name: string | null
@@ -3980,6 +3981,7 @@ export type Database = {
         Insert: {
           abn?: string | null
           accounting_contact_id?: string | null
+          accounts_email?: string | null
           address?: string | null
           availability?: string | null
           business_name?: string | null
@@ -4011,6 +4013,7 @@ export type Database = {
         Update: {
           abn?: string | null
           accounting_contact_id?: string | null
+          accounts_email?: string | null
           address?: string | null
           availability?: string | null
           business_name?: string | null

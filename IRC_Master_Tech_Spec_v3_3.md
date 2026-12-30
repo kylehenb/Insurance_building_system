@@ -750,6 +750,7 @@ CREATE TABLE trades (
   lat NUMERIC,                         -- geocoded latitude; populated on save if address provided
   lng NUMERIC,                         -- geocoded longitude; populated on save if address provided
   contact_email TEXT,
+  accounts_email TEXT,                 -- where remittances go; NULL = contact_email
   contact_mobile TEXT,
   contact_office TEXT,
   can_do_make_safe BOOLEAN DEFAULT false,   -- eligible for make safe dispatch
@@ -5237,7 +5238,7 @@ Block: `over_allocation` (ex-GST total of the work order's non-rejected bills ag
 - **Making a run** (`createRun`): flags refreshed, a bill is claimed only if still approved and in no run (so never in two runs), one line per trade paid to the **verified** account, reference `INV <number>` for one invoice else `IRC PAYMENT <run>`. A bill in a run can't be declined, held, undone or edited until it's taken out (`decide.ts`).
 - **The ABA file** (`lib/bills/aba.ts`, pure, tested): 120-character records with CRLF — type 0 header, a type 1 credit (code 50) per trade, an optional balancing debit (code 13), and the type 7 total. Before each download (`exportRun`) every line's account is checked against the trade's verified account now, and every bill is still approved and not on hold; any change stops the file. The file is uploaded in NAB Connect and authorised there. Downloading again is allowed until paid (counted).
 - **Mark paid** (`markRunPaid`): only after the file was made; the run is claimed once and its bills become `paid` on the day given. **Cancel** releases the bills; **take out** a trade sends the run back to draft.
-- **Remittances** (`lib/bills/remittance.ts`): once paid, each trade (or all not yet sent) gets an email from the office mailbox with a PDF — invoices, jobs, amounts, total, day, account masked. Each line is claimed (`sending`) so it's sent once; kept on the communications log (`source 'remittance'`, on the job when all its invoices are one job's); failures logged with `logError`.
+- **Remittances** (`lib/bills/remittance.ts`): once paid, each trade (or all not yet sent) gets an email from the office mailbox, to `trades.accounts_email` or, when that's blank (most trades), `contact_email` (`remittanceTo` in `lib/bills/runs.ts`; migration `20261230_trade_accounts_email.sql`), with a PDF — invoices, jobs, amounts, total, day, account masked. Each line is claimed (`sending`) so it's sent once; kept on the communications log (`source 'remittance'`, on the job when all its invoices are one job's); failures logged with `logError`.
 - **API:** `GET|POST /api/bills/runs` (list, candidates `?payDate=`, settings saved?; make a run), `GET|POST /api/bills/runs/[runId]` (`remove_line | mark_paid | cancel | remittances`), `POST /api/bills/runs/[runId]/aba` (the file), `GET|POST /api/bills/payment-settings`.
 - **Screens:** `/dashboard/bills/runs` (open runs, the new-run picker with totals and why a bill can't be paid, past runs, payment settings) and `/dashboard/bills/runs/[runId]` (download → mark paid → send remittances, the lines with their invoices). Linked from Bills to pay, where a bill in a run shows "In a payment run". Full site only for now.
 - **Voice and phone:** `list_payment_runs`, `get_payment_run`, `create_payment_run`, `update_payment_run`, `send_remittances` (§10b). Phone pages `/m/bills/runs` and `/m/bills/runs/[runId]` (§29): the ABA file downloads to Files on an iPhone.
@@ -5317,6 +5318,8 @@ Pictures by text (MMS) are noted, not shown; a text's job can't be changed from 
 *Spec version: 3.3 — May 3, 2026*
 *Built for: Windsurf / Cursor AI-assisted development*
 *Owner: Kyle Bindon — Insurance Repair Co, Perth WA*
+*Changes (30 Dec 2026): Trades have an optional accounts email for remittances (`trades.accounts_email`, §28.9), on the Trades page, in CSV import and in the business voice tools; blank means the main email.*
+
 *Changes (Dec 2026): Payment runs by voice (`list_payment_runs`, `get_payment_run`, `create_payment_run`, `update_payment_run`, `send_remittances`) and on the phone (§29). Added §28.10 (auto-approve per trade: `trade_auto_approve`, `bills.auto_approved`, Done for you and undo turning the trade off, `bill_auto_approve`) and §28.11 (supplier and trade statements: `supplier_statements`, read from email or added by hand, compared with the bills, a to-do to chase, `list_statements`).*
 *Changes (Dec 2026): Added §28.9 (payment runs, the NAB ABA file, mark paid and remittances): `payment_runs`, `payment_run_lines`, `payment_settings`, `bills.payment_run_id`; the `bills.pay` and `bills.remittance` permissions; the Payment runs screens.*
 *Changes (Dec 2026): Added Section 30 (Business phone): Twilio texts and calls on the office's mobile number, the Phone tab of the phone view (`/m/phone`) with notifications, Text and Call on a job's contacts, a setup checklist and automatic webhook connection, `phone_lines` and `push_subscriptions`, the `send.texts` and `phone.calls` permissions, and the `send_text`, `list_texts` and `call_phone` voice tools.*

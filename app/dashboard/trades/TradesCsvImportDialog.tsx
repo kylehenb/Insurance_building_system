@@ -12,6 +12,7 @@ const TRADES_FIELDS = [
   { key: 'primary_contact', label: 'Primary Contact', required: false },
   { key: 'address', label: 'Address', required: false },
   { key: 'contact_email', label: 'Contact Email', required: false },
+  { key: 'accounts_email', label: 'Accounts Email', required: false },
   { key: 'contact_mobile', label: 'Contact Mobile', required: false },
   { key: 'contact_office', label: 'Contact Office', required: false },
   { key: 'can_do_make_safe', label: 'Can Do Make Safe', required: false },
@@ -40,6 +41,7 @@ const FIELD_ALIASES: Record<string, string[]> = {
   primary_contact: ['primary_contact', 'contact', 'contact_person', 'contact_name'],
   address: ['address', 'street_address', 'location'],
   contact_email: ['contact_email', 'email'],
+  accounts_email: ['accounts_email', 'account_email', 'remittance_email'],
   contact_mobile: ['contact_mobile', 'mobile', 'mobile_phone', 'cell'],
   contact_office: ['contact_office', 'office', 'office_phone', 'phone'],
   can_do_make_safe: ['can_do_make_safe', 'make_safe', 'makesafe'],
@@ -89,6 +91,7 @@ export interface TradesImportRow {
   primary_contact?: string | null
   address?: string | null
   contact_email?: string | null
+  accounts_email?: string | null
   contact_mobile?: string | null
   contact_office?: string | null
   can_do_make_safe?: boolean | null

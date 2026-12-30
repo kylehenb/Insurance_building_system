@@ -217,11 +217,18 @@ export async function createRun(db: SupabaseClient, p: { tenantId: string; userI
   return { run: { ...run, total }, skipped }
 }
 
+/** Where a trade's remittance goes: its accounts email(s), or its main email when it has none. '' when it has neither. */
+export function remittanceTo(trade: { accounts_email?: string | null; contact_email?: string | null } | null | undefined): string {
+  const list = (v?: string | null) => (v ?? '').split(/[,;]/).map(e => e.trim()).filter(Boolean)
+  const accounts = list(trade?.accounts_email)
+  return accounts.length ? accounts.join(', ') : list(trade?.contact_email)[0] ?? ''
+}
+
 // ── One run ─────────────────────────────────────────────────────────────
 
 export interface RunDetail {
   run: PaymentRun
-  lines: (RunLine & { trade_name: string | null; trade_email: string | null; bills: BillRow[] })[]
+  lines: (RunLine & { trade_name: string | null; /** Where its remittance goes */ trade_email: string | null; bills: BillRow[] })[]
 }
 
 async function loadRun(db: SupabaseClient, tenantId: string, runId: string): Promise<PaymentRun> {
@@ -240,19 +247,19 @@ export async function getRun(db: SupabaseClient, tenantId: string, runId: string
   const lines = await loadLines(db, tenantId, runId)
   const tradeIds = [...new Set(lines.map(l => l.trade_id))]
   const [{ data: trades }, bills] = await Promise.all([
-    tradeIds.length ? db.from('trades').select('id, business_name, contact_email').eq('tenant_id', tenantId).in('id', tradeIds) : Promise.resolve({ data: [] }),
+    tradeIds.length ? db.from('trades').select('id, business_name, contact_email, accounts_email').eq('tenant_id', tenantId).in('id', tradeIds) : Promise.resolve({ data: [] }),
     lines.length
       ? db.from('bills').select('*').eq('tenant_id', tenantId).in('id', lines.flatMap(l => l.bill_ids)).then(({ data }) => decorate(db, tenantId, (data ?? []) as Bill[]))
       : Promise.resolve([] as BillRow[]),
   ])
-  const tradeById = new Map(((trades ?? []) as { id: string; business_name: string | null; contact_email: string | null }[]).map(t => [t.id, t]))
+  const tradeById = new Map(((trades ?? []) as { id: string; business_name: string | null; contact_email: string | null; accounts_email: string | null }[]).map(t => [t.id, t]))
   return {
     run,
     lines: lines.map(l => ({
       ...l,
       amount: Number(l.amount),
       trade_name: tradeById.get(l.trade_id)?.business_name ?? null,
-      trade_email: tradeById.get(l.trade_id)?.contact_email ?? null,
+      trade_email: remittanceTo(tradeById.get(l.trade_id)) || null,
       bills: bills.filter(b => l.bill_ids.includes(b.id)),
     })),
   }

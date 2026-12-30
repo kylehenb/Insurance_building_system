@@ -38,6 +38,8 @@ export const TRADE_FIELDS: Record<string, BusinessField> = {
   abn: { label: 'ABN', kind: 'abn' },
   primary_contact: { label: 'contact person', kind: 'text' },
   contact_email: { label: 'email', kind: 'emails' },
+  // Blank: remittances go to contact_email (lib/bills/runs.ts remittanceTo)
+  accounts_email: { label: 'accounts email', kind: 'emails' },
   contact_mobile: { label: 'mobile', kind: 'phone' },
   contact_office: { label: 'office phone', kind: 'phone' },
   address: { label: 'address', kind: 'text' },
@@ -329,12 +331,12 @@ export async function updateBusiness(
 
 async function changeWarnings(db: SupabaseClient, tenantId: string, kind: BusinessKind, id: string, changed: BusinessChange[]): Promise<string[]> {
   const out: string[] = []
-  const contact = changed.filter(c => ['contact_mobile', 'contact_office', 'contact_email'].includes(c.field))
+  const contact = changed.filter(c => ['contact_mobile', 'contact_office', 'contact_email', 'accounts_email'].includes(c.field))
   if (kind === 'trade' && contact.length) {
     // New contact details, then new bank details "confirmed" on them, is how the invoice scam works
     const { count } = await db.from('trade_bank_changes').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId).eq('trade_id', id).eq('status', 'pending')
     if (count) {
-      const old = contact.filter(c => c.field !== 'contact_email' && c.from).map(c => c.from)
+      const old = contact.filter(c => !c.field.endsWith('_email') && c.from).map(c => c.from)
       out.push(`Bank details for this business are waiting for approval. Confirm them on the number that was on file before this change${old.length ? ` (${old.join(' or ')})` : ''}, not a new one.`)
     }
   }

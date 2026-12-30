@@ -55,6 +55,7 @@ export default function TradesPage() {
     lat: null,
     lng: null,
     contact_email: null,
+    accounts_email: null,
     contact_mobile: null,
     contact_office: null,
     can_do_make_safe: false,
@@ -289,6 +290,7 @@ export default function TradesPage() {
       lat: null,
       lng: null,
       contact_email: null,
+      accounts_email: null,
       contact_mobile: null,
       contact_office: null,
       can_do_make_safe: false,
@@ -321,6 +323,7 @@ export default function TradesPage() {
       lat: item.lat,
       lng: item.lng,
       contact_email: item.contact_email,
+      accounts_email: item.accounts_email,
       contact_mobile: item.contact_mobile,
       contact_office: item.contact_office,
       can_do_make_safe: item.can_do_make_safe,
@@ -881,6 +884,17 @@ export default function TradesPage() {
                     type="email"
                     value={formData.contact_email || ''}
                     onChange={(e) => setFormData({ ...formData, contact_email: e.target.value || null })}
+                    className="w-full rounded-md border border-line bg-white px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-gold/50"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-ink/70 mb-1">Accounts Email (remittances)</label>
+                  <input
+                    type="email"
+                    multiple
+                    value={formData.accounts_email || ''}
+                    placeholder={formData.contact_email ? `Same as main: ${formData.contact_email}` : 'Same as contact email'}
+                    onChange={(e) => setFormData({ ...formData, accounts_email: e.target.value || null })}
                     className="w-full rounded-md border border-line bg-white px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-gold/50"
                   />
                 </div>

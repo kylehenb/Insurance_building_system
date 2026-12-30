@@ -6,11 +6,12 @@ import { recordSent } from '@/lib/mail/sent-by'
 import { renderHtmlToPdf } from '@/lib/pdf/render-html-to-pdf'
 import { logError } from '@/lib/health/errors'
 import { maskAccount, formatBsb } from './bank'
-import { getRun, RunError, type RunDetail } from './runs'
+import { getRun, remittanceTo, RunError, type RunDetail } from './runs'
 import { payableAmount } from './types'
 
 // Remittance advice (tech spec §28.9): once a run is paid, each trade gets an
-// email from the office mailbox with a PDF — the invoices paid, the jobs, the
+// email (to its accounts email, or its main one when it has none) from the
+// office mailbox with a PDF — the invoices paid, the jobs, the
 // amounts, the total, the day and the account it went to (masked). Each send
 // is claimed first ('sending'), so a double click can't email a trade twice;
 // the email is kept on the communications log like any other sent email.
@@ -92,7 +93,7 @@ export interface RemittanceResult { line_id: string; trade_name: string | null; 
 async function sendOne(db: SupabaseClient, tenantId: string, userId: string, detail: RunDetail, line: Line, tenant: TenantRow, contact: { email: string | null; name: string | null }): Promise<RemittanceResult> {
   const base = { line_id: line.id, trade_name: line.trade_name }
   if (line.remittance_status === 'sent' || line.remittance_status === 'sending') return { ...base, status: 'skipped' }
-  const to = contact.email?.split(/[,;]/)[0]?.trim()
+  const to = contact.email
   if (!to) {
     await db.from('payment_run_lines').update({ remittance_status: 'no_email', remittance_error: 'The trade has no email address.' }).eq('tenant_id', tenantId).eq('id', line.id)
     return { ...base, status: 'no_email', error: 'No email address for the trade.' }
@@ -147,10 +148,10 @@ export async function sendRemittances(db: SupabaseClient, p: { tenantId: string;
   if (!lines.length) throw new RunError('That payment isn\'t in the run.', 404)
   const [{ data: tenant }, { data: trades }] = await Promise.all([
     db.from('tenants').select('*').eq('id', p.tenantId).maybeSingle(),
-    db.from('trades').select('id, contact_email, primary_contact').eq('tenant_id', p.tenantId).in('id', lines.map(l => l.trade_id)),
+    db.from('trades').select('id, contact_email, accounts_email, primary_contact').eq('tenant_id', p.tenantId).in('id', lines.map(l => l.trade_id)),
   ])
   if (!tenant) throw new RunError('The company wasn\'t found.', 404)
-  const contactOf = new Map(((trades ?? []) as { id: string; contact_email: string | null; primary_contact: string | null }[]).map(t => [t.id, { email: t.contact_email, name: t.primary_contact }]))
+  const contactOf = new Map(((trades ?? []) as { id: string; contact_email: string | null; accounts_email: string | null; primary_contact: string | null }[]).map(t => [t.id, { email: remittanceTo(t) || null, name: t.primary_contact }]))
   const out: RemittanceResult[] = []
   for (const line of lines) out.push(await sendOne(db, p.tenantId, p.userId, detail, line, tenant as TenantRow, contactOf.get(line.trade_id) ?? { email: null, name: null }))
   return out

@@ -92,7 +92,7 @@ describe('ABA file', () => {
 
 const tables: Record<string, Row[]> = {}
 const db = fakeSupabase(tables) as never
-const { paymentProblem, lineAccountProblem, createRun, exportRun, markRunPaid, cancelRun, removeLine, runCandidates, savePaymentSettings, getRun } = await import('../runs')
+const { paymentProblem, lineAccountProblem, createRun, exportRun, markRunPaid, cancelRun, remittanceTo, removeLine, runCandidates, savePaymentSettings, getRun } = await import('../runs')
 const { remittanceEmail, remittanceHtml, sendRemittances } = await import('../remittance')
 
 const T = 'tenant-1'
@@ -211,6 +211,18 @@ describe('a payment run', () => {
     const results = await sendRemittances(db, { tenantId: T, userId: 'u1', runId: run.id })
     expect(results).toEqual([expect.objectContaining({ status: 'no_email' })])
     expect(tables.payment_run_lines[0].remittance_status).toBe('no_email')
+  })
+
+  it('remittances go to the accounts email, or the main one without it', async () => {
+    expect(remittanceTo({ contact_email: 'dave@x.com, two@x.com', accounts_email: null })).toBe('dave@x.com')
+    expect(remittanceTo({ contact_email: 'dave@x.com', accounts_email: ' ' })).toBe('dave@x.com')
+    expect(remittanceTo({ contact_email: 'dave@x.com', accounts_email: 'accounts@x.com; pay@x.com' })).toBe('accounts@x.com, pay@x.com')
+    expect(remittanceTo({ contact_email: null, accounts_email: null })).toBe('')
+    await createRun(db, { tenantId: T, userId: 'u1', payDate: '2026-12-23', billIds: ['b1'] })
+    const id = tables.payment_runs[0].id as string
+    expect((await getRun(db, T, id)).lines[0].trade_email).toBe('dave@x.com')
+    tables.trades[0].accounts_email = 'accounts@x.com'
+    expect((await getRun(db, T, id)).lines[0].trade_email).toBe('accounts@x.com')
   })
 
   it('remittance wording and page: amount, day, invoices, masked account', async () => {

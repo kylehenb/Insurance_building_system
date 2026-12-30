@@ -114,12 +114,12 @@ export const getPaymentRunTool: McpTool = {
     return {
       text: [
         `Run ${run.run_number}: ${money(run.total)}, pay ${day(run.pay_date)}, ${STATUS_WORDS[run.status]}${run.status === 'paid' ? ` on ${day(run.paid_at)}` : ''}.`,
-        ...lines.map(l => `- ${l.trade_name ?? 'A trade'} ${money(l.amount)} for ${l.bills.map(b => `${b.invoice_number ? `#${b.invoice_number}` : 'an invoice'}${b.job_number ? ` (${b.job_number})` : ''}`).join(', ')}${run.status === 'paid' ? `, ${remit(l.remittance_status)}` : ''}`),
+        ...lines.map(l => `- ${l.trade_name ?? 'A trade'} ${money(l.amount)} for ${l.bills.map(b => `${b.invoice_number ? `#${b.invoice_number}` : 'an invoice'}${b.job_number ? ` (${b.job_number})` : ''}`).join(', ')}${run.status === 'paid' ? `, ${remit(l.remittance_status)}${l.trade_email && ['not_sent', 'failed'].includes(l.remittance_status) ? ` (goes to ${l.trade_email})` : ''}` : ''}`),
         run.status === 'draft' ? 'Next: download the ABA file on the Payment runs screen and upload it to NAB.' : run.status === 'exported' ? 'Next: once NAB has paid it, mark it paid.' : '',
       ].filter(Boolean).join('\n'),
       data: {
         run_number: run.run_number, status: run.status, total: run.total, pay_date: run.pay_date, paid_at: run.paid_at,
-        lines: lines.map(l => ({ trade: l.trade_name, amount: l.amount, invoices: l.bills.map(b => ({ invoice_number: b.invoice_number, job_number: b.job_number, amount: payableAmount(b) })), remittance: l.remittance_status })),
+        lines: lines.map(l => ({ trade: l.trade_name, amount: l.amount, invoices: l.bills.map(b => ({ invoice_number: b.invoice_number, job_number: b.job_number, amount: payableAmount(b) })), remittance: l.remittance_status, remittance_email: l.trade_email })),
       },
     }
   },
@@ -230,8 +230,8 @@ export const sendRemittancesTool: McpTool = {
   name: 'send_remittances',
   title: 'Send remittances',
   description: [
-    'Emails each trade in a paid payment run a remittance advice (PDF of the invoices paid, the jobs, the amount and day) from the office mailbox. Each trade is only ever sent one; failures can be tried again.',
-    'run_number (default: the latest paid run with remittances not sent); trade: just this trade. Read back who will get one and get a yes first.',
+    'Emails each trade in a paid payment run a remittance advice (PDF of the invoices paid, the jobs, the amount and day) from the office mailbox, to the trade\'s accounts email, or its main email when it has none. Each trade is only ever sent one; failures can be tried again.',
+    'run_number (default: the latest paid run with remittances not sent); trade: just this trade. Read back who will get one and at which address (get_payment_run) and get a yes first.',
   ].join(' '),
   inputSchema: {
     type: 'object',

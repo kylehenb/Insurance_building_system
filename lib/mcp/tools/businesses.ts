@@ -27,6 +27,7 @@ const ARGS: Record<string, Arg> = {
   abn: { trade: 'abn', client: 'abn', schema: text('11 digits.') },
   contact_person: { trade: 'primary_contact', schema: text('Trades and suppliers: who to talk to.') },
   email: { trade: 'contact_email', client: 'submission_email', schema: text('Where work orders go (trade or supplier), or reports, quotes and invoices (client). Several: separate with commas.') },
+  accounts_email: { trade: 'accounts_email', schema: text('Trades and suppliers: where remittances go, only when it differs from the main email. Blank: they go to the main email. Several: separate with commas.') },
   adjuster_email: { client: 'adjuster_submission_email', schema: text('Clients: the adjuster\'s email for reports and quotes, used ahead of the main one.') },
   mobile: { trade: 'contact_mobile', schema: text('Trades and suppliers.') },
   office_phone: { trade: 'contact_office', schema: text('Trades and suppliers: landline, 1300 or 1800 number.') },
