@@ -42,8 +42,10 @@ export interface IntakeResult {
 async function senderIsTrade(db: SupabaseClient, tenantId: string, fromEmail: string): Promise<boolean> {
   const email = fromEmail.trim().toLowerCase()
   if (!email) return false
-  const { data } = await db.from('trades').select('id').eq('tenant_id', tenantId).ilike('contact_email', `%${email.replace(/[%_]/g, '')}%`).limit(1)
-  return (data ?? []).length > 0
+  const like = `%${email.replace(/[%_]/g, '')}%`
+  const found = await Promise.all(['contact_email', 'accounts_email'].map(column =>
+    db.from('trades').select('id').eq('tenant_id', tenantId).ilike(column, like).limit(1)))
+  return found.some(({ data }) => (data ?? []).length > 0)
 }
 
 async function senderHasBills(db: SupabaseClient, tenantId: string, fromEmail: string): Promise<boolean> {

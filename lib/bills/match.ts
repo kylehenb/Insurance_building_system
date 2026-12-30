@@ -19,6 +19,7 @@ export interface MatchTrade {
   entity_name: string | null
   abn: string | null
   contact_email: string | null
+  accounts_email?: string | null
 }
 
 export interface MatchWorkOrder {
@@ -63,7 +64,7 @@ const FREE_DOMAINS = new Set(['gmail.com', 'outlook.com', 'hotmail.com', 'live.c
 
 const lower = (s: string | null | undefined) => (s ?? '').trim().toLowerCase()
 const domainOf = (email: string) => lower(email).split('@')[1] ?? ''
-const emailsOf = (value: string | null) => lower(value).split(/[,;\s]+/).filter(e => e.includes('@'))
+const emailsOf = (value: string | null | undefined) => lower(value).split(/[,;\s]+/).filter(e => e.includes('@'))
 
 const NAME_NOISE = new Set(['pty', 'ltd', 'the', 'and', 'trust', 'trustee', 'for', 'group', 'services', 'service', 'australia', 'wa', 'co', 'company'])
 const nameWords = (s: string | null | undefined) => new Set(lower(s).split(/[^a-z0-9]+/).filter(w => w.length > 2 && !NAME_NOISE.has(w)))
@@ -77,10 +78,11 @@ export function findTrade(trades: MatchTrade[], reading: MatchInput['reading'], 
   }
   const from = lower(fromEmail)
   if (from) {
-    const byEmail = trades.filter(t => emailsOf(t.contact_email).includes(from))
+    const byEmail = trades.filter(t => [...emailsOf(t.contact_email), ...emailsOf(t.accounts_email)].includes(from))
     if (byEmail.length === 1) return byEmail[0]
     const domain = domainOf(from)
     if (domain && !FREE_DOMAINS.has(domain)) {
+      // Not the accounts email's domain: it can be a bookkeeper's, who does other trades' invoices too
       const byDomain = trades.filter(t => emailsOf(t.contact_email).some(e => domainOf(e) === domain))
       if (byDomain.length === 1) return byDomain[0]
     }
@@ -197,7 +199,7 @@ export function pickMatch(input: MatchInput, data: { trades: MatchTrade[]; workO
 export async function matchBill(db: SupabaseClient, tenantId: string, input: MatchInput): Promise<MatchResult> {
   try {
     const [{ data: trades }, { data: workOrders }] = await Promise.all([
-      db.from('trades').select('id, business_name, entity_name, abn, contact_email').eq('tenant_id', tenantId),
+      db.from('trades').select('id, business_name, entity_name, abn, contact_email, accounts_email').eq('tenant_id', tenantId),
       db.from('work_orders').select('id, job_id, trade_id, trade_name, work_order_ref, status, work_type').eq('tenant_id', tenantId),
     ])
     const refs = findReferences([...input.reading.references, input.text])

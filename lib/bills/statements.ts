@@ -220,7 +220,7 @@ export function statementTodoNote(supplier: string, statementDate: string | null
 }
 
 async function trades(db: SupabaseClient, tenantId: string): Promise<MatchTrade[]> {
-  const { data } = await db.from('trades').select('id, business_name, entity_name, abn, contact_email').eq('tenant_id', tenantId)
+  const { data } = await db.from('trades').select('id, business_name, entity_name, abn, contact_email, accounts_email').eq('tenant_id', tenantId)
   return (data ?? []) as MatchTrade[]
 }
 

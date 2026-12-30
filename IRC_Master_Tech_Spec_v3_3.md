@@ -5318,7 +5318,7 @@ Pictures by text (MMS) are noted, not shown; a text's job can't be changed from 
 *Spec version: 3.3 — May 3, 2026*
 *Built for: Windsurf / Cursor AI-assisted development*
 *Owner: Kyle Bindon — Insurance Repair Co, Perth WA*
-*Changes (30 Dec 2026): Trades have an optional accounts email for remittances (`trades.accounts_email`, §28.9), on the Trades page, in CSV import and in the business voice tools; blank means the main email.*
+*Changes (30 Dec 2026): Trades have an optional accounts email for remittances (`trades.accounts_email`, §28.9), on the Trades page, in CSV import and in the business voice tools; blank means the main email. Invoices and statements sent from it are matched to the trade too (`findTrade`, `senderIsTrade`), by the exact address only, never its domain (it can be a bookkeeper's).*
 
 *Changes (Dec 2026): Payment runs by voice (`list_payment_runs`, `get_payment_run`, `create_payment_run`, `update_payment_run`, `send_remittances`) and on the phone (§29). Added §28.10 (auto-approve per trade: `trade_auto_approve`, `bills.auto_approved`, Done for you and undo turning the trade off, `bill_auto_approve`) and §28.11 (supplier and trade statements: `supplier_statements`, read from email or added by hand, compared with the bills, a to-do to chase, `list_statements`).*
 *Changes (Dec 2026): Added §28.9 (payment runs, the NAB ABA file, mark paid and remittances): `payment_runs`, `payment_run_lines`, `payment_settings`, `bills.payment_run_id`; the `bills.pay` and `bills.remittance` permissions; the Payment runs screens.*

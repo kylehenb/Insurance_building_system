@@ -97,6 +97,14 @@ describe('matching', () => {
     expect(findTrade(trades, reading({ supplier_name: 'Sparky Bros Electrical Pty Ltd' }), null)?.id).toBe('sparky')
   })
 
+  it('finds the trade by its accounts email, but not by that email\'s domain or one several trades share', () => {
+    const withAccounts = trades.map(t => t.id === 'gmail1' ? { ...t, accounts_email: 'pay@bookkeeper.com.au, tonybooks@gmail.com' } : t)
+    expect(findTrade(withAccounts, reading(), 'Pay@bookkeeper.com.au')?.id).toBe('gmail1')
+    expect(findTrade(withAccounts, reading(), 'tonybooks@gmail.com')?.id).toBe('gmail1')
+    expect(findTrade(withAccounts, reading(), 'jane@bookkeeper.com.au')).toBeNull()
+    expect(findTrade(withAccounts.map(t => ({ ...t, accounts_email: 'pay@bookkeeper.com.au' })), reading(), 'pay@bookkeeper.com.au')).toBeNull()
+  })
+
   it('reads work order and job numbers, and compares addresses by number and street', () => {
     expect(findReferences(['Ref: WO-IRC1086-02 and job IRC 1087'])).toEqual({ workOrderRefs: ['WO-IRC1086-2'], jobNumbers: ['IRC1086', 'IRC1087'] })
     expect(sameAddress('12 Smith St, Bayswater', '12 Smith Street, Bayswater WA 6053')).toBe(true)

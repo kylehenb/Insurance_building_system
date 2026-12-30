@@ -92,6 +92,10 @@ describe('an invoice arriving by email', () => {
     tables.trades[0].contact_email = 'other@else.com'
     await intake({ subject: 'Photos from site', bodyText: 'see attached', attachments: [{ filename: 'site.pdf', mimeType: 'application/pdf', data: 'eA==' }] })
     expect(read.mock.calls.length).toBe(before)
+    // The same email is read once the sender is a trade's accounts email
+    tables.trades[0].accounts_email = 'dave@daveplumbing.com.au'
+    await intake({ subject: 'Photos from site', bodyText: 'see attached', attachments: [{ filename: 'site.pdf', mimeType: 'application/pdf', data: 'eA==' }] })
+    expect(read.mock.calls.length).toBe(before + 1)
   })
 
   it('a deposit is due straight away', async () => {
