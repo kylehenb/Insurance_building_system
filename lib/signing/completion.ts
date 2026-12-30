@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/lib/supabase/database.types'
 import { filenamePart } from '@/lib/documents/document-assets'
 import { signingDocumentLabel } from './documents/catalog'
+import { sendInsurerSignedNotice } from './email/insurer-notice'
 import { sendSignedCopyEmails } from './email/messages'
 import { logSigningEvent } from './events'
 import { formatPerthDateTime, formatSigningDate } from './format'
@@ -15,6 +16,7 @@ import type { SigningRequestRow } from './types'
 //   2. a system note is added to the job's communications
 //   3. the job's homeowner sign-off method/notes are recorded (stage untouched)
 //   4. the signer and the office are emailed the signed copy
+//   5. the insurer is told it's been signed
 // Each step is independent: one failing doesn't stop the others, and none
 // of them can undo the signature.
 
@@ -102,5 +104,13 @@ export async function recordSignedDocument(service: Service, request: SigningReq
     tenantId: request.tenant_id,
     event: 'signed_copy_sent',
     metadata: { toSigner: result.signerSent, toOffice: result.officeSent, failed: result.errors },
+  })
+
+  const notice = await sendInsurerSignedNotice(service, { request, job, tenant })
+  await logSigningEvent(service, {
+    requestId: request.id,
+    tenantId: request.tenant_id,
+    event: notice.sent ? 'insurer_notified' : 'insurer_not_notified',
+    metadata: notice.sent ? { to: notice.to } : { reason: notice.skipped },
   })
 }

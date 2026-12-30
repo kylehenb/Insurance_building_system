@@ -171,7 +171,7 @@ describe('signer page excess invoice', () => {
 
 describe('signing emails', () => {
   it('built-in templates use only supported placeholders and include the link', () => {
-    for (const type of ['signing_request', 'signing_request_excess', 'signing_completed'] as const) {
+    for (const type of ['signing_request', 'signing_request_excess', 'signing_completed', 'signing_insurer_notice'] as const) {
       const known = new Set(TEMPLATE_TOKENS[type].map(t => t.key))
       const used = [...`${BUILT_IN_TEMPLATES[type].subject}\n${BUILT_IN_TEMPLATES[type].body}`.matchAll(/\{(\w+)\}/g)].map(m => m[1])
       for (const key of used) expect(known.has(key)).toBe(true)

@@ -10,6 +10,8 @@ export type EmailSendType =
   | 'signing_request'
   | 'signing_request_excess'
   | 'signing_completed'
+  // Tells the insurer the insured has signed (lib/signing/email/insurer-notice.ts)
+  | 'signing_insurer_notice'
   // Automatic reply to the insurer/adjuster when their order is lodged
   | 'order_acknowledgement'
   // Documents sent from the job (lib/documents/send)
@@ -109,6 +111,24 @@ export const BUILT_IN_TEMPLATES: Record<EmailSendType, EmailTemplateContent & { 
       'Signed: {signed_at}',
       '',
       'If you have any questions, call us on {company_phone} or reply to this email.',
+      '',
+      'Kind regards,',
+      '{signature}',
+    ].join('\n'),
+  },
+  signing_insurer_notice: {
+    name: 'Signed notice to insurer — default',
+    subject: 'Signed {document_name} - Claim {claim_number} - {insured_name} - {property_address}',
+    body: [
+      'Hi {contact_name},',
+      '',
+      'The insured has signed the {document_name} for {property_address}. It was signed on {signed_date}.',
+      '',
+      'We will now allocate trades for the repairs. {excess_note}',
+      '',
+      'Claim: {claim_number}',
+      'Insured: {insured_name}',
+      'Our ref: {job_number}',
       '',
       'Kind regards,',
       '{signature}',
@@ -344,6 +364,13 @@ export const TEMPLATE_TOKENS: Record<EmailSendType, TemplateToken[]> = {
     { key: 'company_email',    label: 'Your email',       example: 'office@insurancerepairco.com.au' },
     SIGNATURE_TOKEN,
   ],
+  signing_insurer_notice: [
+    { key: 'document_name',    label: 'Document name',    example: 'Scope of Works Authorisation' },
+    { key: 'signed_date',      label: 'Date signed',      example: '21 Oct 2026' },
+    // Filled by excessNoteFor (lib/signing/email/insurer-notice.ts); blank when there's no excess to collect
+    { key: 'excess_note',      label: 'Excess line (only when there is one)', example: 'We will monitor for the excess payment and let you know if there are any issues.' },
+    ...INSURER_DOCUMENT_TOKENS,
+  ],
   order_acknowledgement: [
     { key: 'order_subject',    label: 'Order email subject', example: 'New BAR instruction – CLM-558213' },
     // Filled by the order's checks (lib/insurer-orders/checks.ts); placed above the sign-off when the template has no {order_notes}
@@ -401,6 +428,11 @@ export const EMAIL_SEND_TYPES: { sendType: EmailSendType; label: string; descrip
     sendType: 'signing_completed',
     label: 'Signed copy',
     description: 'Sent to the homeowner straight after they sign, with the signed PDF attached.',
+  },
+  {
+    sendType: 'signing_insurer_notice',
+    label: 'Signed notice to insurer',
+    description: 'Sent automatically to the insurer/adjuster straight after the homeowner signs, as a reply to their authorisation email when there is one (the subject below is only used when there isn\'t). {excess_note} says the excess is being monitored, or has been received, and is blank when none is being collected. Not sent on private jobs, or jobs on hold or closed.',
   },
   {
     sendType: 'order_acknowledgement',

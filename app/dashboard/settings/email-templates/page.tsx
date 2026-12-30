@@ -188,6 +188,7 @@ export default function EmailTemplatesSettingsPage() {
 
     const load = async () => {
       if (selection.sendType in DOCUMENT_ATTACHMENTS) return loadDocument()
+      if (selection.sendType === 'signing_insurer_notice') return loadDocument()
       if (selection.sendType === 'order_acknowledgement') {
         const doc = await loadDocument()
         return doc && { ...doc, vars: { ...doc.vars, order_subject: examples.order_subject } }

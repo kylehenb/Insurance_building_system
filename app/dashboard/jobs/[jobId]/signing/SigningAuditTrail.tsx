@@ -16,6 +16,8 @@ const EVENT_LABELS: Record<string, string> = {
   signed: 'Signed',
   sign_failed: 'Signing attempt failed',
   signed_copy_sent: 'Signed copy emailed',
+  insurer_notified: 'Insurer told it was signed',
+  insurer_not_notified: 'Insurer not told it was signed',
   revoked: 'Revoked',
   expired: 'Link expired',
   stage_confirmed: 'Sign-off confirmed by office',
@@ -39,6 +41,10 @@ function detail(e: SigningEventSummary): string | null {
       ].filter(Boolean).join(' · ')
     case 'signed_copy_sent':
       return `Signer: ${m.toSigner ? 'sent' : 'not sent'} · Office copy: ${m.toOffice ? 'sent' : 'not sent'}`
+    case 'insurer_notified':
+      return m.to ? `To ${String(m.to)}` : null
+    case 'insurer_not_notified':
+      return m.reason ? String(m.reason) : null
     case 'revoked':
       return m.reason ? `Reason: ${String(m.reason)}` : null
     case 'send_failed':

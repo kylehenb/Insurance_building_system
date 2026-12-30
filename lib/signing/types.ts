@@ -44,6 +44,8 @@ export type SigningEventType =
   | 'signed'
   | 'sign_failed'
   | 'signed_copy_sent'
+  | 'insurer_notified'
+  | 'insurer_not_notified'
   | 'revoked'
   | 'expired'
   | 'reminded'
