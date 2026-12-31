@@ -24,7 +24,7 @@ clean, checked copy once a quarter.
 ## 2. What's there today
 
 - **Paid comes from QuickBooks.** A daily check marks an invoice paid when its QuickBooks balance is $0, dated the day of the check rather than the day the money came. As QuickBooks is only touched each quarter, IRC is months behind.
-- **"Paid" drives other things.** A finished job closes once its invoices are paid, and job money and the health check count it. Matching the bank will therefore close jobs by itself.
+- **"Paid" drives other things.** A finished job closes once its invoices are paid, and job money and the health check count it. So what closes a job has to be right before the bank sets paid (§8a).
 - **Remittance emails are saved but not read.** The main insurer's give the claim number, the amount and usually the invoice number, though often mistyped or missing, and one can cover several invoices.
 - **Trade bills and payment runs never go to QuickBooks.**
 - **The daily check asks QuickBooks about trade bills as if they were customer invoices**, so it would never find one paid. It does no harm yet because no bills are sent.
@@ -37,7 +37,7 @@ clean, checked copy once a quarter.
 **Screen:** Accounts → Reconcile, "Upload bank CSV". Also on the phone.
 
 - **When:** with each payment run, or weekly. Any date range works.
-- **Accounts:** one CSV per account. A credit card or second account is added the same way, if there is one.
+- **Accounts:** the business has one account for everything, so there's one CSV and nothing is missed on a card.
 - **Overlaps are safe.** Lines already loaded are skipped. Two identical lines on one day are told apart by the running balance.
 - **Gap check.** The new file must carry on from the last balance. If it doesn't: "Something is missing between 3 and 9 January. Export those days too."
 - **A wrong file is refused** before anything is saved: not a NAB export, or a different account.
@@ -146,6 +146,24 @@ It stops marking invoices paid. It only reports differences: paid there but not 
 3. Show all matches for review the first time, with nothing ticked off automatically.
 4. The earlier invoices all share one paid date, the day the daily check saw them. If the owner uploads older statements, IRC can correct those dates. It's optional and sends nothing to QuickBooks.
 
+## 8a. Payment never closes a job by itself
+
+Owner, 2026-12-31: a paid inspection invoice must not close a job. Only jobs whose repairs were done, and are actually complete, close as complete.
+
+Two separate questions: **is the work over?** and **is the money in?** The bank only answers the second.
+
+| Job | When its invoices are paid |
+|---|---|
+| Inspected, quote with the insurer | Stays awaiting a decision (as now) |
+| Report sent, no quote | Stays open as awaiting a decision (today it closes as complete) |
+| Approved, repairs not finished | Stays in repair, even if everything invoiced so far is paid (today it closes) |
+| Repairs finished, everything invoiced, homeowner's OK recorded | Closes as complete |
+| Declined, cancelled, or no decision after the insurer's wait (180 days) | Closes under that name, never "complete" (as now) |
+
+In `computePhase` (`lib/jobs/phase.ts`): check for work still out and the clearance certificate before "all paid" closes an approved job, and send a paid report-only job to awaiting a decision so the usual lapse ends it. Jobs invoiced before the certificate counted (`TCC_COUNTS_FROM`) still don't wait for one. None of this makes action cards.
+
+This comes before phase 2, as the daily QuickBooks check can close a job this way today.
+
 ## 9. Build order
 
 | Phase | What | How we know it works |
@@ -171,8 +189,8 @@ Phases 1 and 2 give most of the value. Phase 4 is last because it writes to the 
 ## 11. Needed from the owner
 
 **Before phase 1**
-1. A sample NAB CSV that includes a payment run. Send it privately, never through GitHub.
-2. Which accounts and cards the business spends from.
+1. A sample NAB CSV: an ordinary export of the account's transactions, over dates that include a payment to trades and an insurer deposit. It shows the columns and how NAB words each kind of line. Send it privately, never through GitHub.
+2. ~~Which accounts and cards the business spends from.~~ One account for everything.
 
 **Before phase 2**
 3. The date QuickBooks is reconciled up to.
